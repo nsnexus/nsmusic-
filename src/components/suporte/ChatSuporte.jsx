@@ -169,7 +169,7 @@ export default function ChatSuporte({ pedidoInicial }) {
       chamar({ acao: 'inicio', listar: !doLink }, id);
     } else {
       setModo('inicio');
-      mostrarRespostas([{ tipo: 'texto', texto: 'Oi! Aqui é a NS Music. 👋 Você já fez um pedido com a gente ou quer criar uma música nova? Se quiser, já pode me contar a história.', opcoes: [{ id: 'tem_pedido', label: 'Já tenho um pedido' }, { id: 'criar_nova', label: 'Quero criar uma música' }] }]);
+      mostrarRespostas([{ tipo: 'texto', texto: 'Oi! Aqui é a NS Music. 👋 Você já fez um pedido com a gente ou quer criar uma música nova?', opcoes: [{ id: 'tem_pedido', label: 'Já tenho um pedido' }, { id: 'criar_nova', label: 'Quero criar uma música' }] }]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -184,6 +184,16 @@ export default function ChatSuporte({ pedidoInicial }) {
     chamar({ acao: 'inicio' }, id);
   };
 
+  // Música nova não é feita pelo chat (decisão de 28/11/2026): manda para a plataforma.
+  const mandarParaOSite = () => {
+    nova.cancelar();
+    setModo(null);
+    mostrarRespostas([
+      { tipo: 'texto', texto: 'Bora fazer uma música nova! 🎶 É tudo pelo site: você conta a história, a gente escreve a letra e você ouve a prévia antes de pagar.' },
+      { tipo: 'link', url: '/criar', titulo: 'Criar minha música' },
+    ]);
+  };
+
   const pedirTelefone = (texto) => {
     nova.cancelar();
     setModo('telefone');
@@ -196,14 +206,14 @@ export default function ChatSuporte({ pedidoInicial }) {
     if (pedidosDoNumero.current.length) {
       const achado = escolherPedidoPorTexto(t, pedidosDoNumero.current);
       if (achado) { abrirPedido(achado.id.slice(7)); return; }
-      if (/\b(nova|outra|criar)\b/i.test(t) && classificarInicio(t) === 'nova') { setModo(null); nova.iniciar(t); return; }
+      if (/\b(nova|outra|criar)\b/i.test(t) && classificarInicio(t) === 'nova') { mandarParaOSite(); return; }
       mostrarRespostas([{ tipo: 'texto', texto: 'Toque no pedido que você quer, aqui embaixo 👇', opcoes: pedidosDoNumero.current }]);
       return;
     }
     if (modo === 'telefone' || pareceTelefone(t)) { chamar({ acao: 'identificar', telefone: t }); return; }
     const tipo = classificarInicio(t);
     if (tipo === 'pedido') { pedirTelefone(); return; }
-    if (tipo === 'nova') { setModo(null); nova.iniciar(t); return; }
+    if (tipo === 'nova') { mandarParaOSite(); return; }
     mostrarRespostas([{ tipo: 'texto', texto: 'Me conta: você já fez um pedido com a gente ou quer criar uma música nova?', opcoes: [{ id: 'tem_pedido', label: 'Já tenho um pedido' }, { id: 'criar_nova', label: 'Quero criar uma música' }] }]);
   };
   aoDesistirRef.current = (t) => {
@@ -221,7 +231,7 @@ export default function ChatSuporte({ pedidoInicial }) {
       return;
     }
     if (opcao.id.startsWith('txt:')) { chamarIA(opcao.label); return; }
-    if (opcao.id === 'criar_nova') { setModo(null); chamarIA('Quero criar uma música nova', () => nova.iniciar()); return; }
+    if (opcao.id === 'criar_nova') { mandarParaOSite(); return; }
     if (opcao.id.startsWith('pedido:')) { abrirPedido(opcao.id.slice(7)); return; }
     // Pedido com música bônus: o cliente escolheu em qual música fazer a ação.
     if (opcao.id.startsWith('alvo:')) {
@@ -343,7 +353,7 @@ export default function ChatSuporte({ pedidoInicial }) {
         <BarraEnvio
           onTexto={enviarTexto} onArquivo={enviarArquivo} onAudio={enviarAudio}
           teclado={nova.ativa ? nova.teclado : modo === 'telefone' ? 'tel' : 'text'}
-          placeholder={nova.ativa ? nova.placeholder : modo === 'telefone' ? 'Seu WhatsApp com DDD' : modo === 'inicio' ? 'Conte a história ou seu WhatsApp' : modo === 'letra' ? 'O que mudar na letra?' : modo === 'ritmo' ? 'Qual ritmo?' : 'Mensagem'}
+          placeholder={nova.ativa ? nova.placeholder : modo === 'telefone' ? 'Seu WhatsApp com DDD' : modo === 'inicio' ? 'Seu WhatsApp ou sua dúvida' : modo === 'letra' ? 'O que mudar na letra?' : modo === 'ritmo' ? 'Qual ritmo?' : 'Mensagem'}
         />
       </div>
     </div>

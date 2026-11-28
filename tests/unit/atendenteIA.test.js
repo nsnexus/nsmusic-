@@ -84,14 +84,14 @@ describe('responderComIA', () => {
     expect(r.mensagens[0].texto).toMatch(/WhatsApp/);
   });
 
-  it('música nova: escreve a letra e devolve o rascunho para gravar', async () => {
-    const deps = base({
-      runJsonCompletion: iaEmFila({ resposta: 'Vou escrever!', ferramenta: { nome: 'escrever_letra_nova', args: { honoreeName: 'Ana', relationship: 'Mãe', story: 'faz bolo de cenoura todo domingo pra família', musicStyle: 'Sertanejo Raiz' } } }),
-    });
-    const r = await responderComIA({ mensagem: 'quero uma música pra minha mãe Ana que faz bolo todo domingo' }, {}, deps);
-    expect(r.rascunho.campos).toMatchObject({ honoreeName: 'Ana', musicStyle: 'Sertanejo Raiz', voiceType: 'masculina', musicMood: 'Emocionante' });
-    expect(r.mensagens.some((m) => m.tipo === 'letra')).toBe(true);
-    expect(r.mensagens.at(-1).opcoes.map((o) => o.id)).toContain('nova_gravar');
+  it('música nova: não escreve letra, manda o link da plataforma (também pelo nome antigo da ferramenta)', async () => {
+    for (const nome of ['criar_no_site', 'escrever_letra_nova']) {
+      const deps = base({ runJsonCompletion: iaEmFila({ resposta: '', ferramenta: { nome, args: { honoreeName: 'Ana', story: 'faz bolo todo domingo' } } }) });
+      const r = await responderComIA({ mensagem: 'quero uma música pra minha mãe Ana' }, {}, deps);
+      expect(r.rascunho).toBeUndefined();
+      expect(r.mensagens.some((m) => m.tipo === 'letra')).toBe(false);
+      expect(r.mensagens.find((m) => m.tipo === 'link')).toMatchObject({ url: '/criar' });
+    }
   });
 
   it('desligado no painel ou IA fora do ar: cai no atendimento por regras', async () => {

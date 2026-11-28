@@ -11,14 +11,13 @@
 // O que a IA NÃO consegue fazer, por construção: liberar pedido, mudar preço, confirmar pagamento
 // sem o banco, abrir pedido de outro telefone. Tudo isso fica nas ferramentas.
 
-import { runJsonCompletion, runGeminiWithFailover } from './gemini.js';
+import { runJsonCompletion } from './gemini.js';
 import { lerConfigAtendente } from './atendenteConhecimento.js';
-import { montarPromptDaLetra } from './letraPrompt.js';
 import { findOrdersByPhone } from './orderLookup.js';
 import { VALORES_VALIDOS } from './novaMusicaChat.js';
 import {
   executarFerramenta, resumoParaIA, contextoDoPedido, gruposDoNumero, listaDePedidos,
-  pedidoEstaPago, temAudio,
+  pedidoEstaPago, temAudio, acaoCriar,
 } from './suporteChat.js';
 
 const MAX_PASSOS = 3;
@@ -36,7 +35,7 @@ const FERRAMENTAS = `FERRAMENTAS (use no máximo UMA por resposta, no campo "fer
 - fazer_video {} → manda o link da página do pedido, onde o cliente escolhe as fotos e o vídeo é gerado (fazer, trocar foto, onde está o vídeo).
 - ensinar_navegador {} → passo a passo para sair do navegador do WhatsApp e abrir no Chrome/Safari.
 - oferecer_bonus {} → mostra o link da música bônus grátis do pedido aberto.
-- escrever_letra_nova {"honoreeName": "", "relationship": "", "occasion": "", "story": "", "musicStyle": "", "voiceType": "masculina|feminina|dueto", "musicMood": ""} → escreve a letra de uma MÚSICA NOVA e mostra ao cliente.
+- criar_no_site {} → cliente quer uma MÚSICA NOVA: manda o link da plataforma para criar lá (com bônus grátis no pedido aberto, o link já é o da música bônus).
 - agradecer_cliente {} → fecho do atendimento: agradece, pede indicação e mostra o Instagram da NS Music.
 - chamar_atendente {"motivo": "resumo curto"} → passa para uma pessoa da equipe.
 - mostrar_menu {"texto": "frase curta"} → mostra as opções principais.`;
@@ -56,8 +55,8 @@ Como conduzir:
 - Ajuste de ritmo ou de letra custa R$ 1,00: a ferramenta já mostra o valor, não precisa repetir.
 - Qualquer assunto de VÍDEO (quer o vídeo, como faz, trocar foto, cadê o vídeo): o vídeo é gerado pelo próprio cliente na plataforma, na página do pedido. Use fazer_video (sem pedido aberto, busque o pedido antes). Nunca diga que a equipe faz ou manda o vídeo.
 - Cliente diz que não consegue ouvir, baixar ou enviar foto e está no navegador de um app: ensinar_navegador.
-- MÚSICA NOVA: o essencial é o nome de quem vai ser homenageado e algo da história (um momento, um jeito, um apelido). Aproveite tudo que o cliente já contou. Se faltar a história, peça UM detalhe. Ritmo, voz e clima: se ele não disse, escolha o que combina com a história e conte qual escolheu. Com o essencial em mãos, chame escrever_letra_nova. Não peça nome nem WhatsApp do cliente antes: o sistema pede na hora de gravar.
-- Atendimento resolvido (música entregue, pagamento liberado, ajuste pronto ou letra nova aprovada) e o cliente agradece, diz que deu certo ou se despede: agradecer_cliente, uma vez só na conversa. Não use se ainda há problema aberto ou o cliente está irritado.
+- MÚSICA NOVA: o chat NÃO cria música. Quando o cliente quiser fazer uma música nova (ou começar a contar uma história para uma), use criar_no_site na hora — não pergunte detalhes, não escreva letra.
+- Atendimento resolvido (música entregue, pagamento liberado, ajuste pronto) e o cliente agradece, diz que deu certo ou se despede: agradecer_cliente, uma vez só na conversa. Não use se ainda há problema aberto ou o cliente está irritado.
 - Pedido ainda não pago e o cliente quer ouvir, baixar ou saber da música: enviar_musicas (prévia de 60 s) ANTES de falar em pagamento. Só use pagar_pedido quando ele disser que gostou ou que quer pagar.
 - Se há CONVERSAS ANTERIORES, você já conhece esse cliente: retome o assunto (ex.: "a música da Maria Vitória ficou pronta, quer ouvir a prévia?") em vez de começar do zero.
 - Nunca diga que fez algo que nenhuma ferramenta fez.
@@ -99,30 +98,6 @@ export function dadosDaMusicaNova(args = {}) {
     musicStyle: limpar(args.musicStyle, 40) || 'Romântica',
     voiceType: VALORES_VALIDOS.voiceType.has(voz) ? voz : 'masculina',
     musicMood: limpar(args.musicMood, 30) || 'Emocionante',
-  };
-}
-
-async function escreverLetraNova(args, env) {
-  const dados = dadosDaMusicaNova(args);
-  if (dados.honoreeName.length < 2 || dados.story.length < 10) return { erro: 'faltou_nome_ou_historia' };
-  let letra = '';
-  try {
-    letra = String((await runGeminiWithFailover(montarPromptDaLetra(dados), env)) || '').trim();
-  } catch (err) {
-    console.warn('[atendenteIA] Falha ao escrever a letra:', err?.message);
-  }
-  if (letra.length < 50) return { erro: 'falha_na_letra' };
-  return {
-    mensagens: [
-      { tipo: 'texto', texto: `Olha como ficou a letra pra *${dados.honoreeName}* (${dados.musicStyle}, voz ${dados.voiceType}):` },
-      { tipo: 'letra', texto: letra.replace(/^\[[^\]]+\]\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim() },
-      { tipo: 'texto', texto: 'Gostou? Se quiser, eu mudo o que você quiser antes de gravar.', opcoes: [
-        { id: 'nova_gravar', label: 'Gostei, pode gravar!' },
-        { id: 'nova_mudar', label: 'Quero mudar algo' },
-        { id: 'nova_outra', label: 'Escrever outra letra' },
-      ] },
-    ],
-    rascunho: { campos: dados, letra },
   };
 }
 
@@ -205,7 +180,8 @@ export async function responderComIA({ pedido = null, telefone = '', historico =
 
     // --- Ações: o sistema mostra as mensagens dele e o turno acaba ---
     let r;
-    if (nome === 'escrever_letra_nova') r = await escreverLetraNova(args, env);
+    // escrever_letra_nova é o nome antigo (a IA pode ainda chamar): também vira o link do site.
+    if (nome === 'criar_no_site' || nome === 'escrever_letra_nova') r = acaoCriar(pedidoAtual);
     else r = await (deps.executarFerramenta || executarFerramenta)(nome, args, { pedido: pedidoAtual, ctx, dispositivo, urlAtual }, env);
 
     if (r?.erro) {

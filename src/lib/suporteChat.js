@@ -485,16 +485,23 @@ export async function acaoNovaVersao(orderId, assinatura, env) {
   };
 }
 
-function acaoCriar(pedido) {
-  const msgs = [];
-  if (bonusDisponivel(pedido)) {
-    msgs.push(texto('Boa notícia: você ainda tem 1 música bônus grátis nesse pedido. Dá pra criar aqui mesmo pelo chat, ou pelo site:'));
-    msgs.push({ tipo: 'link', url: `/criar?novo=1&origem=segunda_geracao&orderRef=${encodeURIComponent(pedido.id)}`, titulo: 'Criar minha música bônus pelo site' });
-    msgs.push(texto('Quer criar por aqui? É rapidinho, eu te faço umas perguntas:', [{ id: 'criar_nova', label: 'Criar aqui pelo chat' }, { id: 'menu', label: 'Voltar ao menu' }]));
-  } else {
-    msgs.push(texto('Bora fazer uma música nova! Eu te faço umas perguntas rapidinho por aqui:', [{ id: 'criar_nova', label: 'Criar aqui pelo chat' }, { id: 'menu', label: 'Voltar ao menu' }]));
+/**
+ * Música nova NÃO é feita pelo chat (decisão do Narciso, 28/11/2026): o cliente cria pela
+ * plataforma. Com bônus grátis disponível, o link já abre a música bônus do pedido.
+ */
+export function acaoCriar(pedido = null) {
+  if (pedido?.id && bonusDisponivel(pedido)) {
+    return { mensagens: [
+      texto('Boa notícia: você ainda tem 1 música bônus grátis nesse pedido! É só criar pelo site, por aqui:'),
+      { tipo: 'link', url: `/criar?novo=1&origem=segunda_geracao&orderRef=${encodeURIComponent(pedido.id)}`, titulo: 'Criar minha música bônus' },
+      MAIS_ALGO,
+    ] };
   }
-  return { mensagens: msgs };
+  return { mensagens: [
+    texto('Bora fazer uma música nova! 🎶 É tudo pelo site: você conta a história, a gente escreve a letra e você ouve a prévia antes de pagar.'),
+    { tipo: 'link', url: '/criar', titulo: 'Criar minha música' },
+    MAIS_ALGO,
+  ] };
 }
 
 /**
@@ -645,7 +652,8 @@ export async function responderChat(pedido, entrada, env = {}) {
     case 'pagamento': return acaoPagamento(pedido, env, ctx);
     case 'quero_completas': return acaoPagamento(pedido, env, ctx);
     case 'ja_paguei': return acaoJaPaguei(pedido, env, ctx);
-    case 'criar': return acaoCriar(pedido);
+    case 'criar':
+    case 'criar_nova': return acaoCriar(pedido);
     case 'humano': return acaoHumano(pedido, env);
     case 'gostei': return { mensagens: [texto('Que bom que ficou do jeito que você queria! 💚'), ...agradecimento()] };
     case 'deu_certo': return { mensagens: [texto('Que bom que deu tudo certo! 💚'), ...agradecimento()] };
