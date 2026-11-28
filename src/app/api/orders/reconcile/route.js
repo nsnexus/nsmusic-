@@ -259,7 +259,9 @@ const ADDON_ACCESS = {
 // 10 min, quase todas inúteis. 2h cobre a hora de validade + folga para webhook atrasado e
 // ~12 passadas do cron. Para o que for mais antigo existe o botão de varredura do painel
 // (/api/orders/audit-payments), que continua olhando vários dias.
-const JANELA_PIX_MINUTOS = 120;
+// 28/11/2026: o PIX passou a valer 24 h (PIX_VALIDADE_SEGUNDOS) — a janela acompanha: validade +
+// 1 h de folga. O teto de 30 consultas por passada continua limitando a carga na Efí.
+const JANELA_PIX_MINUTOS = 25 * 60;
 const MAX_PIX_CONSULTADOS = 30;
 const LOTE_CONSULTA_EFI = 5;
 
@@ -271,7 +273,7 @@ const LOTE_CONSULTA_EFI = 5;
 // Agora parte de order_payment_intents (todo PIX gerado fica registrado ali, inclusive cobranças
 // antigas do mesmo pedido e add-ons), mesma base que o botão "checar" do painel usa: últimas 2h,
 // prioriza quem copiou o PIX e consulta até 30 cobranças na Efí em lotes paralelos de 5.
-// (Janela reduzida para 2h em 24/11/2026 — ver JANELA_PIX_MINUTOS.)
+// (Janela: 2h em 24/11/2026; 25h desde 28/11/2026, com o PIX valendo 24 h — ver JANELA_PIX_MINUTOS.)
 async function reconcilePendingPayments(env) {
   const result = { checked: 0, approved: 0, stillPending: 0, viaPixCopiado: 0, candidatos: 0 };
 

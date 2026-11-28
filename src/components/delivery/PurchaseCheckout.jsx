@@ -10,10 +10,12 @@ import { auth } from '@/lib/authClient';
 import { requestPixCharge } from '@/lib/pixCheckout';
 import { deliveryPackages, formatBrl } from '@/lib/deliveryPackages';
 import { getPriceForSku } from '@/lib/pricing';
+import { PIX_CLIENT_MAX_AGE_MS } from '@/lib/pixValidade';
 import CartaoStripe from '@/components/pagamento/CartaoStripe';
 import PaymentSheetStyles from '@/components/pagamento/PaymentSheetStyles';
 
-const MAX_AGE = 55 * 60 * 1000;
+// Mesma validade do Pix da Efí, com margem (src/lib/pixValidade.js).
+const MAX_AGE = PIX_CLIENT_MAX_AGE_MS;
 
 export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStatus, onReceipt, onApproved }) {
   const catalog = deliveryPackages();
