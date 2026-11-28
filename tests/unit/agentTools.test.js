@@ -18,7 +18,7 @@ vi.mock('@/lib/efi', () => ({ getChargeStatus: (...a) => getChargeStatusMock(...
 vi.mock('@/lib/payments', () => ({ applyPaymentApproval: (...a) => applyPaymentApprovalMock(...a) }));
 vi.mock('@/lib/orderLookup', () => ({ findRecentOrderByPhone: async () => null }));
 vi.mock('@/lib/suno.js', () => ({ requestSunoGeneration: (...a) => requestSunoGenerationMock(...a) }));
-vi.mock('@/lib/sunoPayload.js', () => ({ buildSunoPayload: () => ({ prompt: 'p', tags: 't' }) }));
+vi.mock('@/lib/sunoPayload.js', async (orig) => ({ ...(await orig()), buildSunoPayload: (o) => ({ prompt: 'p', tags: `tags:${o.musicStyle}` }) }));
 
 const { conferirPagamento, regerarMusica, montarLinksDaMusica, MAX_REGERACOES_PELO_BOT } = await import('@/lib/agentTools');
 
@@ -82,6 +82,22 @@ describe('regerarMusica', () => {
     expect(requestSunoGenerationMock).toHaveBeenCalled();
     const gravou = updateOrderMock.mock.calls.some(([, dados]) => dados.regeracoesPeloBot === 1);
     expect(gravou).toBe(true);
+  });
+
+  it('mudança de estilo: grava o nome do catálogo e troca o sunoPrompt guardado (o robô local lê ele primeiro)', async () => {
+    requestSunoGenerationMock.mockResolvedValue({ ok: true, taskId: 't2' });
+    getOrderMock.mockResolvedValueOnce({ id: 'ped2', musicStyle: 'Sertanejo', sunoPrompt: 'sertanejo antigo', lyrics: 'x' });
+
+    const r = await regerarMusica({ id: 'ped2', regeracoesPeloBot: 0 }, { novoEstilo: 'reggae', pago: true }, {});
+
+    expect(r.estilo).toBe('Reggae');
+    const gravacoes = updateOrderMock.mock.calls.map(([, d]) => d);
+    expect(gravacoes).toContainEqual(expect.objectContaining({ musicStyle: 'Reggae' }));
+    expect(gravacoes).toContainEqual(expect.objectContaining({ sunoPrompt: 'tags:Reggae' }));
+    expect(requestSunoGenerationMock).toHaveBeenCalledWith(expect.objectContaining({ tags: 'tags:Reggae' }), {});
+    // O sunoPrompt novo é gravado ANTES de pedir a geração (o robô lê o pedido logo em seguida).
+    const ordemPrompt = updateOrderMock.mock.invocationCallOrder[gravacoes.findIndex((d) => d.sunoPrompt)];
+    expect(ordemPrompt).toBeLessThan(requestSunoGenerationMock.mock.invocationCallOrder[0]);
   });
 
   it('recusa depois do limite — cada geração custa crédito e acontece antes de pagar', async () => {

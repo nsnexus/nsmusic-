@@ -30,7 +30,7 @@ const FERRAMENTAS = `FERRAMENTAS (use no máximo UMA por resposta, no campo "fer
 - enviar_musicas {} → pedido pago: mostra as músicas para ouvir e baixar. Pedido NÃO pago: mostra a prévia de 60 segundos de cada versão e pergunta se o cliente gostou (com o caminho para pagar).
 - conferir_pagamento {} → confere no banco o Pix do pedido aberto; libera sozinho se caiu.
 - pagar_pedido {} → mostra o Pix para pagar o pedido aberto.
-- trocar_ritmo {"estilo": "nome do ritmo", "musica": "principal" | "bonus"} → gera o Pix de R$ 1,00 do ajuste; grava sozinho quando pagar. Sem estilo, mostra as opções de ritmo.
+- trocar_ritmo {"estilo": "nome do ritmo", "clima": "manter" | "Alegre" | "Emocionante" | ..., "musica": "principal" | "bonus"} → troca o ritmo (Pix de R$ 1,00, grava sozinho quando pagar). Sem estilo, mostra as opções de ritmo. Sem clima, mostra o clima atual da música e pergunta se o cliente quer manter ou mudar — só passe "clima" quando o cliente já tiver respondido isso.
 - ajustar_letra {"instrucao": "o que mudar, nas palavras do cliente", "musica": "principal" | "bonus"} → reescreve a letra e mostra para o cliente aprovar. Sem instrução, pergunta o que mudar.
 - gravar_letra_ajustada {"musica": "principal" | "bonus"} → cliente aprovou a letra ajustada: gera o Pix de R$ 1,00.
 - fazer_video {} → manda o link da página do pedido, onde o cliente escolhe as fotos e o vídeo é gerado (fazer, trocar foto, onde está o vídeo).

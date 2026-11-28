@@ -50,8 +50,9 @@ export function assinaturaAudio(p) {
   return faixas.length ? h.toString(36) : '';
 }
 
+// A barra fica: os nomes do catálogo usam ("Samba / Pagode", "Forró / Baião").
 export function limparEstilo(texto) {
-  return String(texto || '').replace(/[^\p{L}\p{N} ,.&'-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return String(texto || '').replace(/[^\p{L}\p{N} ,.&'/-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
 
 async function avisarDono(texto, env) {
@@ -66,7 +67,7 @@ async function avisarDono(texto, env) {
 /**
  * Cria o Pix de R$ 1 de um ajuste e grava o ajuste como pendente no pedido.
  * @param {object} pedido pedido já carregado do banco
- * @param {{tipo: 'ritmo'|'letra', estilo?: string}} ajuste
+ * @param {{tipo: 'ritmo'|'letra', estilo?: string, clima?: string}} ajuste
  * @returns {Promise<{ok: true, txid: string, pixCopiaECola: string, valor: number} | {ok: false, motivo: string}>}
  */
 export async function criarCobrancaAjuste(pedido, ajuste, env = {}, { liberado = false } = {}) {
@@ -81,6 +82,9 @@ export async function criarCobrancaAjuste(pedido, ajuste, env = {}, { liberado =
     const estilo = limparEstilo(ajuste.estilo);
     if (estilo.length < 3) return { ok: false, motivo: 'estilo_invalido' };
     pendente.estilo = estilo;
+    // Clima novo (opcional): ausente = mantém o clima atual da música.
+    const clima = limparEstilo(ajuste.clima);
+    if (clima.length >= 3) pendente.clima = clima;
   } else {
     // A letra nova é a que o SERVIDOR gerou e guardou para o cliente aprovar (propostaDeLetra).
     const proposta = lerObjeto(pedido, 'ajusteLetraProposta');
@@ -191,7 +195,11 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
         await updateOrder(orderData.id, { lyrics: pendente.letra, lyricsAjustadaEm: agora, ajusteLetraProposta: null }, env);
         pedido = { ...orderData, lyrics: pendente.letra };
       }
-      resultado = await regerar(pedido, { novoEstilo: pendente.tipo === 'ritmo' ? pendente.estilo : null, pago: true }, env);
+      resultado = await regerar(pedido, {
+        novoEstilo: pendente.tipo === 'ritmo' ? pendente.estilo : null,
+        novoClima: pendente.tipo === 'ritmo' ? pendente.clima || null : null,
+        pago: true,
+      }, env);
     } catch (err) {
       console.warn('[ajustePago] Falha ao aplicar o ajuste:', err?.message);
       resultado = { ok: false, motivo: 'erro' };
@@ -207,6 +215,7 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
       txid: String(txid),
       tipo: pendente?.tipo || null,
       estilo: pendente?.estilo || null,
+      clima: pendente?.clima || null,
       valor: valorPago,
       pagoEm: agora,
       ok: Boolean(resultado.ok),

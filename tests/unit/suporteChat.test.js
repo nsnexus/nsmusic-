@@ -50,9 +50,27 @@ describe('ajustes', () => {
     expect(r.mensagens[0].texto).toMatch(/aguardando o pagamento/);
   });
 
-  it('troca de ritmo em pedido pago gera o Pix de R$ 1 e espera o pagamento', async () => {
-    const r = await responderChat(pago, { acao: 'opcao', opcao: 'estilo:Pagode' });
-    expect(criarCobrancaAjuste).toHaveBeenCalledWith(pago, { tipo: 'ritmo', estilo: 'Pagode' }, {}, { liberado: true });
+  it('troca de ritmo pergunta antes se mantém o clima atual da música', async () => {
+    criarCobrancaAjuste.mockClear();
+    const r = await responderChat({ ...pago, musicMood: 'Emocionante' }, { acao: 'opcao', opcao: 'estilo:reggae' });
+    expect(criarCobrancaAjuste).not.toHaveBeenCalled();
+    expect(r.mensagens[0].texto).toContain('clima *Emocionante*');
+    const ids = r.mensagens[0].opcoes.map((o) => o.id);
+    expect(ids[0]).toBe('clima:Reggae|manter');
+    expect(ids).toContain('clima:Reggae|Alegre');
+    expect(ids).not.toContain('clima:Reggae|Emocionante');
+  });
+
+  it('manter o clima: Pix só com o ritmo novo', async () => {
+    const comClima = { ...pago, musicMood: 'Emocionante' };
+    const r = await responderChat(comClima, { acao: 'opcao', opcao: 'clima:Reggae|manter' });
+    expect(criarCobrancaAjuste).toHaveBeenCalledWith(comClima, { tipo: 'ritmo', estilo: 'Reggae' }, {}, { liberado: true });
+    expect(r.mensagens[0].texto).toContain('mantendo o clima *Emocionante*');
+  });
+
+  it('troca de ritmo em pedido pago gera o Pix de R$ 1 e espera o pagamento (com clima novo)', async () => {
+    const r = await responderChat(pago, { acao: 'opcao', opcao: 'clima:Samba / Pagode|Alegre' });
+    expect(criarCobrancaAjuste).toHaveBeenLastCalledWith(pago, { tipo: 'ritmo', estilo: 'Samba / Pagode', clima: 'Alegre' }, {}, { liberado: true });
     expect(r.mensagens.find((m) => m.tipo === 'pix')).toMatchObject({ valor: 1 });
     expect(r.aguardar).toEqual({ tipo: 'pagamento', txid: 'A'.repeat(30), kind: 'ajuste' });
   });

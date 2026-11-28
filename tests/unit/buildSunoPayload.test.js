@@ -116,3 +116,15 @@ describe('Carimbó', () => {
     expect(JSON.stringify(p)).toMatch(/carimbó, amazonian folk rhythm from pará/);
   });
 });
+
+describe('estiloDoCatalogo', () => {
+  it('acha o estilo do catálogo sem ligar para maiúscula, acento ou o nome composto', async () => {
+    const { estiloDoCatalogo } = await import('../../src/lib/sunoPayload.js');
+    expect(estiloDoCatalogo('reggae')).toBe('Reggae');
+    expect(estiloDoCatalogo('pagode')).toBe('Samba / Pagode');
+    expect(estiloDoCatalogo('forro')).toBe('Forró / Baião');
+    expect(estiloDoCatalogo('carimbo')).toBe('Carimbó');
+    expect(estiloDoCatalogo('Sertanejo')).toBe('Sertanejo');
+    expect(estiloDoCatalogo('brega funk')).toBe('brega funk');
+  });
+});
