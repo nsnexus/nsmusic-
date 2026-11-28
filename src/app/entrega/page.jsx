@@ -463,11 +463,7 @@ function EntregaContent() {
   // zero para essa nova cobrança. Um único cliente com a aba reabrindo sozinha ao longo da madrugada
   // gerou uma sequência longa de cobranças e consultas repetidas à Efí, visível no painel deles,
   // possivelmente estourando limite de taxa da conta e explicando falhas de PIX em OUTROS pedidos.
-  // A cobrança Pix expira em 1h na Efí (calendario.expiracao: 3600 em src/lib/efi.js). Restaurar um
-  // código já expirado seria pior que gerar um novo — o app do banco recusaria o pagamento sem
-  // explicação nenhuma. Margem de 55min (não 60) para nunca restaurar algo prestes a expirar no
-  // meio da tentativa de pagamento do cliente.
-  const PIX_RESTORE_MAX_AGE_MS = 55 * 60 * 1000;
+  // Usa a expiração real da Efí; códigos antigos mantêm a regra conservadora.
 
   useEffect(() => {
     if (mounted && orderId && typeof window !== 'undefined') {
@@ -475,8 +471,7 @@ function EntregaContent() {
         const stored = localStorage.getItem(`pixInfo_${orderId}`);
         if (stored) {
           const data = JSON.parse(stored);
-          const idade = data?.generatedAt ? Date.now() - new Date(data.generatedAt).getTime() : Infinity;
-          if (data?.qrCode && idade < PIX_RESTORE_MAX_AGE_MS) {
+          if (pixLocalAindaValido(data)) {
             setPixInfo(data);
           } else {
             localStorage.removeItem(`pixInfo_${orderId}`);
@@ -488,10 +483,7 @@ function EntregaContent() {
     }
   }, [mounted, orderId]);
 
-  // Persiste o pixInfo da música assim que uma cobrança é gerada — para o restore acima ter o que
-  // recuperar no próximo carregamento da página. generatedAt não vem do servidor (a resposta de
-  // /api/payments/create não inclui isso) — é carimbado aqui, no exato momento em que este cliente
-  // recebeu a cobrança, tempo suficiente para o guard de expiração acima.
+  // Persiste a cobrança com expiresAt oficial; generatedAt é fallback para códigos antigos.
   useEffect(() => {
     if (orderId && pixInfo.qrCode && typeof window !== 'undefined') {
       const paraGravar = pixInfo.generatedAt ? pixInfo : { ...pixInfo, generatedAt: new Date().toISOString() };
@@ -1178,6 +1170,7 @@ function EntregaContent() {
           qrCodeBase64: data.qrCodeBase64 || '',
           paymentId: data.paymentId || '',
           provider: data.provider || '',
+          expiresAt: data.expiresAt,
           generatedAt: new Date().toISOString(),
         };
         setVideoPixInfo(videoPixData);
@@ -1193,6 +1186,8 @@ function EntregaContent() {
           qrCodeBase64: data.qrCodeBase64 || '',
           paymentId: data.paymentId || '',
           provider: data.provider || '',
+          expiresAt: data.expiresAt,
+          generatedAt: new Date().toISOString(),
           sku
         });
         setPixLoading(false);

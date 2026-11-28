@@ -14,6 +14,14 @@ describe('validade do Pix Copia e Cola do vídeo', () => {
     expect(pixLocalAindaValido({ qrCode: 'x', generatedAt: 'inválida' }, now)).toBe(false);
   });
 
+  it('respeita o vencimento real de 24h sem renovar códigos legados', () => {
+    const expiresAt = new Date(now + 12 * 60 * 60 * 1000).toISOString();
+    expect(pixLocalAindaValido({ ...pix(720), expiresAt }, now)).toBe(true);
+    expect(pixLocalAindaValido({ ...pix(1), expiresAt: new Date(now + 4 * 60_000).toISOString() }, now)).toBe(false);
+    expect(pixLocalAindaValido({ ...pix(1), expiresAt: 'inválida' }, now)).toBe(false);
+    expect(pixLocalAindaValido(pix(120), now)).toBe(false);
+  });
+
   it('só reaproveita cobranças ATIVAS da Efí dentro da validade, com margem', () => {
     const charge = (minutesAgo, status = 'ATIVA') => ({
       status,

@@ -18,6 +18,7 @@ import { calcularCota, COTA_POR_COMPRA } from '@/lib/cotaGeracoes';
 import WizardSteps from '@/components/creation/CreationSteps';
 import PixQrCode from '@/components/PixQrCode';
 import { requestPixCharge } from '@/lib/pixCheckout';
+import { pixLocalAindaValido } from '@/lib/pixValidade';
 import { useWhatsappSuporte, linkWhatsapp } from '@/lib/useWhatsappSuporte';
 import { lerConfigSite } from '@/lib/configSite';
 import { StudioLyricsAnimation, StudioAudioAnimation } from '@/components/StudioAnimations';
@@ -533,7 +534,7 @@ export default function CriarMusica() {
           if (parsed.orderId) setOrderId(parsed.orderId);
           if (parsed.taskId) setTaskId(parsed.taskId);
           if (parsed.selectedPackageSku) setSelectedPackageSku(parsed.selectedPackageSku);
-          if (parsed.pixInfo) setPixInfo(parsed.pixInfo);
+          if (parsed.pixInfo?.status === 'approved' || pixLocalAindaValido(parsed.pixInfo)) setPixInfo(parsed.pixInfo);
 
           if (parsed.step) {
             const rawStep = Number(parsed.step);
@@ -1965,7 +1966,7 @@ export default function CriarMusica() {
         // src/lib/payments.js) — gravá-lo aqui, ainda pendente, é o que permitia que
         // /api/payments/status aprovasse o pedido sem nunca checar a Efí (bug da
         // aprovação falsa).
-        setPixInfo(resultado.data);
+        setPixInfo({ ...resultado.data, generatedAt: new Date().toISOString() });
         // O código PIX aparece na caixa de pagamento, abaixo dos pacotes — leva a tela até ela,
         // inclusive quando o PIX foi gerado pelo botão logo abaixo do card (InlinePayButton).
         if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {

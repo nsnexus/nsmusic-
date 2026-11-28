@@ -3,7 +3,7 @@ import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getOrder, updateOrder } from '@/lib/supabaseDb';
 import { getPriceForSku } from '@/lib/pricing';
 import { createPixCharge, getChargeStatus, generateTxid, getEfiMode } from '@/lib/efi';
-import { cobrancaEfiAindaPagavel } from '@/lib/pixValidade';
+import { cobrancaEfiAindaPagavel, efiPixExpiresAt, ORDER_PIX_EXPIRATION_SECONDS } from '@/lib/pixValidade';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { generateStaticPixPayload } from '@/lib/pixStatic';
 
@@ -111,7 +111,7 @@ export async function POST(req) {
             const nova = await createPixCharge({
               orderId: existingOrderData.id, amount,
               description: `Pedido NS Music ${existingOrderData.id}`,
-              txid: intent.txid,
+              txid: intent.txid, expirationSeconds: ORDER_PIX_EXPIRATION_SECONDS,
             }, env);
             if (nova?.pixCopiaECola && nova.status === 'ATIVA') charge = nova;
           } catch (erroCriacao) {
@@ -132,18 +132,19 @@ export async function POST(req) {
           if (!cobrancaEfiAindaPagavel(existing)) {
             throw new Error('Cobrança Efí vencida, removida ou sem payload válido.');
           }
-          charge = { txid: existing.txid || intent.txid, pixCopiaECola: existing.pixCopiaECola, status: existing.status };
+          charge = { txid: existing.txid || intent.txid, pixCopiaECola: existing.pixCopiaECola, status: existing.status, calendario: existing.calendario };
         } else {
           charge = await createPixCharge({
             orderId: existingOrderData.id, amount,
             description: `Pedido NS Music ${existingOrderData.id}`,
-            txid: intent.txid,
+            txid: intent.txid, expirationSeconds: ORDER_PIX_EXPIRATION_SECONDS,
           }, env);
           if (!charge?.pixCopiaECola || charge.status !== 'ATIVA') {
             throw new Error('A Efí não devolveu um Pix Copia e Cola ativo.');
           }
         }
         provider = 'efi';
+        if (!efiPixExpiresAt(charge)) throw new Error('A Efí não informou a validade da cobrança.');
       } catch (error) {
         console.warn('[payments/create] Não é possível entregar o PIX da Efí; tentando InfinitePay:', error.message);
         try {
@@ -187,6 +188,7 @@ export async function POST(req) {
         qr_code: charge.pixCopiaECola || charge.checkoutUrl,
         txid: charge.txid,
         provider,
+        efi_expires_at: provider === 'efi' ? efiPixExpiresAt(charge) : null,
       });
       if (saved.error) {
         return NextResponse.json({ error: 'Não foi possível registrar o PIX. Tente novamente para recuperar a cobrança.' }, { status: 503 });
@@ -216,7 +218,8 @@ export async function POST(req) {
       checkoutUrl: charge.checkoutUrl || '',
       qrCodeBase64: '',
       ticketUrl: charge.checkoutUrl || '',
-      provider: provider
+      provider: provider,
+      expiresAt: provider === 'efi' ? efiPixExpiresAt(charge) : null,
     });
 
   } catch (error) {
