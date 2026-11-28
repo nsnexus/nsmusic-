@@ -93,6 +93,16 @@ export function estiloDoCatalogo(estilo) {
     || String(estilo).trim();
 }
 
+/** Climas do catálogo, na ordem do /criar. */
+export const CLIMAS = Object.keys(MOOD_TAGS);
+
+/** Nome do catálogo para um clima digitado ("alegre" → "Alegre"); sem correspondência, o texto. */
+export function climaDoCatalogo(clima) {
+  const alvo = semAcento(clima);
+  if (!alvo) return '';
+  return CLIMAS.find((k) => semAcento(k) === alvo) || String(clima).trim();
+}
+
 export function buildSunoPayload(formData = {}) {
   const style = formData.musicStyle || '';
   const mood = formData.musicMood || '';

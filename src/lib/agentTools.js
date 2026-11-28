@@ -274,7 +274,7 @@ export const MAX_REGERACOES_PELO_BOT = 2;
 /**
  * Regera a música — por mudança de estilo, ou depois de a letra ser ajustada e aprovada.
  */
-export async function regerarMusica(pedido, { novoEstilo = null, pago = false } = {}, env = {}) {
+export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false } = {}, env = {}) {
   if (!pedido?.id) return { ok: false, motivo: 'sem_pedido' };
 
   // `pago`: ajuste cobrado (R$ 1, chat de suporte). O teto existe para regeração de graça; a paga
@@ -285,25 +285,31 @@ export async function regerarMusica(pedido, { novoEstilo = null, pago = false } 
   }
 
   try {
-    const { buildSunoPayload, estiloDoCatalogo } = await import('./sunoPayload.js');
+    const { buildSunoPayload, estiloDoCatalogo, climaDoCatalogo } = await import('./sunoPayload.js');
     const { requestSunoGeneration } = await import('./suno.js');
 
     // "reggae" digitado no chat vira "Reggae" do catálogo (com a instrumentação certa).
     const estilo = novoEstilo ? (estiloDoCatalogo(novoEstilo) || novoEstilo) : null;
-    if (estilo) {
-      await updateOrder(pedido.id, { musicStyle: estilo, updatedAt: new Date().toISOString() }, env);
+    // Clima escolhido junto com o ritmo novo (o chat pergunta se mantém o atual ou troca).
+    const clima = novoClima ? (climaDoCatalogo(novoClima) || novoClima) : null;
+    if (estilo || clima) {
+      await updateOrder(pedido.id, {
+        ...(estilo ? { musicStyle: estilo } : {}),
+        ...(clima ? { musicMood: clima } : {}),
+        updatedAt: new Date().toISOString(),
+      }, env);
     }
 
     // Relê o pedido para montar o payload com a letra/estilo já atualizados por este mesmo turno.
     const lido = (await getOrder(pedido.id, env)) || pedido;
-    const atual = estilo ? { ...lido, musicStyle: estilo } : lido;
+    const atual = { ...lido, ...(estilo ? { musicStyle: estilo } : {}), ...(clima ? { musicMood: clima } : {}) };
 
     const payload = buildSunoPayload(atual);
 
     // O robô local (local-worker/suno-payload.js) usa o `sunoPrompt` guardado no pedido ANTES do
     // estilo — e ele fica gravado quando o pedido já foi regerado pelo painel. Sem trocar aqui, a
     // "nova versão em reggae" saía de novo no estilo antigo (relatado em 28/11/2026).
-    if (estilo) {
+    if (estilo || clima) {
       await updateOrder(pedido.id, { sunoPrompt: payload.tags, updatedAt: new Date().toISOString() }, env);
     }
     const resultado = await requestSunoGeneration({
@@ -320,7 +326,7 @@ export async function regerarMusica(pedido, { novoEstilo = null, pago = false } 
       updatedAt: new Date().toISOString(),
     }, env);
 
-    return { ok: true, taskId: resultado.taskId, estilo: estilo || atual.musicStyle || null };
+    return { ok: true, taskId: resultado.taskId, estilo: estilo || atual.musicStyle || null, clima: clima || atual.musicMood || null };
   } catch (err) {
     console.warn('[agentTools] Falha ao regerar música:', err.message);
     return { ok: false, motivo: 'erro' };

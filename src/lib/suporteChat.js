@@ -19,6 +19,7 @@ import { pedidoLiberado, pedidosPagosComAudio, agruparComBonus, dataHoraBr } fro
 import { isBonusOrder } from './trafficSource.js';
 import { bonusDisponivel } from './bonusAutomatico.js';
 import { getPriceForSku, skuApprovesMusic } from './pricing.js';
+import { CLIMAS, climaDoCatalogo, estiloDoCatalogo } from './sunoPayload.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
 import { numeroDoDono } from './ownerPhone.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
@@ -334,15 +335,47 @@ async function cobrarAjuste(pedido, ajuste, env, abertura, ctx) {
   };
 }
 
-function acaoEstilo(pedido, estiloBruto, env, ctx, perguntar = false) {
-  const estilo = limparEstilo(estiloBruto);
+/**
+ * Troca de ritmo. `clima`: undefined = ainda não perguntou; 'manter' = fica o clima atual; outro
+ * texto = clima novo. Pedido do Narciso (28/11/2026): ao mudar o ritmo, mostrar o clima atual da
+ * música e perguntar se o cliente quer manter ou mudar — reggae "emocionante" e reggae "alegre"
+ * são músicas bem diferentes.
+ */
+function acaoEstilo(pedido, estiloBruto, env, ctx, perguntar = false, clima = undefined) {
+  const estilo = estiloDoCatalogo(limparEstilo(estiloBruto)) || limparEstilo(estiloBruto);
   if (perguntar) {
     const qual = escolherMusica(ctx, `estilo:${estilo}`, `Qual das duas músicas você quer em ${estilo}?`);
     if (qual) return qual;
   }
   const bloqueio = exigeMusicaPaga(pedido, ctx);
   if (bloqueio) return { mensagens: bloqueio };
-  return cobrarAjuste(pedido, { tipo: 'ritmo', estilo }, env, `Fechado: vou gravar sua música em *${estilo}*, com a mesma letra.`, ctx);
+
+  const climaAtual = String(pedido.musicMood || '').trim();
+  if (clima === undefined) return perguntarClima(estilo, climaAtual);
+
+  const climaNovo = clima && clima !== 'manter' ? climaDoCatalogo(limparEstilo(clima)) : '';
+  const mudaClima = climaNovo && climaNovo.toLowerCase() !== climaAtual.toLowerCase();
+  const noClima = mudaClima ? `, no clima *${climaNovo}*` : (climaAtual ? `, mantendo o clima *${climaAtual}*` : '');
+  return cobrarAjuste(
+    pedido,
+    { tipo: 'ritmo', estilo, ...(mudaClima ? { clima: climaNovo } : {}) },
+    env,
+    `Fechado: vou gravar sua música em *${estilo}*${noClima}, com a mesma letra.`,
+    ctx,
+  );
+}
+
+function perguntarClima(estilo, climaAtual) {
+  const outros = CLIMAS.filter((c) => c.toLowerCase() !== climaAtual.toLowerCase());
+  const pergunta = climaAtual
+    ? `Sua música hoje está no clima *${climaAtual}*. Em *${estilo}*, quer manter esse clima ou mudar?`
+    : `E o clima da música em *${estilo}*? Escolhe um:`;
+  return {
+    mensagens: [texto(pergunta, [
+      ...(climaAtual ? [{ id: `clima:${estilo}|manter`, label: `Manter ${climaAtual}` }] : []),
+      ...outros.map((c) => ({ id: `clima:${estilo}|${c}`, label: c })),
+    ])],
+  };
 }
 
 function acaoLetra(pedido, ctx, escolhido) {
@@ -550,7 +583,7 @@ async function interpretarTexto(pedido, mensagem, modo, env, aguardando, ctx) {
   if (/\b(foto|fotos|v[ií]deo|v[ií]deos|capa|imagem|imagens|slide|slideshow)\b/i.test(msg)) return acaoVideo(pedido);
 
   const { intencao, detalhe } = await classificarIntencao(msg, {
-    numero: pedido.orderNumber, orderId: pedido.id, pago: pedidoEstaPago(pedido), temMusica: temAudio(pedido), estilo: pedido.musicStyle,
+    numero: pedido.orderNumber, orderId: pedido.id, pago: pedidoEstaPago(pedido), temMusica: temAudio(pedido), estilo: pedido.musicStyle, clima: pedido.musicMood,
   }, env);
 
   if (aguardando) {
@@ -598,6 +631,10 @@ export async function responderChat(pedido, entrada, env = {}) {
   if (acao !== 'opcao') return { mensagens: [texto('Não entendi. Escolhe uma opção:', MENU)] };
 
   if (typeof opcao === 'string' && opcao.startsWith('estilo:')) return acaoEstilo(pedido, opcao.slice(7), env, ctx);
+  if (typeof opcao === 'string' && opcao.startsWith('clima:')) {
+    const [estiloEscolhido, climaEscolhido] = opcao.slice(6).split('|');
+    return acaoEstilo(pedido, estiloEscolhido, env, ctx, false, climaEscolhido || 'manter');
+  }
   switch (opcao) {
     case 'ritmo': return acaoRitmo(pedido, ctx, escolhido);
     case 'ritmo_outro': return { mensagens: [texto('Escreve aqui o ritmo que você quer (ex.: MPB, rock, reggae, bachata…).')], modo: 'ritmo' };
@@ -676,7 +713,9 @@ export async function executarFerramenta(nome, args = {}, { pedido = null, ctx =
       let r;
       if (nome === 'trocar_ritmo') {
         const estilo = limparEstilo(a.estilo);
-        r = estilo.length >= 3 ? await acaoEstilo(alvo, estilo, env, ctxAlvo) : acaoRitmo(alvo, ctxAlvo, true);
+        // Sem `clima` a ferramenta pergunta; "manter" ou um clima vão direto para o Pix.
+        const clima = a.clima ? String(a.clima).trim() : undefined;
+        r = estilo.length >= 3 ? await acaoEstilo(alvo, estilo, env, ctxAlvo, false, clima) : acaoRitmo(alvo, ctxAlvo, true);
       } else if (nome === 'ajustar_letra') {
         const instrucao = String(a.instrucao || '').trim();
         r = instrucao ? await proporLetra(alvo, instrucao, env, ctxAlvo) : acaoLetra(alvo, ctxAlvo, true);
