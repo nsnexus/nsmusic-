@@ -17,7 +17,7 @@ import RetrospectivaAddonCard from '@/components/RetrospectivaAddonCard';
 import VozClienteAddonCard from '@/components/VozClienteAddonCard';
 import BannerLinkPresente from '@/components/BannerLinkPresente';
 import { requestPixCharge } from '@/lib/pixCheckout';
-import { pixLocalAindaValido } from '@/lib/pixValidade';
+import { pixLocalAindaValido, PIX_CLIENT_MAX_AGE_MS } from '@/lib/pixValidade';
 import { compressImage } from '@/lib/imageCompress';
 import { mapWithConcurrency } from '@/lib/videoUploadQueue';
 import { aplicarPatchNoPedido } from '@/lib/pedidoIrmao';
@@ -463,11 +463,11 @@ function EntregaContent() {
   // zero para essa nova cobrança. Um único cliente com a aba reabrindo sozinha ao longo da madrugada
   // gerou uma sequência longa de cobranças e consultas repetidas à Efí, visível no painel deles,
   // possivelmente estourando limite de taxa da conta e explicando falhas de PIX em OUTROS pedidos.
-  // A cobrança Pix expira em 1h na Efí (calendario.expiracao: 3600 em src/lib/efi.js). Restaurar um
-  // código já expirado seria pior que gerar um novo — o app do banco recusaria o pagamento sem
-  // explicação nenhuma. Margem de 55min (não 60) para nunca restaurar algo prestes a expirar no
-  // meio da tentativa de pagamento do cliente.
-  const PIX_RESTORE_MAX_AGE_MS = 55 * 60 * 1000;
+  // A cobrança Pix expira na Efí (PIX_VALIDADE_SEGUNDOS em src/lib/pixValidade.js, hoje 24 h).
+  // Restaurar um código já expirado seria pior que gerar um novo — o app do banco recusaria o
+  // pagamento sem explicação nenhuma. Margem de 5 min para nunca restaurar algo prestes a expirar
+  // no meio da tentativa de pagamento do cliente.
+  const PIX_RESTORE_MAX_AGE_MS = PIX_CLIENT_MAX_AGE_MS;
 
   useEffect(() => {
     if (mounted && orderId && typeof window !== 'undefined') {

@@ -1,10 +1,12 @@
 /**
- * PIX dinâmico da Efí expira em 3600 segundos. Trabalhamos com margem de
- * segurança de cinco minutos para não entregar um QR que vence durante o
- * pagamento. Esta regra vale tanto para /entrega quanto para /api/payments/create.
+ * Validade do PIX dinâmico da Efí (calendario.expiracao em src/lib/efi.js). Era 1 h; passou a 24 h
+ * em 28/11/2026 a pedido do Narciso — cliente gera o Pix e paga mais tarde (chat, WhatsApp, aba
+ * esquecida). Margem de segurança de cinco minutos para não entregar um QR que vence durante o
+ * pagamento. Vale para /entrega, o checkout e /api/payments/create.
  */
-export const PIX_CLIENT_MAX_AGE_MS = 55 * 60 * 1000;
+export const PIX_VALIDADE_SEGUNDOS = 24 * 60 * 60;
 export const PIX_EXPIRATION_SAFETY_MS = 5 * 60 * 1000;
+export const PIX_CLIENT_MAX_AGE_MS = PIX_VALIDADE_SEGUNDOS * 1000 - PIX_EXPIRATION_SAFETY_MS;
 
 export function pixLocalAindaValido(pix, now = Date.now()) {
   if (!pix || typeof pix.qrCode !== 'string' || !pix.qrCode.trim()) return false;

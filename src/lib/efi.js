@@ -13,6 +13,7 @@
 //
 // Doc oficial: https://dev.efipay.com.br/docs/api-pix/credenciais
 
+import { PIX_VALIDADE_SEGUNDOS } from './pixValidade.js';
 import { fetchWithRetry } from './httpRetry.js';
 
 function readEnvValue(env, name) {
@@ -147,7 +148,7 @@ export async function createPixCharge({ orderId, amount, description, txid: rese
   if (!/^[A-Za-z0-9]{26,35}$/.test(txid)) throw new Error('Identificação de cobrança inválida.');
 
   const body = {
-    calendario: { expiracao: 3600 },
+    calendario: { expiracao: PIX_VALIDADE_SEGUNDOS },
     valor: { original: amount.toFixed(2) },
     chave,
     solicitacaoPagador: (description || `Pedido NS Music ${orderId}`).slice(0, 140),
