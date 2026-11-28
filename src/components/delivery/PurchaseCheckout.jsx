@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Zap, CreditCard, Loader2, Copy, CheckCircle2, Landmark } from 'lucide-react';
+import { ArrowRight, Zap, CreditCard, Loader2, Copy, CheckCircle2, RefreshCw, LockKeyhole, ChevronDown, QrCode, Check } from 'lucide-react';
 import PixQrCode from '@/components/PixQrCode';
 import { copiarTexto } from '@/lib/copiarTexto';
 import PacotesCompactos from './PacotesCompactos';
@@ -30,6 +30,7 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
   const busyRef = useRef(false);
   const panel = useRef(null);
   const summary = useRef(null);
+  const manualCode = useRef(null);
   const attempts = useRef(0);
   const recovery = promo === '24h' || promo === '48h';
   const pack = recovery
@@ -191,6 +192,8 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
     setPix(null);
     setError('');
     setMessage('');
+    setPixCopied(false);
+    setCartaoAberto(false);
     // A lista compacta (PacotesCompactos) já mostra o botão de pagar logo abaixo: não rola a tela.
   };
 
@@ -217,7 +220,7 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
 
       {/* Fora da oferta de recuperação, a lista já é a escolha e o pagamento (tocar = PIX): o card
           "Seu pacote" repetia o pacote e o botão. Ficou só o atalho para cartão. */}
-      {!recovery && (
+      {!recovery && !review && (
         cartaoEmbutido('o1') || (
 <button
           type="button"
@@ -232,7 +235,7 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
       )}
 
       {/* Barra de Resumo e Ação de Compra (só na oferta de recuperação, que não mostra a lista) */}
-      {recovery && (
+      {recovery && !review && (
       <div
         className="nx-card nx-checkout-summary"
         ref={summary}
@@ -329,207 +332,89 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
       </div>
       )}
 
-      {/* Painel de Checkout / PIX */}
+      {/* Checkout compacto: o valor e a ação principal aparecem antes de qualquer detalhe. */}
       {review && (
-        <div
-          className="nx-card nx-checkout-panel"
-          id="checkout-panel"
-          ref={panel}
-          style={{
-            marginTop: '22px',
-            border: '1.5px solid #e7d5df',
-            borderRadius: '21px',
-            background: '#ffffff',
-            padding: '28px',
-            boxShadow: '0 6px 24px rgba(103, 64, 139, 0.08)',
-          }}
-        >
-          <span
-            style={{ display: 'inline-block', fontSize: '0.86rem', fontWeight: 700, color: 'var(--nx-purple, #67408b)', marginBottom: '6px' }}
-          >
-            Pagamento do seu presente
-          </span>
-          <h2 style={{ font: '1.8rem/1.25 var(--nx-display, Georgia, serif)', color: 'var(--nx-ink, #29232d)', margin: '4px 0 12px' }}>
-            {pack.label}
-          </h2>
+        <div className="nx-payment-sheet" id="checkout-panel" ref={panel}>
+          <style>{`
+            .nx-payment-sheet { box-sizing:border-box; width:100%; min-width:0; margin-top:20px; padding:clamp(16px, 4vw, 28px); border:1px solid var(--nx-line,#e7e0e8); border-radius:16px; background:#fff; color:var(--nx-ink,#29232d); scroll-margin-top:16px; }
+            .nx-payment-sheet *, .nx-payment-sheet *::before, .nx-payment-sheet *::after { box-sizing:border-box; }
+            .nx-payment-sheet h2, .nx-payment-sheet h3, .nx-payment-sheet p { margin:0; }
+            .nx-payment-sheet .pay-title { font-size:1.2rem; font-weight:750; line-height:1.35; letter-spacing:-.02em; }
+            .nx-payment-sheet .pay-package { font-size:.9rem; line-height:1.45; color:#554b5a; margin-top:4px; }
+            .nx-payment-sheet .pay-total { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 12px; padding:16px 0; margin-top:12px; border-top:1px solid #e7e0e8; border-bottom:1px solid #e7e0e8; }
+            .nx-payment-sheet .pay-total span { font-size:.9rem; color:#554b5a; }
+            .nx-payment-sheet .pay-total strong { font-size:clamp(1.65rem,5vw,2rem); line-height:1.2; letter-spacing:-.025em; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+            .nx-payment-sheet .pay-method { display:flex; align-items:center; gap:8px; margin-top:20px; }
+            .nx-payment-sheet .pay-method h3 { font-size:1rem; font-weight:750; line-height:1.4; }
+            .nx-payment-sheet .pay-help { font-size:.875rem; line-height:1.55; color:#554b5a; margin:8px 0 14px; }
+            .nx-payment-sheet .pay-action { appearance:none; width:100%; min-height:48px; padding:12px 14px; border-radius:10px; font:inherit; font-size:.9rem; font-weight:700; line-height:1.35; display:flex; align-items:center; justify-content:center; gap:9px; text-align:center; cursor:pointer; border:1px solid #d9d2dd; color:#29232d; background:#fff; transition:background .15s ease,border-color .15s ease; }
+            .nx-payment-sheet .pay-action svg { flex-shrink:0; }
+            .nx-payment-sheet .pay-action:not(:disabled):hover { background:#f7f4f8; }
+            .nx-payment-sheet .pay-primary { min-height:54px; background:#087b57; border-color:#087b57; color:#fff; font-size:1rem; }
+            .nx-payment-sheet .pay-primary:not(:disabled):hover { background:#066749; border-color:#066749; }
+            .nx-payment-sheet .pay-action:disabled { opacity:.65; cursor:wait; }
+            .nx-payment-sheet :is(button,summary,textarea,input):focus-visible { outline:2px solid #67408b; outline-offset:3px; }
+            .nx-payment-sheet .pay-status { display:flex; align-items:center; gap:8px; color:#554b5a; font-size:.8rem; line-height:1.5; margin:12px 0; }
+            .nx-payment-sheet .pay-status svg { flex-shrink:0; color:#67408b; }
+            .nx-payment-sheet .pay-details { border-bottom:1px solid #e7e0e8; }
+            .nx-payment-sheet .pay-details > summary { display:flex; align-items:center; gap:8px; min-height:46px; padding:10px 0; color:#554b5a; font-size:.85rem; font-weight:600; line-height:1.4; cursor:pointer; list-style:none; }
+            .nx-payment-sheet .pay-details > summary::-webkit-details-marker { display:none; }
+            .nx-payment-sheet .pay-details > summary > svg:first-child { color:#67408b; flex-shrink:0; }
+            .nx-payment-sheet .pay-details > summary > svg:last-child { margin-left:auto; flex-shrink:0; }
+            .nx-payment-sheet .pay-details[open] > summary > svg:last-child { transform:rotate(180deg); }
+            .nx-payment-sheet .pay-code { display:block; width:100%; min-height:72px; max-height:140px; padding:10px; margin:0 0 12px; border:1px solid #d9d2dd; border-radius:8px; background:#faf9fb; color:#29232d; font: .8rem/1.5 monospace; resize:vertical; overflow-wrap:anywhere; }
+            .nx-payment-sheet .pay-alternative { margin-top:18px; }
+            .nx-payment-sheet .pay-footer { display:flex; align-items:flex-start; gap:7px; margin-top:16px; color:#554b5a; font-size:.78rem; line-height:1.5; }
+            .nx-payment-sheet .pay-footer svg { flex-shrink:0; margin-top:2px; }
+            .nx-payment-sheet .pay-feedback { margin:12px 0; padding:10px 12px; border-radius:8px; background:#f5f1f7; color:#493756; font-size:.85rem; line-height:1.5; overflow-wrap:anywhere; }
+            .nx-payment-sheet .pay-error { background:#fff1f1; color:#991b1b; }
+            .nx-payment-sheet .pay-includes { list-style:none; padding:0; margin:0 0 12px; }
+            .nx-payment-sheet .pay-includes li { display:flex; align-items:flex-start; gap:8px; margin:6px 0; font-size:.85rem; line-height:1.5; color:#554b5a; }
+            .nx-payment-sheet .pay-includes svg { flex-shrink:0; margin-top:3px; color:#087b57; }
+          `}</style>
+          <h2 className="pay-title">Finalizar pagamento</h2>
+          <p className="pay-package">{pack.label}</p>
+          <div className="pay-total"><span>Total a pagar</span><strong>{formatBrl(pack.price)}</strong></div>
 
-          <ul className="nx-checklist" style={{ padding: 0, margin: '0 0 14px', listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {pack.includes.map(item => (
-              <li key={item} style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.88rem', color: '#554b5a' }}>
-                <span style={{ color: '#059669', fontWeight: 'bold' }}>✓</span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-
-          <div className="nx-checkout-total" style={{ fontSize: '1.9rem', fontWeight: '850', color: '#67408b', letterSpacing: '-0.03em', margin: '12px 0 16px' }}>
-            {formatBrl(pack.price)}
-          </div>
-
-          {error && <p className="nx-message nx-error" role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: '10px 14px', borderRadius: '10px', fontSize: '0.88rem' }}>{error}</p>}
-          {busy && <p className="nx-message" role="status" style={{ background: '#faf5f8', border: '1px solid #e7d5df', color: '#67408b', padding: '10px 14px', borderRadius: '10px', fontSize: '0.88rem' }}>Preparando seu pagamento…</p>}
-
+          {error && <p className="pay-feedback pay-error" role="alert">{error}</p>}
+          {busy && <p className="pay-feedback" role="status">Preparando seu pagamento…</p>}
           {!pix && !busy && error && (
-            <button
-              type="button"
-              className="nx-button nx-primary"
-              onClick={generate}
-              style={{ padding: '12px 24px', fontSize: '0.95rem', fontWeight: 'bold', borderRadius: '10px', background: '#67408b', color: '#ffffff', border: 'none', cursor: 'pointer' }}
-            >
-              Tentar PIX novamente
-            </button>
+            <button type="button" className="pay-action pay-primary" onClick={generate}>Tentar PIX novamente</button>
           )}
 
           {pix?.qrCode && (
-            <div style={{ marginTop: '18px', background: '#faf8f5', border: '1.5px solid #e7d5df', padding: '22px', borderRadius: '16px' }}>
-              <p className="nx-helper" style={{ fontSize: '0.88rem', color: '#554b5a', margin: '0 0 14px', lineHeight: 1.5 }}>
-                Copie o código abaixo, abra o aplicativo do seu banco e escolha <strong>PIX Copia e Cola</strong>. A aprovação é imediata:
-              </p>
-
-              <div className="nx-checkout-actions" style={{ marginBottom: '14px' }}>
-                <button
-                  type="button"
-                  className="nx-button nx-primary"
-                  onClick={async () => {
-                    try {
-                      if (typeof navigator !== 'undefined' && navigator.vibrate) {
-                        navigator.vibrate([40, 30, 40]);
-                      }
-                      if (!(await copiarTexto(pix.qrCode))) throw new Error('copia_falhou');
-                      setPixCopied(true);
-                      setMessage('Código PIX copiado com sucesso! Abra o app do seu banco e escolha PIX Copia e Cola.');
-                      setTimeout(() => setPixCopied(false), 4000);
-                    } catch {
-                      setError('Não foi possível copiar automaticamente. Selecione o código abaixo para copiar manualmente.');
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '16px 20px',
-                    fontSize: '1.05rem',
-                    fontWeight: '800',
-                    borderRadius: '12px',
-                    background: 'var(--nx-pay, #059669)',
-                    color: '#ffffff',
-                    border: 'none',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px',
-                    boxShadow: pixCopied
-                      ? '0 4px 16px rgba(5, 150, 105, 0.4)'
-                      : '0 4px 18px rgba(16, 185, 129, 0.45)',
-                                        transition: 'all 0.2s ease',
-                  }}
-                >
-                  {pixCopied ? (<><CheckCircle2 size={20} aria-hidden="true" /><span>Código PIX copiado!</span></>) : (<><Copy size={20} aria-hidden="true" /><span>Copiar código PIX</span></>)}
-                </button>
+            <>
+              <div className="pay-method"><Zap size={18} color="#087b57" aria-hidden="true" /><h3>Pix Copia e Cola</h3></div>
+              <p className="pay-help">Copie o código e cole na opção Pix Copia e Cola do seu banco. Depois, volte para esta página.</p>
+              <button type="button" className="pay-action pay-primary" onClick={async () => {
+                try {
+                  if (!(await copiarTexto(pix.qrCode))) throw new Error('copia_falhou');
+                  setError('');
+                  setPixCopied(true);
+                  setMessage('Código PIX copiado. Cole no aplicativo do seu banco.');
+                  setTimeout(() => setPixCopied(false), 4000);
+                } catch {
+                  if (manualCode.current) manualCode.current.open = true;
+                  setError('Não foi possível copiar automaticamente. Selecione o código abaixo para copiar manualmente.');
+                }
+              }}>
+                {pixCopied ? <><CheckCircle2 size={20} aria-hidden="true" />Código PIX copiado!</> : <><Copy size={20} aria-hidden="true" />Copiar código PIX</>}
+              </button>
+              {message && <p className="pay-feedback" role="status">{message}</p>}
+              <p className="pay-status"><RefreshCw size={15} aria-hidden="true" />Aguardando confirmação do pagamento</p>
+              <button type="button" className="pay-action" onClick={check} disabled={checking}>
+                {checking ? <><Loader2 size={17} aria-hidden="true" />Consultando pagamento…</> : <><RefreshCw size={17} aria-hidden="true" />Já paguei · Verificar pagamento</>}
+              </button>
+              <div style={{ marginTop: 12 }}>
+                <details className="pay-details">
+                  <summary><QrCode size={17} aria-hidden="true" />Ver QR Code<ChevronDown size={16} aria-hidden="true" /></summary>
+                  <div style={{ display:'flex', justifyContent:'center', padding:'4px 0 16px' }}><PixQrCode payload={pix.qrCode} size={180} /></div>
+                </details>
+                <details className="pay-details" ref={manualCode}>
+                  <summary><Copy size={17} aria-hidden="true" />Ver código para copiar manualmente<ChevronDown size={16} aria-hidden="true" /></summary>
+                  <textarea className="pay-code" aria-label="Código PIX Copia e Cola" readOnly value={pix.qrCode} onClick={event => event.currentTarget.select()} />
+                </details>
               </div>
-
-              {/* Guia Visual Rápido para Celular */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '8px',
-                  margin: '12px 0 16px',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 4px' }}>
-                  <div style={{ marginBottom: '4px', color: 'var(--nx-purple, #67408b)' }}><Copy size={18} aria-hidden="true" /></div>
-                  <strong style={{ fontSize: '0.72rem', color: '#1e293b', display: 'block', lineHeight: 1.2 }}>1. Copie o Código</strong>
-                  <span style={{ fontSize: '0.64rem', color: '#64748b' }}>No botão acima</span>
-                </div>
-                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 4px' }}>
-                  <div style={{ marginBottom: '4px', color: 'var(--nx-purple, #67408b)' }}><Landmark size={18} aria-hidden="true" /></div>
-                  <strong style={{ fontSize: '0.72rem', color: '#1e293b', display: 'block', lineHeight: 1.2 }}>2. Cole no Banco</strong>
-                  <span style={{ fontSize: '0.64rem', color: '#64748b' }}>Pix Copia e Cola</span>
-                </div>
-                <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 4px' }}>
-                  <div style={{ marginBottom: '4px', color: 'var(--nx-purple, #67408b)' }}><Zap size={18} aria-hidden="true" /></div>
-                  <strong style={{ fontSize: '0.72rem', color: '#1e293b', display: 'block', lineHeight: 1.2 }}>3. Volte e Baixe</strong>
-                  <span style={{ fontSize: '0.64rem', color: '#64748b' }}>Liberação imediata</span>
-                </div>
-              </div>
-
-              {/* Botão de Verificação Manual para dar controle ao cliente */}
-              <div style={{ marginBottom: '14px' }}>
-                <button
-                  type="button"
-                  onClick={check}
-                  disabled={checking}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    fontSize: '0.86rem',
-                    fontWeight: 700,
-                    borderRadius: '10px',
-                    backgroundColor: '#ffffff',
-                    border: '1.5px solid #cbd5e1',
-                    color: '#334155',
-                    cursor: checking ? 'default' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
-                  }}
-                >
-                  {checking ? 'Consultando confirmação com o banco…' : '🔄 Já fiz o PIX · Verificar liberação agora'}
-                </button>
-              </div>
-
-              <label className="nx-field" style={{ margin: '10px 0' }}>
-                <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--nx-ink, #29232d)' }}>Código PIX Copia e Cola</span>
-                <textarea
-                  className="nx-pix-code"
-                  readOnly
-                  value={pix.qrCode}
-                  onClick={async (e) => {
-                    try { e.target.select(); } catch (_) {}
-                    try {
-                      if (!(await copiarTexto(pix.qrCode))) throw new Error('copia_falhou');
-                      setMessage('Código PIX copiado. Cole no aplicativo do seu banco.');
-                    } catch (_) {}
-                  }}
-                  title="Clique para selecionar e copiar"
-                  style={{ width: '100%', height: '70px', fontSize: '0.78rem', fontFamily: 'monospace', padding: '10px 12px', borderRadius: '10px', cursor: 'pointer', backgroundColor: '#ffffff', color: 'var(--nx-ink, #29232d)', border: '1.5px solid #cbd5e1', resize: 'none' }}
-                />
-              </label>
-
-              <details className="nx-details" style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #e7d5df' }}>
-                <summary style={{ color: '#67408b', cursor: 'pointer', fontSize: '0.86rem', fontWeight: '600' }}>
-                  Ver QR Code para pagar em outro aparelho
-                </summary>
-                <div className="nx-pix-qr" style={{ padding: '16px', display: 'flex', justifyContent: 'center' }}>
-                  <PixQrCode payload={pix.qrCode} size={180} />
-                </div>
-              </details>
-
-              <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #e7d5df', textAlign: 'center' }}>
-                <span style={{ fontSize: '0.84rem', color: 'var(--nx-soft, #6c636f)' }}>Prefere pagar com Cartão de Crédito? </span>
-                {cartaoEmbutido('o3') || (
-<button
-                  type="button"
-                  onClick={() => payWithCard('o3')}
-                  disabled={payingCard || busy}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#67408b',
-                    fontWeight: '700',
-                    fontSize: '0.85rem',
-                    textDecoration: 'underline',
-                    cursor: (payingCard || busy) ? 'default' : 'pointer',
-                    padding: '2px 4px',
-                  }}
-                >
-                  {payingCard ? 'Abrindo Cartão…' : 'Prefere pagar no cartão de crédito?'}
-                </button>)}
-              </div>
-
               {pix.provider === 'static' && (
                 <div style={{ marginTop: '16px' }}>
                   <p className="nx-message" style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', padding: '10px', borderRadius: '8px', fontSize: '0.84rem' }}>
@@ -551,18 +436,23 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
                   {receiptStatus === 'failed' && <p className="nx-message nx-error" style={{ fontSize: '0.82rem' }}>Não conseguimos confirmar. Use o suporte no final da página para enviar o comprovante.</p>}
                 </div>
               )}
-            </div>
+            </>
           )}
 
-          {message && (
-            <p className="nx-message" role="status" style={{ marginTop: '14px', background: message.startsWith('Código PIX') ? '#f0fdf4' : '#faf5f8', border: `1px solid ${message.startsWith('Código PIX') ? '#bbf7d0' : '#e7d5df'}`, color: message.startsWith('Código PIX') ? '#15803d' : '#29232d', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem' }}>
-              {message}
-            </p>
-          )}
-
-          <p className="nx-helper" style={{ fontSize: '0.8rem', color: '#8c828f', marginTop: '14px', marginBottom: 0 }}>
-            A liberação acontece quando o pagamento é confirmado. Sua música continua salva se você fechar esta página.
-          </p>
+          <div className="pay-alternative">
+            {cartaoEmbutido('o3') || (
+              <button type="button" className="pay-action" onClick={() => payWithCard('o3')} disabled={payingCard || busy}>
+                {payingCard ? <><Loader2 size={18} aria-hidden="true" />Abrindo cartão…</> : <><CreditCard size={19} aria-hidden="true" />Pagar com cartão de crédito</>}
+              </button>
+            )}
+          </div>
+          <details className="pay-details" style={{ marginTop: 10 }}>
+            <summary>O que está incluído<ChevronDown size={16} aria-hidden="true" /></summary>
+            <ul className="pay-includes">
+              {pack.includes.map(item => <li key={item}><Check size={15} aria-hidden="true" /><span>{item}</span></li>)}
+            </ul>
+          </details>
+          <p className="pay-footer"><LockKeyhole size={14} aria-hidden="true" /><span>Pagamento único, sem assinatura. Sua música fica salva até a confirmação.</span></p>
         </div>
       )}
     </section>
