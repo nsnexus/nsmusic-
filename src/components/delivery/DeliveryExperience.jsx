@@ -11,8 +11,6 @@ import SongCard from './SongCard';
 import PurchaseCheckout from './PurchaseCheckout';
 import SecondSongOffer from './SecondSongOffer';
 import GeracoesExtrasFamilia from './GeracoesExtrasFamilia';
-import MobileValueComparison from './MobileValueComparison';
-import MobileTrustBadges from './MobileTrustBadges';
 import MobileStickyBar from './MobileStickyBar';
 
 const PreviaEncerradaModal = dynamic(() => import('./PreviaEncerradaModal'), { ssr: false });
@@ -318,12 +316,6 @@ export default function DeliveryExperience({
               onReceipt={onReceipt}
               onApproved={onApproved}
             />
-
-            {/* Comparativo de Valor Mobile: Prévia vs Oficial */}
-            <MobileValueComparison honoreeName={order?.honoreeName} />
-
-            {/* Badges de Confiança e Garantia de Emoção */}
-            <MobileTrustBadges />
 
             {/* Barra Fixa Flutuante para Celular */}
             <MobileStickyBar onScrollToCheckout={irParaPagamento} />
