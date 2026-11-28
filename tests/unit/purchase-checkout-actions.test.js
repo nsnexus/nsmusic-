@@ -57,23 +57,12 @@ describe('checkout em um clique após escolher pacote', () => {
     expect(state.request).toHaveBeenCalledExactlyOnceWith({ orderId: 'test-order', sku: 'combo_carta' });
     const tree = render();
     expect(nodes(tree).some(node => node.type === 'textarea' && node.props.value === 'pix-test-code')).toBe(true);
-    expect(text(tree)).toContain('Copiar código PIX');
+    expect(text(tree)).toContain('Copiar código Pix');
     expect(props.onCharge).toHaveBeenCalledWith(expect.objectContaining({ sku: 'combo_carta' }));
   });
   it('sem oferta de recuperação não mostra o card "Seu pacote" (a lista já paga)', () => {
     expect(text(render())).not.toContain('Seu pacote');
     expect(text(render())).toContain('Prefere cartão de crédito?');
-  });
-  it('checkout concentra Pix, QR e cartão sem repetir opções', async () => {
-    pacotes(render()).props.onSelect('audio_only');
-    await Promise.resolve(); await Promise.resolve();
-    const tree = render();
-    expect(text(tree)).toContain('Finalizar pagamento');
-    expect(text(tree)).toContain('Total a pagar');
-    expect(text(tree)).not.toContain('1. Copie o Código');
-    expect(nodes(tree).filter(n => n.type === 'button' && text(n).includes('Pagar com cartão de crédito'))).toHaveLength(1);
-    expect(nodes(tree).filter(n => n.type === 'details')).toHaveLength(3);
-    expect(button(tree, 'Já paguei')).toBeTruthy();
   });
   it('impede duas cobranças com clique duplo', async () => {
     let resolve;
@@ -105,15 +94,15 @@ describe('checkout em um clique após escolher pacote', () => {
     pacotes(render()).props.onSelect('combo');
     await Promise.resolve(); await Promise.resolve();
     expect(text(render())).toContain('Serviço indisponível.');
-    await button(render(), 'Tentar PIX novamente').props.onClick();
-    expect(text(render())).toContain('Copiar código PIX');
+    await button(render(), 'Tentar Pix novamente').props.onClick();
+    expect(text(render())).toContain('Copiar código Pix');
   });
   it('não exibe mais opção de créditos no checkout', () => {
     expect(text(render())).not.toContain('Prefiro usar meus créditos');
     expect(text(render())).not.toContain('Confirmar uso de');
   });
   it('mantém SKU específico da oferta de recuperação', async () => {
-    await button(render({ promo: '48h' }), 'Pagar Agora').props.onClick();
+    await button(render({ promo: '48h' }), 'Pagar com Pix').props.onClick();
     expect(state.request).toHaveBeenCalledWith({ orderId: 'test-order', sku: 'recovery_combo_48h' });
   });
 });
@@ -124,5 +113,15 @@ describe('checkout da entrega usa a lista compacta', () => {
     expect(lista.props.selecionado).toBe('combo');
     expect(lista.props.pagarAoEscolher).toBe(true);
     expect(typeof lista.props.onSelect).toBe('function');
+  });
+});
+
+describe('forma de pagar no painel', () => {
+  it('oferece Pix e Cartão e não gera Pix ao abrir direto no cartão', () => {
+    button(render(), 'Prefere cartão de crédito?').props.onClick();
+    const tree = render();
+    expect(text(tree)).toContain('Como você quer pagar?');
+    expect(text(tree)).toContain('Cartão de crédito');
+    expect(state.request).not.toHaveBeenCalled();
   });
 });
