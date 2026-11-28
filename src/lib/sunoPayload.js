@@ -77,6 +77,22 @@ const VOICE_TAGS = {
   female: 'female lead vocal, woman singing',
 };
 
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/**
+ * Nome do catálogo para um estilo digitado pelo cliente ("reggae" → "Reggae", "pagode" →
+ * "Samba / Pagode", "forró" → "Forró / Baião"). Sem isso o estilo pedido no chat ("reggae",
+ * minúsculo) não achava as tags ricas do catálogo. Sem correspondência, devolve o texto como veio.
+ */
+export function estiloDoCatalogo(estilo) {
+  const alvo = semAcento(estilo);
+  if (!alvo) return '';
+  const chaves = Object.keys(STYLE_TAGS);
+  return chaves.find((k) => semAcento(k) === alvo)
+    || chaves.find((k) => k.includes('/') && k.split('/').some((parte) => semAcento(parte) === alvo))
+    || String(estilo).trim();
+}
+
 export function buildSunoPayload(formData = {}) {
   const style = formData.musicStyle || '';
   const mood = formData.musicMood || '';

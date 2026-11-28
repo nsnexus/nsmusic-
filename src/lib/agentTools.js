@@ -285,17 +285,27 @@ export async function regerarMusica(pedido, { novoEstilo = null, pago = false } 
   }
 
   try {
-    if (novoEstilo) {
-      await updateOrder(pedido.id, { musicStyle: novoEstilo, updatedAt: new Date().toISOString() }, env);
+    const { buildSunoPayload, estiloDoCatalogo } = await import('./sunoPayload.js');
+    const { requestSunoGeneration } = await import('./suno.js');
+
+    // "reggae" digitado no chat vira "Reggae" do catálogo (com a instrumentação certa).
+    const estilo = novoEstilo ? (estiloDoCatalogo(novoEstilo) || novoEstilo) : null;
+    if (estilo) {
+      await updateOrder(pedido.id, { musicStyle: estilo, updatedAt: new Date().toISOString() }, env);
     }
 
     // Relê o pedido para montar o payload com a letra/estilo já atualizados por este mesmo turno.
-    const atual = (await getOrder(pedido.id, env)) || pedido;
-
-    const { buildSunoPayload } = await import('./sunoPayload.js');
-    const { requestSunoGeneration } = await import('./suno.js');
+    const lido = (await getOrder(pedido.id, env)) || pedido;
+    const atual = estilo ? { ...lido, musicStyle: estilo } : lido;
 
     const payload = buildSunoPayload(atual);
+
+    // O robô local (local-worker/suno-payload.js) usa o `sunoPrompt` guardado no pedido ANTES do
+    // estilo — e ele fica gravado quando o pedido já foi regerado pelo painel. Sem trocar aqui, a
+    // "nova versão em reggae" saía de novo no estilo antigo (relatado em 28/11/2026).
+    if (estilo) {
+      await updateOrder(pedido.id, { sunoPrompt: payload.tags, updatedAt: new Date().toISOString() }, env);
+    }
     const resultado = await requestSunoGeneration({
       orderId: pedido.id,
       prompt: payload.prompt,
@@ -310,7 +320,7 @@ export async function regerarMusica(pedido, { novoEstilo = null, pago = false } 
       updatedAt: new Date().toISOString(),
     }, env);
 
-    return { ok: true, taskId: resultado.taskId, estilo: novoEstilo || atual.musicStyle || null };
+    return { ok: true, taskId: resultado.taskId, estilo: estilo || atual.musicStyle || null };
   } catch (err) {
     console.warn('[agentTools] Falha ao regerar música:', err.message);
     return { ok: false, motivo: 'erro' };
