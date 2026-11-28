@@ -164,7 +164,7 @@ async function lerChavePublica() {
  * @param {{ orderId: string, sku: string, amount?: number, onPago: (paymentIntentId: string) => void,
  *   onFechar: () => void, onFalhaAoAbrir?: (mensagem: string) => void }} props
  */
-export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, onFalhaAoAbrir, embutido = false }) {
+export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, onFalhaAoAbrir, embutido = false, semCabecalho = false }) {
   const [sessao, setSessao] = useState(null);
   const [erro, setErro] = useState('');
   const raiz = useRef(null);
@@ -205,7 +205,9 @@ export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, o
   // Embutido (padrão das telas de pagamento desde 27/11/2026): o formulário aparece no corpo da
   // página, logo abaixo do botão de cartão, sem janela por cima. O modo janela fica para quem chamar
   // sem `embutido`.
-  const caixa = embutido
+  const caixa = embutido && semCabecalho
+    ? { width: '100%', boxSizing: 'border-box', textAlign: 'left' }
+    : embutido
     ? { width: '100%', boxSizing: 'border-box', marginTop: 12, background: '#fff', border: '1.5px solid #f0d5df', borderRadius: 16, padding: '16px 14px 18px', textAlign: 'left' }
     : { width: '100%', maxWidth: 480, maxHeight: '92vh', overflowY: 'auto', background: '#fff', borderRadius: '20px 20px 0 0', padding: '20px 18px 28px', boxShadow: '0 -8px 30px rgba(0,0,0,0.18)' };
   const Externo = embutido ? 'section' : 'div';
@@ -216,6 +218,7 @@ export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, o
   return (
     <Externo ref={raiz} {...propsExterno}>
       <div style={caixa}>
+        {semCabecalho ? null : (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <div>
             <h2 id="cartao-titulo" style={{ margin: 0, fontSize: '1.15rem', fontFamily: 'var(--font-family-title)', color: '#1f1a24' }}>Pagar com cartão</h2>
@@ -231,6 +234,7 @@ export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, o
             </button>
           )}
         </div>
+        )}
         {erro ? <p role="alert" style={{ margin: 0, padding: '10px 12px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>{erro}</p> : null}
         {!sessao && !erro ? (
           <p style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#6b7280' }}><Loader2 size={16} aria-hidden="true" /> Preparando o pagamento seguro…</p>
