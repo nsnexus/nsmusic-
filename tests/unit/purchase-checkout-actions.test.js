@@ -64,6 +64,17 @@ describe('checkout em um clique após escolher pacote', () => {
     expect(text(render())).not.toContain('Seu pacote');
     expect(text(render())).toContain('Prefere cartão de crédito?');
   });
+  it('checkout concentra Pix, QR e cartão sem repetir opções', async () => {
+    pacotes(render()).props.onSelect('audio_only');
+    await Promise.resolve(); await Promise.resolve();
+    const tree = render();
+    expect(text(tree)).toContain('Finalizar pagamento');
+    expect(text(tree)).toContain('Total a pagar');
+    expect(text(tree)).not.toContain('1. Copie o Código');
+    expect(nodes(tree).filter(n => n.type === 'button' && text(n).includes('Pagar com cartão de crédito'))).toHaveLength(1);
+    expect(nodes(tree).filter(n => n.type === 'details')).toHaveLength(3);
+    expect(button(tree, 'Já paguei')).toBeTruthy();
+  });
   it('impede duas cobranças com clique duplo', async () => {
     let resolve;
     state.request.mockImplementation(() => new Promise(done => { resolve = done; }));
