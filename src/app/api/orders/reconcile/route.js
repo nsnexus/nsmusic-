@@ -253,13 +253,8 @@ const ADDON_ACCESS = {
   retrospectiva_addon: ['has_retrospectiva_access', 'retrospectivaAddonPaid'],
   karaoke_addon: ['has_karaoke_access', 'karaokeAddonPaid'],
 };
-// Janela de 2h (antes 48h, até 24/11/2026). O PIX vence em 1h (calendario.expiracao = 3600 em
-// createPixCharge) e depois disso não pode mais ser pago; a Efí segue respondendo status ATIVA,
-// então o cron continuava consultando cobranças mortas por 2 dias — umas 30 consultas a cada
-// 10 min, quase todas inúteis. 2h cobre a hora de validade + folga para webhook atrasado e
-// ~12 passadas do cron. Para o que for mais antigo existe o botão de varredura do painel
-// (/api/orders/audit-payments), que continua olhando vários dias.
-const JANELA_PIX_MINUTOS = 120;
+// Cobre as 24h de validade do PIX de pedidos e 1h de folga para confirmação atrasada.
+const JANELA_PIX_MINUTOS = 25 * 60;
 const MAX_PIX_CONSULTADOS = 30;
 const LOTE_CONSULTA_EFI = 5;
 
@@ -269,9 +264,9 @@ const LOTE_CONSULTA_EFI = 5;
 // cron não convergia quase nada e sobrava o botão manual do painel.
 //
 // Agora parte de order_payment_intents (todo PIX gerado fica registrado ali, inclusive cobranças
-// antigas do mesmo pedido e add-ons), mesma base que o botão "checar" do painel usa: últimas 2h,
+// antigas do mesmo pedido e add-ons), mesma base que o botão "checar" do painel usa: últimas 25h,
 // prioriza quem copiou o PIX e consulta até 30 cobranças na Efí em lotes paralelos de 5.
-// (Janela reduzida para 2h em 24/11/2026 — ver JANELA_PIX_MINUTOS.)
+// O limite por execução continua em 30 consultas para proteger a Efí.
 async function reconcilePendingPayments(env) {
   const result = { checked: 0, approved: 0, stillPending: 0, viaPixCopiado: 0, candidatos: 0 };
 

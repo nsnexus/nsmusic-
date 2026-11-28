@@ -10,9 +10,9 @@ vi.mock('@/lib/efi',()=>({
     state.provider(args);
     if (state.efiFails) throw new Error('Efí indisponível');
     if (state.jaExiste) { state.jaExiste=false; throw new Error('txid já utilizado'); }
-    const charge = { txid:args.txid, pixCopiaECola:'code-'+args.txid,status:'ATIVA' };
+    const charge = { txid:args.txid, pixCopiaECola:'code-'+args.txid,status:'ATIVA', calendario:{ criacao:new Date().toISOString(), expiracao:args.expirationSeconds } };
     state.charges[args.txid] = {
-      ...charge, calendario: { criacao: new Date().toISOString(), expiracao:3600 },
+      ...charge,
     };
     return charge;
   }
@@ -47,7 +47,9 @@ describe('PIX com reserva persistida',()=>{
   it('deriva preço do catálogo e registra o vínculo ao pedido',async()=>{
     const res=await POST(request({orderId:'order1',sku:'audio_only',totalAmount:0.01}));
     expect(res.status).toBe(200);
-    expect(state.provider).toHaveBeenCalledWith(expect.objectContaining({amount:9.99,orderId:'order1'}));
+    expect(state.provider).toHaveBeenCalledWith(expect.objectContaining({amount:9.99,orderId:'order1',expirationSeconds:86400}));
+    const data = await res.json();
+    expect(Date.parse(data.expiresAt) - Date.parse(state.charges[data.paymentId].calendario.criacao)).toBe(86400000);
     expect(state.records[0]).toMatchObject({p_order_id:'order1',p_sku:'audio_only',p_amount:9.99});
   });
   it('PIX novo vai direto criar, sem consultar a Efí antes (uma ida a menos)',async()=>{
@@ -85,7 +87,7 @@ describe('PIX com reserva persistida',()=>{
   it('QR antigo de vídeo não é reaproveitado: oferece checkout pagável alternativo',async()=>{
     const primeira = await POST(request({orderId:'order1',sku:'video_addon',isSecondaryPayment:true}));
     const txid = (await primeira.json()).paymentId;
-    state.charges[txid].calendario.criacao = new Date(Date.now() - 70*60*1000).toISOString();
+    state.charges[txid].calendario.criacao = new Date(Date.now() - 25*60*60*1000).toISOString();
     const nova = await POST(request({orderId:'order1',sku:'video_addon',isSecondaryPayment:true}));
     const data = await nova.json();
     expect(nova.status).toBe(200);

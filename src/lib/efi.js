@@ -131,7 +131,7 @@ export function generateTxid(orderId) {
  * @param {object} env - contexto de ambiente resolvido pela rota chamadora (ver módulo acima)
  * @returns {Promise<{txid: string, pixCopiaECola: string, status: string}>}
  */
-export async function createPixCharge({ orderId, amount, description, txid: reservedTxid }, env) {
+export async function createPixCharge({ orderId, amount, description, txid: reservedTxid, expirationSeconds = 3600 }, env) {
   if (!orderId || typeof amount !== 'number' || amount <= 0) {
     throw new Error('createPixCharge requer orderId e amount válidos.');
   }
@@ -147,7 +147,7 @@ export async function createPixCharge({ orderId, amount, description, txid: rese
   if (!/^[A-Za-z0-9]{26,35}$/.test(txid)) throw new Error('Identificação de cobrança inválida.');
 
   const body = {
-    calendario: { expiracao: 3600 },
+    calendario: { expiracao: expirationSeconds },
     valor: { original: amount.toFixed(2) },
     chave,
     solicitacaoPagador: (description || `Pedido NS Music ${orderId}`).slice(0, 140),
@@ -185,6 +185,7 @@ export async function createPixCharge({ orderId, amount, description, txid: rese
     txid: data.txid || txid,
     pixCopiaECola: data.pixCopiaECola || '',
     status: data.status || 'ATIVA',
+    calendario: data.calendario,
   };
 }
 

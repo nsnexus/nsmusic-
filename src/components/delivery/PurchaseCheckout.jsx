@@ -12,7 +12,7 @@ import { deliveryPackages, formatBrl } from '@/lib/deliveryPackages';
 import { getPriceForSku } from '@/lib/pricing';
 import CartaoStripe from '@/components/pagamento/CartaoStripe';
 
-const MAX_AGE = 55 * 60 * 1000;
+import { pixLocalAindaValido } from '@/lib/pixValidade';
 
 export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStatus, onReceipt, onApproved }) {
   const catalog = deliveryPackages();
@@ -40,7 +40,7 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
     try {
       const saved = JSON.parse(localStorage.getItem(`pixInfo_${orderId}`) || 'null');
       const allowedSku = recovery ? saved?.sku === `recovery_combo_${promo}` : catalog.some(item => item.sku === saved?.sku);
-      if (saved?.qrCode && saved.generatedAt && Date.now() - new Date(saved.generatedAt).getTime() < MAX_AGE && allowedSku) {
+      if (pixLocalAindaValido(saved) && allowedSku) {
         setPix(saved);
         setSelected(saved.sku);
         setReview(true);
@@ -79,7 +79,7 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
     if (busyRef.current) return;
     const sku = typeof skuEscolhido === 'string' ? skuEscolhido : pack.sku;
     setReview(true);
-    if (pix?.qrCode && pix.sku === sku && Date.now() - new Date(pix.generatedAt).getTime() < MAX_AGE) {
+    if (pixLocalAindaValido(pix) && pix.sku === sku) {
       panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
@@ -175,7 +175,7 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
   const escolherEPagar = sku => {
     if (busy || busyRef.current) return;
     // Tocar de novo no mesmo pacote com PIX ainda válido: reaproveita, não gera outra cobrança.
-    if (sku === selected && pix?.qrCode && pix.sku === sku && Date.now() - new Date(pix.generatedAt).getTime() < MAX_AGE) {
+    if (sku === selected && pixLocalAindaValido(pix) && pix.sku === sku) {
       setReview(true);
       panel.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       return;
