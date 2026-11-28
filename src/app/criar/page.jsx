@@ -29,7 +29,7 @@ import { normalizeBrazilPhoneDigits, formatarTelefoneBr } from '@/lib/telefoneBr
 import { useVerificaWhatsapp } from '@/lib/useVerificaWhatsapp';
 import PacotesCompactos from '@/components/delivery/PacotesCompactos';
 import { deliveryPackages, formatBrl } from '@/lib/deliveryPackages';
-import { Zap, Copy, CheckCircle2, CreditCard, Loader2 } from 'lucide-react';
+import { Zap, Copy, CheckCircle2, CreditCard, Loader2, RefreshCw, ChevronDown, Lock } from 'lucide-react';
 import { copiarTexto, selecionarCampo } from '@/lib/copiarTexto';
 
 // Tempo na tela de produção depois do qual o cliente sempre ganha uma saída (conferir de novo,
@@ -376,6 +376,7 @@ export default function CriarMusica() {
   const cartaoEmbutido = (origem) => (cartaoCriar && orderId && cartaoCriar.origem === origem ? (
     <CartaoStripe
       embutido
+      semCabecalho
       orderId={orderId}
       sku={cartaoCriar.sku}
       onPago={() => { window.location.href = `/entrega?orderId=${encodeURIComponent(orderId)}&paid=stripe`; }}
@@ -2542,274 +2543,178 @@ export default function CriarMusica() {
               />
             </div>
 
-            {/* Box de Pagamento PIX e Cartão */}
-            <div id="criar-pagamento-box" style={{ backgroundColor: '#ffffff', borderRadius: '16px', border: '1.5px solid #e7e0e8', padding: '24px 20px', maxWidth: '760px', margin: '0 auto', scrollMarginTop: '80px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-                <Zap size={26} color="#059669" aria-hidden="true" style={{ flexShrink: 0 }} />
-                <div>
-                  <h3 style={{ fontSize: '1.2rem', color: '#29232d', fontWeight: '800', margin: 0 }}>
-                    Pagamento Seguro & Liberação Imediata
-                  </h3>
-                  <span style={{ fontSize: '0.84rem', color: '#047857', fontWeight: '700' }}>
-                    Liberação automática das suas músicas em MP3 HD em segundos
+            {/* Pagamento: valor, forma de pagar (Pix ou Cartão) e o conteúdo da forma escolhida. */}
+            {(() => {
+              const ACCENT = '#c2255c';
+              const pacote = deliveryPackages().find(p => p.sku === selectedPackageSku) || deliveryPackages()[2];
+              const noCartao = Boolean(cartaoCriar);
+              const ocupado = isGeneratingPix || isPayingCard;
+              const botaoPrincipal = { width: '100%', minHeight: 54, padding: '14px 18px', borderRadius: 14, border: 'none', background: '#087b57', color: '#fff', font: 'inherit', fontSize: '1.02rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer' };
+              const botaoSecundario = { width: '100%', minHeight: 48, padding: '12px 16px', borderRadius: 14, border: '1.5px solid #d9d0db', background: '#fff', color: '#2a1e2e', font: 'inherit', fontSize: '0.95rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer' };
+
+              const copiarPix = async () => {
+                if (!pixInfo?.qrCode) return;
+                // Registra a intenção mesmo se a cópia falhar: o cliente tentou pagar.
+                if (orderId) {
+                  fetch('/api/payments/pix-copied', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ orderId }),
+                  }).catch(() => {});
+                }
+                const ok = await copiarTexto(pixInfo.qrCode);
+                if (ok) {
+                  setPixCopied(true);
+                  setTimeout(() => setPixCopied(false), 3000);
+                } else {
+                  selecionarCampo(document.getElementById('pix-copia-cola-criar'));
+                }
+              };
+
+              const verificarPix = async () => {
+                if (!pixInfo?.paymentId) return;
+                try {
+                  // 1. Verifica via API da Efí
+                  const res = await fetch(`/api/payments/status?paymentId=${pixInfo.paymentId}${orderId ? `&orderId=${orderId}` : ''}`);
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (data.status === 'approved') {
+                      // Gravação já feita no servidor (/api/payments/status) — ver C-01/C-09.
+                      handlePaymentApproved(orderId);
+                      return;
+                    }
+                  }
+                  // 2. Fallback: verifica se o pedido foi aprovado via API
+                  if (orderId) {
+                    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: 'no-store' });
+                    if (res.ok) {
+                      const json = await res.json();
+                      const orderData = json?.order;
+                      if (orderData && (orderData.paymentStatus === 'PAGAMENTO_APROVADO' || orderData.paymentStatus === 'PAGO')) {
+                        handlePaymentApproved(orderId);
+                        return;
+                      }
+                    }
+                  }
+                  setCreationError('🔄 Pagamento ainda em processamento. Se você já pagou, aguarde alguns segundos e tente novamente!');
+                } catch (e) {
+                  setCreationError('Erro ao conectar com o servidor.');
+                }
+              };
+
+              const escolherPix = () => {
+                if (ocupado) return;
+                setCartaoCriar(null);
+                if (!pixInfo) gerarPixCriar();
+              };
+              const escolherCartao = () => {
+                if (ocupado || noCartao) return;
+                handlePayWithCard('o1');
+              };
+
+              const opcao = (ativo, onClick, titulo, subtitulo, icone) => (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={ativo}
+                  onClick={onClick}
+                  disabled={ocupado}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 14, width: '100%', textAlign: 'left',
+                    padding: '14px 16px', borderRadius: 16, cursor: ocupado ? 'default' : 'pointer',
+                    background: ativo ? '#fdf5f8' : '#fff', border: `1.5px solid ${ativo ? ACCENT : '#e4dbe5'}`,
+                    boxShadow: ativo ? '0 0 0 3px rgba(194,37,92,0.10)' : 'none', color: '#2a1e2e', font: 'inherit',
+                  }}
+                >
+                  <span aria-hidden="true" style={{ flexShrink: 0, width: 22, height: 22, borderRadius: '50%', border: `2px solid ${ativo ? ACCENT : '#cbbfcd'}`, display: 'grid', placeItems: 'center' }}>
+                    {ativo ? <span style={{ width: 10, height: 10, borderRadius: '50%', background: ACCENT }} /> : null}
                   </span>
-                </div>
-              </div>
+                  <span aria-hidden="true" style={{ flexShrink: 0, display: 'grid', placeItems: 'center', width: 32 }}>{icone}</span>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: '1.02rem', fontWeight: 700, lineHeight: 1.3 }}>{titulo}</span>
+                    <span style={{ display: 'block', fontSize: '0.84rem', color: '#6c5f70', lineHeight: 1.35 }}>{subtitulo}</span>
+                  </span>
+                </button>
+              );
 
-                {/* Área de Pagamento PIX e Cartão Transparente */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '6px' }}>
-                    {!pixInfo ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {(() => {
-                          const currentPack = deliveryPackages().find(p => p.sku === selectedPackageSku) || deliveryPackages()[2];
-                          return (
-                            <div style={{ padding: '14px 18px', borderRadius: '14px', background: '#faf8f5', border: '1px solid #e7e0e8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '8px' }}>
-                              <div>
-                                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#67408b', display: 'block' }}>
-                                  Seu pacote
-                                </span>
-                                <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#29232d' }}>
-                                  {currentPack.label}
-                                </div>
-                              </div>
-                              <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#29232d', fontVariantNumeric: 'tabular-nums' }}>
-                                {formatBrl(getTotalPrice())}
-                              </div>
-                            </div>
-                          );
-                        })()}
-                        <button
-                          type="button"
-                          disabled={isGeneratingPix || isPayingCard}
-                          onClick={gerarPixCriar}
-                        className="btn btn-primary nx-pay-anim"
-                        style={{
-                          width: '100%',
-                          maxWidth: '100%',
-                          boxSizing: 'border-box',
-                          padding: '16px 20px',
-                          fontSize: '1.05rem',
-                          fontWeight: '800',
-                          borderRadius: '14px',
-                          background: '#059669',
-                          color: '#ffffff',
-                          border: 'none',
-                          cursor: (isGeneratingPix || isPayingCard) ? 'default' : 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          minHeight: '52px',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        {isGeneratingPix ? (<><Loader2 size={18} aria-hidden="true" /><span>Preparando seu PIX…</span></>) : (<><Zap size={18} aria-hidden="true" /><span>Pagar com PIX ({formatBrl(getTotalPrice())})</span></>)}
-                      </button>
+              return (
+                <div id="criar-pagamento-box" style={{ backgroundColor: '#ffffff', borderRadius: 22, border: '1px solid #ecdfe8', padding: 'clamp(18px, 5vw, 28px)', maxWidth: 760, margin: '0 auto', scrollMarginTop: 80, boxSizing: 'border-box', boxShadow: '0 6px 24px rgba(103, 64, 139, 0.08)' }}>
+                  {pixInfo && !noCartao && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 999, background: '#e9f7ef', color: '#1b7a43', fontSize: '0.9rem', fontWeight: 800, marginBottom: 14 }}>
+                      <CheckCircle2 size={16} aria-hidden="true" /> Seu Pix está pronto
+                    </span>
+                  )}
+                  <p style={{ margin: 0, fontSize: '0.78rem', fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: ACCENT }}>Pagamento do seu pedido</p>
+                  <h3 style={{ margin: '4px 0 16px', fontSize: '1.4rem', lineHeight: 1.25, color: '#29232d', fontWeight: 800 }}>{pacote.label}</h3>
 
-                      {cartaoEmbutido('o1') || (
-<button
-                        type="button"
-                        disabled={isGeneratingPix || isPayingCard}
-                        onClick={() => handlePayWithCard('o1')}
-                        style={{
-                          width: '100%',
-                          maxWidth: '100%',
-                          boxSizing: 'border-box',
-                          padding: '13px 20px',
-                          fontSize: '0.96rem',
-                          fontWeight: '700',
-                          borderRadius: '14px',
-                          background: '#ffffff',
-                          color: '#29232d',
-                          border: '1.5px solid #cfc6d1',
-                          cursor: (isGeneratingPix || isPayingCard) ? 'default' : 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          minHeight: '46px',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        {isPayingCard ? (<><Loader2 size={18} aria-hidden="true" /><span>Abrindo checkout seguro…</span></>) : (<><CreditCard size={18} aria-hidden="true" /><span>Pagar com Cartão de Crédito</span></>)}
-                      </button>)}
-                    </div>
-                  ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', padding: '4px 0 0', maxWidth: '100%' }}>
-                        <span style={{ fontSize: '0.88rem', color: '#059669', fontWeight: '800', backgroundColor: '#ecfdf5', padding: '4px 14px', borderRadius: '999px', border: '1px solid #a7f3d0' }}>
-                          <CheckCircle2 size={15} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: '6px' }} />QR Code PIX gerado
-                        </span>
-
-                        {pixPollingTimedOut && (
-                          <div style={{ width: '100%', padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '12px', color: '#92400e', fontSize: '0.85rem', textAlign: 'center' }}>
-                            Ainda não recebemos a confirmação automática deste pagamento. Se você já
-                            pagou, use o botão &quot;Já Paguei&quot; abaixo para verificar manualmente.
-                          </div>
-                        )}
-
-                        {/* QR Code como caminho principal: parte dos clientes não localizava o
-                            botão de copiar e desistia do pagamento. */}
-                        <div style={{ textAlign: 'center' }}>
-                          <p style={{ fontSize: '0.86rem', color: '#475569', marginBottom: '10px' }}>
-                            Abra o app do seu banco e aponte a câmera para o QR Code:
-                          </p>
-                          <PixQrCode payload={pixInfo.qrCode} />
-                        </div>
-
-                        {(() => {
-                          const copyPixAction = async () => {
-                            if (!pixInfo?.qrCode) return;
-                            // Registra a intenção mesmo se a cópia falhar: o cliente tentou pagar.
-                            if (orderId) {
-                              fetch('/api/payments/pix-copied', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ orderId }),
-                              }).catch(() => {});
-                            }
-                            const ok = await copiarTexto(pixInfo.qrCode);
-                            if (ok) {
-                              setPixCopied(true);
-                              setTimeout(() => setPixCopied(false), 3000);
-                            } else {
-                              selecionarCampo(document.getElementById('pix-copia-cola-criar'));
-                            }
-                          };
-
-                          return (
-                            <>
-                              <div style={{ width: '100%' }}>
-                                <label htmlFor="pix-copia-cola-criar" style={{ display: 'block', fontSize: '0.9rem', color: '#29232d', fontWeight: 700, marginBottom: '2px' }}>
-                                  Ou use o PIX Copia e Cola
-                                </label>
-                                <p style={{ margin: '0 0 8px', fontSize: '0.82rem', color: pixCopied ? '#047857' : '#6c636f', fontWeight: 600 }}>
-                                  {pixCopied ? 'Código copiado! Cole no app do seu banco.' : 'Toque na caixa abaixo para copiar o código.'}
-                                </p>
-                                <textarea
-                                  id="pix-copia-cola-criar"
-                                  readOnly
-                                  value={pixInfo.qrCode || ''}
-                                  onClick={() => copyPixAction()}
-                                  title="Clique para copiar o código Pix"
-                                  style={{
-                                    width: '100%',
-                                    height: '70px',
-                                    background: pixCopied ? '#ecfdf5' : '#FFFFFF',
-                                    color: '#0f172a',
-                                    border: `1.5px solid ${pixCopied ? '#059669' : '#cbd5e1'}`,
-                                    borderRadius: '12px',
-                                    padding: '10px 12px',
-                                    fontSize: '0.78rem',
-                                    fontFamily: 'monospace',
-                                    resize: 'none',
-                                    boxSizing: 'border-box',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s ease',
-                                  }}
-                                />
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => copyPixAction()}
-                                style={{
-                                  width: '100%',
-                                  padding: '14px',
-                                  borderRadius: '12px',
-                                  border: 'none',
-                                  background: '#059669',
-                                  color: '#FFFFFF',
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                                  fontWeight: '800',
-                                  fontSize: '1rem',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {pixCopied ? (<><CheckCircle2 size={20} aria-hidden="true" /><span>Código PIX copiado!</span></>) : (<><Copy size={20} aria-hidden="true" /><span>Copiar código PIX</span></>)}
-                              </button>
-                            </>
-                          );
-                        })()}
-
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!pixInfo?.paymentId) return;
-                            try {
-                              // 1. Verifica via API da Efí
-                              const res = await fetch(`/api/payments/status?paymentId=${pixInfo.paymentId}${orderId ? `&orderId=${orderId}` : ''}`);
-                              if (res.ok) {
-                                const data = await res.json();
-                                if (data.status === 'approved') {
-                                  // Gravação já feita no servidor (/api/payments/status) — ver C-01/C-09.
-                                  handlePaymentApproved(orderId);
-                                  return;
-                                }
-                              }
-
-                              // 2. Fallback: verifica se o pedido foi aprovado via API
-                              if (orderId) {
-                                const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: 'no-store' });
-                                if (res.ok) {
-                                  const json = await res.json();
-                                  const orderData = json?.order;
-                                  if (orderData && (orderData.paymentStatus === 'PAGAMENTO_APROVADO' || orderData.paymentStatus === 'PAGO')) {
-                                    handlePaymentApproved(orderId);
-                                    return;
-                                  }
-                                }
-                              }
-
-                              setCreationError('🔄 Pagamento ainda em processamento. Se você já pagou, aguarde alguns segundos e tente novamente!');
-                            } catch (e) {
-                              setCreationError('Erro ao conectar com o servidor.');
-                            }
-                          }}
-                          style={{
-                            width: '100%',
-                            padding: '12px',
-                            borderRadius: '12px',
-                            border: '1.5px solid #cfc6d1',
-                            background: '#ffffff',
-                            color: '#29232d',
-                            fontWeight: '700',
-                            fontSize: '0.94rem',
-                            cursor: 'pointer',
-                            marginTop: '4px',
-                          }}
-                        >
-                          Já paguei, verificar agora
-                        </button>
-
-                        <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #e2e8f0', width: '100%', textAlign: 'center' }}>
-                          <span style={{ fontSize: '0.84rem', color: '#64748b' }}>Prefere o cartão? </span>
-                          {cartaoEmbutido('o2') || (
-<button
-                            type="button"
-                            onClick={() => handlePayWithCard('o2')}
-                            disabled={isPayingCard}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              color: '#67408b',
-                              fontWeight: '700',
-                              fontSize: '0.86rem',
-                              textDecoration: 'underline',
-                              cursor: isPayingCard ? 'default' : 'pointer',
-                              padding: '2px 4px',
-                            }}
-                          >
-                            {isPayingCard ? 'Abrindo Cartão...' : 'Prefere pagar no cartão de crédito?'}
-                          </button>)}
-                        </div>
-
-                        <p style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '6px', textAlign: 'center', lineHeight: 1.4 }}>
-                          A liberação é automática assim que o pagamento for confirmado. Não precisa enviar comprovante.
-                        </p>
-                      </div>
-                    )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 18px', borderRadius: 16, background: '#fdf1f5' }}>
+                    <span style={{ fontWeight: 700, color: '#2a1e2e' }}>Total a pagar</span>
+                    <strong style={{ fontSize: '1.7rem', color: ACCENT, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatBrl(getTotalPrice())}</strong>
                   </div>
-              </div>
+
+                  <h4 id="forma-de-pagar-criar" style={{ margin: '22px 0 10px', fontSize: '1.05rem', fontWeight: 800, color: '#2a1e2e' }}>Como você quer pagar?</h4>
+                  <div role="radiogroup" aria-labelledby="forma-de-pagar-criar" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {opcao(!noCartao, escolherPix, 'Pix', 'Liberação em cerca de 1 minuto', <Zap size={26} color="#32bcad" aria-hidden="true" />)}
+                    {opcao(noCartao, escolherCartao, 'Cartão de crédito', 'Sem sair do site · Google Pay quando disponível', <CreditCard size={26} aria-hidden="true" />)}
+                  </div>
+
+                  {noCartao ? (
+                    <div style={{ marginTop: 16 }}>{cartaoEmbutido('o1')}</div>
+                  ) : (
+                    <div style={{ marginTop: 16 }}>
+                      {isGeneratingPix && (
+                        <p role="status" style={{ margin: 0, background: '#faf5f8', border: '1px solid #ecdfe8', color: '#67408b', padding: '10px 14px', borderRadius: 12, fontSize: '0.88rem' }}>Preparando seu Pix…</p>
+                      )}
+                      {!pixInfo && !isGeneratingPix && (
+                        <button type="button" disabled={ocupado} onClick={() => gerarPixCriar()} style={{ ...botaoPrincipal, background: '#67408b' }}>
+                          Gerar Pix · {formatBrl(getTotalPrice())}
+                        </button>
+                      )}
+                      {pixInfo && (
+                        <div style={{ background: '#fbf7f9', border: '1px solid #ecdfe8', borderRadius: 16, padding: 'clamp(14px, 4vw, 20px)' }}>
+                          {pixPollingTimedOut && (
+                            <div style={{ marginBottom: 12, padding: '12px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 12, color: '#92400e', fontSize: '0.85rem' }}>
+                              Ainda não recebemos a confirmação automática deste pagamento. Se você já pagou, use o botão &quot;Já paguei&quot; abaixo para verificar.
+                            </div>
+                          )}
+                          <p style={{ fontSize: '0.92rem', color: '#4b4150', margin: '0 0 14px', lineHeight: 1.55 }}>
+                            Copie o código abaixo, abra o app do seu banco e escolha <strong>Pix Copia e Cola</strong>. Depois de pagar, volte aqui e a sua música libera em cerca de 1 minuto.
+                          </p>
+                          <button type="button" onClick={copiarPix} style={botaoPrincipal}>
+                            {pixCopied ? <><CheckCircle2 size={20} aria-hidden="true" />Código Pix copiado!</> : <><Copy size={20} aria-hidden="true" />Copiar código Pix</>}
+                          </button>
+                          <button type="button" onClick={verificarPix} style={{ ...botaoSecundario, marginTop: 10 }}>
+                            <RefreshCw size={17} aria-hidden="true" />Já paguei · Verificar pagamento
+                          </button>
+                          <details style={{ marginTop: 12, borderTop: '1px solid #ecdfe8' }}>
+                            <summary style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 46, color: '#67408b', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 700, listStyle: 'none' }}>
+                              Ver QR Code e código <ChevronDown size={16} aria-hidden="true" />
+                            </summary>
+                            <div style={{ padding: '8px 0 12px', display: 'flex', justifyContent: 'center' }}>
+                              <PixQrCode payload={pixInfo.qrCode} />
+                            </div>
+                            <label htmlFor="pix-copia-cola-criar" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, margin: '0 0 6px', color: '#2a1e2e' }}>Código Pix Copia e Cola</label>
+                            <textarea
+                              id="pix-copia-cola-criar"
+                              readOnly
+                              value={pixInfo.qrCode || ''}
+                              onClick={copiarPix}
+                              style={{ width: '100%', height: 84, boxSizing: 'border-box', fontSize: '0.78rem', fontFamily: 'monospace', padding: '10px 12px', borderRadius: 10, background: '#fff', color: '#2a1e2e', border: '1.5px solid #d9d0db', resize: 'none' }}
+                            />
+                          </details>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <p style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: '0.8rem', color: '#7d7281', margin: '18px 0 0', lineHeight: 1.5 }}>
+                    <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>Pagamento único, sem assinatura. A liberação é automática quando o pagamento é confirmado, sem precisar enviar comprovante.</span>
+                  </p>
+                </div>
+              );
+            })()}
+
 
               {/* Link discreto no rodapé caso o cliente queira recomeçar */}
               <div style={{ textAlign: 'center', marginTop: '24px', marginBottom: '36px' }}>
