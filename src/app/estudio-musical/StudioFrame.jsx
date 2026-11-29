@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const FPS = 24;
 const WIDTH = 720;
@@ -90,6 +90,9 @@ async function encodeStudio({ file, draw, onProgress, isCancelled }) {
 
 export default function StudioFrame() {
   const frame = useRef(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (!mounted) return <div style={{ padding: 24, color: '#eee', background: '#090b17', minHeight: '100vh' }}>Carregando estúdio…</div>;
   return (
     <iframe
       ref={frame}
