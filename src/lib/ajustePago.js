@@ -1,5 +1,5 @@
 // Ajuste pago pelo chat de suporte (/suporte): o cliente troca o ritmo ou grava a letra ajustada de
-// uma música JÁ PAGA por R$ 1 (preço do dono do estúdio, 25/11/2026).
+// uma música JÁ PAGA, pelo preço do catálogo.
 //
 // Fluxo:
 //   1. criarCobrancaAjuste: o chat pede o ajuste → grava o que vai ser feito em
@@ -65,7 +65,7 @@ async function avisarDono(texto, env) {
 }
 
 /**
- * Cria o Pix de R$ 1 de um ajuste e grava o ajuste como pendente no pedido.
+ * Cria o Pix de um ajuste e grava o ajuste como pendente no pedido.
  * @param {object} pedido pedido já carregado do banco
  * @param {{tipo: 'ritmo'|'letra', estilo?: string, clima?: string}} ajuste
  * @returns {Promise<{ok: true, txid: string, pixCopiaECola: string, valor: number} | {ok: false, motivo: string}>}
@@ -94,6 +94,7 @@ export async function criarCobrancaAjuste(pedido, ajuste, env = {}, { liberado =
   }
 
   const valor = getPriceForSku(SKU_AJUSTE);
+  pendente.valor = valor; // Congela o preço da cobrança para mudanças futuras no catálogo.
   const supabase = getSupabaseEdge(env);
   if (!supabase || !valor) return { ok: false, motivo: 'indisponivel' };
 
@@ -171,20 +172,22 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
 
   if (!orderData?.id || !txid) return { ...base, applied: false, reason: 'missing_arguments' };
 
-  const preco = getPriceForSku(SKU_AJUSTE);
-  const valorPago = Number(payment?.transaction_amount);
-  if (!Number.isFinite(valorPago) || valorPago < preco - 0.01) {
-    console.warn(`[ajustePago] Valor pago abaixo do preço do ajuste no pedido ${orderData.id}.`);
-    return { ...base, applied: false, reason: 'valor_divergente' };
-  }
-
   const jaAplicados = lerLista(orderData, 'ajustePaymentIds').map((t) => String(t).toUpperCase());
   if (jaAplicados.includes(String(txid).toUpperCase())) return { ...base, applied: false, reason: 'already_processed' };
 
-  if (!(await reservar(txid, env))) return { ...base, applied: false, reason: 'already_processed' };
-
   const pendentes = lerObjeto(orderData, 'ajustesPendentes');
   const pendente = pendentes[txid] || null;
+  // O Pix já emitido mantém seu preço. O mapa do servidor é registrado junto com a cobrança.
+  // Pendentes anteriores a esta versão sem valor gravado eram cobrados a R$ 1,00.
+  const registrado = Number(lerObjeto(orderData, 'paymentIntentAmountByTxid')[txid] ?? pendente?.valor);
+  const preco = Number.isFinite(registrado) && registrado > 0 ? registrado : pendente ? 1 : getPriceForSku(SKU_AJUSTE);
+  const valorPago = Number(payment?.transaction_amount);
+  if (!Number.isFinite(valorPago) || Math.round(valorPago * 100) !== Math.round(preco * 100)) {
+    console.warn(`[ajustePago] Valor pago divergente do preço da cobrança no pedido ${orderData.id}.`);
+    return { ...base, applied: false, reason: 'valor_divergente' };
+  }
+
+  if (!(await reservar(txid, env))) return { ...base, applied: false, reason: 'already_processed' };
   const agora = new Date().toISOString();
 
   let resultado = { ok: false, motivo: 'sem_ajuste_pendente' };

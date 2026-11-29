@@ -6,7 +6,7 @@
 // passando pelos mesmos pontos únicos do resto do sistema:
 //   - pagamento do pedido: /api/payments/create + /api/payments/status (o chat só chama as rotas);
 //   - "já paguei": conferirPagamento (consulta a Efí, nunca acredita no cliente nem em comprovante);
-//   - ajuste de R$ 1: ajustePago.js, aplicado por applyPaymentApproval quando a Efí confirma.
+//   - ajuste pago: ajustePago.js, aplicado por applyPaymentApproval quando a Efí confirma.
 
 import { runGeminiWithFailover } from './gemini.js';
 import { classificarIntencao } from './agentSuporte.js';
@@ -571,7 +571,7 @@ function respostaEnquantoEspera(pedido, aguardando, intencao) {
   }
   if (aguardando.tipo === 'pagamento') {
     if (aguardando.kind === 'ajuste') {
-      return { mensagens: [texto(`Ainda estou esperando o Pix de ${reais(getPriceForSku(SKU_AJUSTE))} cair. Assim que o banco confirmar, eu começo a gravar sozinho. Se já pagou, é só aguardar uns instantes aqui.`, [MENU[5]])] };
+      return { mensagens: [texto(`Ainda estou esperando o Pix do ajuste cair. Assim que o banco confirmar, eu começo a gravar sozinho. Se já pagou, é só aguardar uns instantes aqui.`, [MENU[5]])] };
     }
     if (intencao === 'PAGUEI_NAO_LIBEROU') return null;
     return { mensagens: [texto('Ainda estou esperando o pagamento do Pix cair. Assim que o banco confirmar, eu libero sua música aqui.', [{ id: 'ja_paguei', label: 'Já paguei' }, MENU[5]])] };

@@ -277,7 +277,7 @@ export const MAX_REGERACOES_PELO_BOT = 2;
 export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false } = {}, env = {}) {
   if (!pedido?.id) return { ok: false, motivo: 'sem_pedido' };
 
-  // `pago`: ajuste cobrado (R$ 1, chat de suporte). O teto existe para regeração de graça; a paga
+  // `pago`: ajuste cobrado (chat de suporte). O teto existe para regeração de graça; a paga
   // já cobre o custo da geração e não consome o limite.
   const jaRegerou = Number(pedido.regeracoesPeloBot) || 0;
   if (!pago && jaRegerou >= MAX_REGERACOES_PELO_BOT) {

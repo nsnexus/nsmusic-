@@ -7,6 +7,7 @@ import { deliveryPackages } from '@/lib/deliveryPackages';
 describe('getPriceForSku', () => {
   it('retorna o preço de catálogo para cada SKU conhecido', () => {
     expect(getPriceForSku('audio_only')).toBe(9.99);
+    expect(getPriceForSku('ajuste_musica')).toBe(1.99);
     expect(getPriceForSku('combo')).toBe(16.90);
     expect(getPriceForSku('video_addon')).toBe(6.90);
     expect(getPriceForSku('playback_addon')).toBe(4.99);

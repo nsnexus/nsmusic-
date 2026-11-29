@@ -16,7 +16,7 @@ vi.mock('@/lib/agentSuporte', () => ({
 }));
 vi.mock('@/lib/ajustePago', async (orig) => ({
   ...(await orig()),
-  criarCobrancaAjuste: vi.fn(async () => ({ ok: true, txid: 'A'.repeat(30), pixCopiaECola: '000201PIX', valor: 1 })),
+  criarCobrancaAjuste: vi.fn(async () => ({ ok: true, txid: 'A'.repeat(30), pixCopiaECola: '000201PIX', valor: 1.99 })),
 }));
 
 const { orderIdValido, responderChat, saudacao, assinaturaAudio, listaDePedidos, transcricaoValida, MENU } = await import('@/lib/suporteChat');
@@ -68,10 +68,10 @@ describe('ajustes', () => {
     expect(r.mensagens[0].texto).toContain('mantendo o clima *Emocionante*');
   });
 
-  it('troca de ritmo em pedido pago gera o Pix de R$ 1 e espera o pagamento (com clima novo)', async () => {
+  it('troca de ritmo em pedido pago gera o Pix de R$ 1,99 e espera o pagamento (com clima novo)', async () => {
     const r = await responderChat(pago, { acao: 'opcao', opcao: 'clima:Samba / Pagode|Alegre' });
     expect(criarCobrancaAjuste).toHaveBeenLastCalledWith(pago, { tipo: 'ritmo', estilo: 'Samba / Pagode', clima: 'Alegre' }, {}, { liberado: true });
-    expect(r.mensagens.find((m) => m.tipo === 'pix')).toMatchObject({ valor: 1 });
+    expect(r.mensagens.find((m) => m.tipo === 'pix')).toMatchObject({ valor: 1.99 });
     expect(r.aguardar).toEqual({ tipo: 'pagamento', txid: 'A'.repeat(30), kind: 'ajuste' });
   });
 
