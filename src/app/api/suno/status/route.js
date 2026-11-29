@@ -164,7 +164,10 @@ export async function GET(req) {
     if (effectiveProvider === PROVIDER_SUNO_LOCAL) {
       // 1. Se o pedido já possui áudio salvo (pelo robô), devolve COMPLETED imediatamente
       const firstAudio = orderData?.audioUrl || orderData?.musicUrl || orderData?.audio_url;
-      if (firstAudio) {
+      // Áudio com o pedido ainda em GERANDO_AUDIO é a versão ANTERIOR, não a que o robô acabou de
+      // gravar (o robô grava o áudio e AUDIO_GERADO juntos). Não devolver como concluído.
+      const aindaGerando = String(orderData?.productionStatus || orderData?.production_status || '').toUpperCase() === 'GERANDO_AUDIO';
+      if (firstAudio && !aindaGerando) {
         const tracks = [
           { audioUrl: firstAudio, audio_url: firstAudio, title: 'Versão 1' }
         ];

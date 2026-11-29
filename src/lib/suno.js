@@ -134,6 +134,18 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
   // que é a única com suporte ao motor de persona/clonagem (nem Suno Local nem Unifically suportam).
   let effectivePrimary = isCustomVoiceOrder ? PROVIDER_KIE : primary;
 
+  // O robô local só pega pedido SEM áudio (local-worker/robo-suno.js filtra `audio_url is null`).
+  // Regravação de pedido que já tem música (ajuste pago do chat, regeração do painel) nunca era
+  // feita: o pedido ficava em GERANDO_AUDIO com a versão antiga, e o status devolvia essa versão
+  // como se fosse a nova (29/11/2026). Regravação vai direto para a Kie.ai.
+  if (effectivePrimary === PROVIDER_SUNO_LOCAL && orderId) {
+    try {
+      const atual = await getOrder(orderId, env);
+      const jaTemAudio = Boolean(atual?.audioUrl || (Array.isArray(atual?.audioFiles) && atual.audioFiles.some(Boolean)));
+      if (jaTemAudio) effectivePrimary = PROVIDER_KIE;
+    } catch (e) {}
+  }
+
   // Se o provedor for o robô local, verifica se ele já está ocupado gerando outra música.
   // Se estiver ocupado, desvia o novo pedido imediatamente para a Kie.ai para não formar fila.
   if (effectivePrimary === PROVIDER_SUNO_LOCAL) {

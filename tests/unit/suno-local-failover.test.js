@@ -231,4 +231,41 @@ describe('Suno Local Worker e Failover', () => {
     expect(json.status).toBe('PROCESSING');
     expect(json.provider).toBe(PROVIDER_SUNO_LOCAL);
   });
+  it('regravação de pedido que já tem música não vai para o robô local (ele só pega pedido sem áudio)', async () => {
+    store['ped-ajuste'] = {
+      id: 'ped-ajuste',
+      audioUrl: 'https://r2.nsmusic.com.br/antiga1.mp3',
+      audioFiles: ['https://r2.nsmusic.com.br/antiga1.mp3', 'https://r2.nsmusic.com.br/antiga2.mp3'],
+    };
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ code: 200, data: { taskId: 'kie_regravacao_1' } }),
+    });
+    try {
+      const result = await requestSunoGeneration({
+        orderId: 'ped-ajuste', prompt: 'Letra', tags: 'Reggae', preferredProvider: PROVIDER_SUNO_LOCAL,
+      }, { KIE_API_KEY: 'kie-test' });
+      expect(result.ok).toBe(true);
+      expect(result.provider).toBe(PROVIDER_KIE);
+      expect(store['ped-ajuste'].sunoProvider).not.toBe(PROVIDER_SUNO_LOCAL);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('GET /api/suno/status não devolve a versão antiga como pronta enquanto o pedido ainda está gerando', async () => {
+    const taskId = 'suno_local_ped-velho';
+    store[taskId] = { orderId: 'ped-velho', provider: PROVIDER_SUNO_LOCAL, status: 'PROCESSING', createdAt: new Date().toISOString() };
+    store['ped-velho'] = {
+      id: 'ped-velho',
+      sunoProvider: PROVIDER_SUNO_LOCAL,
+      productionStatus: 'GERANDO_AUDIO',
+      sunoRequestedAt: new Date().toISOString(),
+      audioUrl: 'https://r2.nsmusic.com.br/antiga1.mp3',
+    };
+    const res = await GET(new Request(`https://nsmusic.com.br/api/suno/status?taskId=${taskId}`));
+    const json = await res.json();
+    expect(json.status).toBe('PROCESSING');
+  });
 });
