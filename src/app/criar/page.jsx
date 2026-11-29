@@ -321,29 +321,30 @@ export default function CriarMusica() {
 
   const handlePayWithCard = async (origem = 'o1') => {
     if (isPayingCard || isGeneratingPix) return;
-    setIsPayingCard(true);
+    if (!orderId) { setPaymentErrorMessage('Pedido ainda não disponível. Atualize a página e tente novamente.'); return; }
     setPaymentErrorMessage('');
+    const sku = selectedPackageSku || 'combo';
+    const cancelUrl = typeof window !== 'undefined'
+      ? `${window.location.origin}/criar?orderId=${encodeURIComponent(orderId)}&step=7`
+      : undefined;
+    setCartaoCriar({ sku, cancelUrl, origem });
     try {
       if (orderId) {
         try {
-          await fetch('/api/orders/client-update', {
+          fetch('/api/orders/client-update', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               orderId,
               total: getTotalPrice(),
-              package: formData.selectedPackage,
+              package: sku,
             }),
-          });
+          }).catch(() => {});
         } catch (e) {
           console.warn(e);
         }
       }
 
-      const sku = selectedPackageSku || 'combo';
-      const cancelUrl = typeof window !== 'undefined'
-        ? `${window.location.origin}/criar?orderId=${encodeURIComponent(orderId)}&step=7`
-        : undefined;
       if (typeof window !== 'undefined' && window.fbq) {
         pushAdvancedMatching(formData.customerPhone, formData.customerEmail);
         window.fbq('track', 'InitiateCheckout', { value: getTotalPrice(), currency: 'BRL' });
@@ -362,13 +363,10 @@ export default function CriarMusica() {
         currency: 'BRL',
       });
 
-      // Cartão dentro do site (Stripe); se não abrir, cai no checkout hospedado (abrirCheckoutHospedado).
-      setCartaoCriar({ sku, cancelUrl, origem });
-      setIsPayingCard(false);
+      // Rastreamento é independente da abertura do formulário.
     } catch (err) {
       console.error(err);
-      setPaymentErrorMessage(err?.message || 'Falha ao conectar com o serviço de cartão. Tente novamente.');
-      setIsPayingCard(false);
+      console.warn('[criar] Tracking de cartão falhou sem bloquear o checkout.');
     }
   };
   const [cartaoCriar, setCartaoCriar] = useState(null);
