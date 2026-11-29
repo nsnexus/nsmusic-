@@ -10,6 +10,7 @@ describe('Pix Caixa: só aprova recebimento da própria referência',()=>{
   it('não reaproveita cobrança de outro pedido',()=>expect(avaliarPixCaixa({...pix,txid:'OUTRO'},a,e2e,now)).toBe('other_charge'));
   it('recusa valor diferente',()=>expect(avaliarPixCaixa({...pix,valor:'9.98'},a,e2e,now)).toBe('wrong_amount'));
   it('recusa pagamento anterior',()=>expect(avaliarPixCaixa({...pix,horario:'2026-11-28T09:00:00Z'},a,e2e,now)).toBe('wrong_date'));
+  it('aceita recebimento posterior à criação mesmo após um dia',()=>expect(avaliarPixCaixa({...pix,horario:'2026-11-30T09:02:00Z'},a,e2e,Date.parse('2026-11-30T09:03:00Z'))).toBe('matched'));
   it('recusa devolução',()=>expect(avaliarPixCaixa({...pix,devolucoes:[{status:'DEVOLVIDO'}]},a,e2e,now)).toBe('refund'));
   it('recusa E2E diferente',()=>expect(avaliarPixCaixa({...pix,endToEndId:'outro'},a,e2e,now)).toBe('not_found'));
 });

@@ -8,7 +8,7 @@ export function avaliarPixCaixa(pix, attempt, e2e, now = Date.now()) {
   const value = Number(pix.valor);
   if (!Number.isFinite(value) || Math.round(value * 100) !== Math.round(Number(attempt.amount) * 100)) return 'wrong_amount';
   const received = Date.parse(pix.horario), created = Date.parse(attempt.created_at);
-  if (!Number.isFinite(received) || !Number.isFinite(created) || received < created - 60000 || received > now + 60000 || received > created + 86400000) return 'wrong_date';
+  if (!Number.isFinite(received) || !Number.isFinite(created) || received < created - 60000 || received > now + 60000) return 'wrong_date';
   if (pix.devolucoes && (!Array.isArray(pix.devolucoes) || pix.devolucoes.length)) return 'refund';
   const ref = String(pix.txid || '').trim();
   if (ref === attempt.reference) return 'matched';

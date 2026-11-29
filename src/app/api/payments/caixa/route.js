@@ -45,7 +45,17 @@ async function approve(sb, a, e2e, pix, manual, env) {
 export async function GET(req) {
   const env = context(), sb = getSupabaseEdge(env);
   const q = new URL(req.url).searchParams;
-  if (!q.has('orderId') && !q.has('receipt')) return json({ enabled: await enabled(sb, env) });
+  if (!q.has('orderId') && !q.has('receipt')) {
+    const active = await enabled(sb, env);
+    // Mesmo desativada, quem já iniciou o Pix pode enviar comprovante após recarregar a página.
+    const checkoutOrderId = q.get('checkoutOrderId') || '';
+    const sku = q.get('sku') || '';
+    if (!active && sb && /^[A-Za-z0-9_-]{6,64}$/.test(checkoutOrderId) && CAIXA_SKUS.includes(sku)) {
+      const { data: a, error } = await sb.from(table).select('id,amount,status').eq('order_id',checkoutOrderId).eq('sku',sku).maybeSingle();
+      if (!error && a && a.status !== 'approved') return json({ enabled: false, existing: { attemptId:a.id, amount:Number(a.amount), status:a.status } });
+    }
+    return json({ enabled: active });
+  }
   const auth = await requireAdmin(req, env);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   if (!sb) return json({ error: 'Banco indisponível.' }, 503);

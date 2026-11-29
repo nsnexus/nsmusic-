@@ -15,9 +15,15 @@ export default function PixCaixa({orderId, sku, onApproved}) {
   const [error,setError] = useState('');
   useEffect(() => {
     let alive = true;
-    fetch('/api/payments/caixa', {cache:'no-store'}).then(r=>r.json()).then(d=>{if(alive) setEnabled(d.enabled===true)}).catch(()=>{});
+    if (!orderId || !CAIXA_SKUS.includes(sku)) return;
+    fetch('/api/payments/caixa?checkoutOrderId='+encodeURIComponent(orderId)+'&sku='+encodeURIComponent(sku), {cache:'no-store'}).then(r=>r.json()).then(d=>{
+      if(alive) {
+        setEnabled(d.enabled===true);
+        if(d.existing) {setAttempt(d.existing);setMessage('Se já pagou, envie seu comprovante abaixo. Não faça outro pagamento.');}
+      }
+    }).catch(()=>{});
     return ()=>{alive=false};
-  },[]);
+  },[orderId,sku]);
   if (!orderId || !CAIXA_SKUS.includes(sku) || (!enabled && !attempt)) return null;
   const request = async body => {
     const res = await fetch('/api/payments/caixa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderId,...body})});
@@ -54,10 +60,10 @@ export default function PixCaixa({orderId, sku, onApproved}) {
       <Landmark size={20} aria-hidden="true"/><span style={{flex:1}}>Seu banco é Caixa ou Caixa Tem?</span><ChevronDown size={18} aria-hidden="true" style={{transform:open?'rotate(180deg)':undefined}}/>
     </button>
     {open&&<>
-      <p style={{fontSize:'.86rem',lineHeight:1.5,margin:'8px 0 12px'}}>Se o Pix comum não funcionar, utilize esta alternativa. Se já pagou, não faça outro pagamento.</p>
+      <p style={{fontSize:'.86rem',lineHeight:1.5,margin:'8px 0 12px'}}>{enabled ? 'Se o Pix comum não funcionar, utilize esta alternativa. Se já pagou, não faça outro pagamento.' : 'A opção alternativa foi desativada. Se você já pagou por ela, envie o comprovante.'}</p>
       {attempt&&<>
         <p style={{margin:'0 0 10px',fontSize:'.95rem'}}>Valor do pedido: <strong>{formatBrl(attempt.amount)}</strong></p>
-        {attempt.status==='open'&&<>
+        {enabled&&attempt.status==='open'&&attempt.key&&<>
           <button type="button" style={{...button,background:'#005a95',color:'#fff',borderColor:'#005a95'}} onClick={()=>copy(attempt.qrCode,'Código Pix alternativo')}><Copy size={17}/>Copiar código Pix alternativo</button>
           <p style={{fontSize:'.82rem',margin:'10px 0 6px'}}>Se ainda não funcionar, pague pela chave CNPJ:</p>
           <input readOnly aria-label="Chave Pix CNPJ" value={attempt.key} onClick={e=>e.currentTarget.select()} style={{boxSizing:'border-box',width:'100%',padding:10,border:'1px solid #cbd5e1',borderRadius:8,fontSize:'1rem'}}/>
