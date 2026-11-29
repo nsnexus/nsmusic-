@@ -83,7 +83,14 @@ function Formulario({ orderId, sku, amount, valor, onPago, onFalhaAoAbrir }) {
     setErro('');
     setAviso('');
 
-    const { error: erroDosDados } = await elements.submit();
+    let erroDosDados;
+    try {
+      ({ error: erroDosDados } = await elements.submit());
+    } catch {
+      setErro('Não foi possível validar os dados do cartão. Confira sua conexão e tente novamente.');
+      setEnviando(false);
+      return;
+    }
     if (erroDosDados) {
       setErro(erroDosDados.message || 'Confira os dados do cartão.');
       setEnviando(false);
@@ -117,12 +124,27 @@ function Formulario({ orderId, sku, amount, valor, onPago, onFalhaAoAbrir }) {
     }
 
     const retorno = `${window.location.origin}/entrega?orderId=${encodeURIComponent(orderId)}&paid=stripe`;
-    const { error, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      clientSecret: cobranca.clientSecret,
-      confirmParams: { return_url: retorno },
-      redirect: 'if_required',
-    });
+    let resultado;
+    try {
+      resultado = await stripe.confirmPayment({
+        elements,
+        clientSecret: cobranca.clientSecret,
+        confirmParams: { return_url: retorno },
+        redirect: 'if_required',
+      });
+    } catch {
+      // A conexão pode ter falhado depois da autorização: verificar a cobrança existente,
+      // nunca abrir outro checkout automaticamente neste estado.
+      setAviso('Não foi possível confirmar a resposta do banco. Verificando o pagamento…');
+      if (await confirmarNoServidor(orderId, cobranca.paymentIntentId)) {
+        onPago?.(cobranca.paymentIntentId);
+        return;
+      }
+      setAviso('Não foi possível confirmar o pagamento. Confira se houve cobrança no seu banco antes de tentar novamente.');
+      setEnviando(false);
+      return;
+    }
+    const { error, paymentIntent } = resultado;
     if (error) {
       setErro(error.type === 'card_error' || error.type === 'validation_error'
         ? error.message
@@ -183,7 +205,7 @@ function Formulario({ orderId, sku, amount, valor, onPago, onFalhaAoAbrir }) {
 let chavePublica = null;
 async function lerChavePublica() {
   if (chavePublica) return chavePublica;
-  const res = await fetch('/api/payments/stripe/config');
+  const res = await fetch('/api/payments/stripe/config', { signal: AbortSignal.timeout(8000) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.publishableKey) throw new Error(data.error || 'Pagamento com cartão indisponível.');
   chavePublica = data.publishableKey;
@@ -197,6 +219,7 @@ async function lerChavePublica() {
 export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, onFalhaAoAbrir, embutido = false, semCabecalho = false }) {
   const [sessao, setSessao] = useState(null);
   const [erro, setErro] = useState('');
+  const [carregamentoFalhou, setCarregamentoFalhou] = useState(false);
   const raiz = useRef(null);
 
   // Embutido: leva a tela até o formulário, que abre abaixo do botão tocado.
@@ -211,13 +234,20 @@ export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, o
   useEffect(() => {
     let ativo = true;
     lerChavePublica()
-      .then((chave) => { if (ativo) setSessao({ publishableKey: chave }); })
-      .catch((e) => {
+      .then(async (chave) => {
+        // Capture falhas do script antes de montar Elements.
+        const stripe = await stripeDaChave(chave);
+        if (ativo) setSessao({ publishableKey: chave, stripe });
+      })
+      .catch(() => {
         if (!ativo) return;
-        if (callbacks.current.onFalhaAoAbrir) callbacks.current.onFalhaAoAbrir(e.message);
-        else setErro(e.message);
+        setErro('Não foi possível abrir o formulário do cartão neste navegador.');
+        setCarregamentoFalhou(true);
       });
-    return () => { ativo = false; };
+    const limite = setTimeout(() => {
+      if (ativo) setCarregamentoFalhou(true);
+    }, 12000);
+    return () => { ativo = false; clearTimeout(limite); };
   }, []);
 
   const opcoes = sessao && valor > 0 ? {
@@ -266,11 +296,19 @@ export default function CartaoStripe({ orderId, sku, amount, onPago, onFechar, o
         </div>
         )}
         {erro ? <p role="alert" style={{ margin: 0, padding: '10px 12px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>{erro}</p> : null}
-        {!sessao && !erro ? (
+        {!sessao && !erro && !carregamentoFalhou ? (
           <p style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#6b7280' }}><Loader2 size={16} aria-hidden="true" /> Preparando o pagamento seguro…</p>
         ) : null}
+        {!sessao && carregamentoFalhou && callbacks.current.onFalhaAoAbrir ? (
+          <div role="status" style={{ marginTop: 12, color: '#6b7280', fontSize: '0.9rem' }}>
+            <p>Se o formulário não abrir, use a página de pagamento da Stripe.</p>
+            <button type="button" onClick={() => callbacks.current.onFalhaAoAbrir?.('')} style={{ width: '100%', minHeight: 46, border: 0, borderRadius: 12, background: COR, color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              Pagar na página segura da Stripe
+            </button>
+          </div>
+        ) : null}
         {opcoes ? (
-          <Elements stripe={stripeDaChave(sessao.publishableKey)} options={opcoes}>
+          <Elements stripe={sessao.stripe} options={opcoes}>
             <Formulario
               orderId={orderId}
               sku={sku}
