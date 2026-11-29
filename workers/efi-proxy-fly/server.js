@@ -18,6 +18,7 @@ const HOSTS = {
 const TXID_PATTERN = '[A-Za-z0-9]{26,35}';
 
 const PATH_RULES = [
+  { method: 'GET', pattern: /^\/v2\/pix\/E\d{20}[A-Za-z0-9]{11}$/ },
   { method: 'POST', pattern: /^\/oauth\/token$/ },
   { method: 'PUT', pattern: new RegExp(`^/v2/cob/${TXID_PATTERN}$`) },
   { method: 'GET', pattern: new RegExp(`^/v2/cob/${TXID_PATTERN}$`) },
