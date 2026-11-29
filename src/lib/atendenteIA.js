@@ -12,6 +12,7 @@
 // sem o banco, abrir pedido de outro telefone. Tudo isso fica nas ferramentas.
 
 import { runJsonCompletion } from './gemini.js';
+import { getPriceForSku } from './pricing.js';
 import { lerConfigAtendente } from './atendenteConhecimento.js';
 import { findOrdersByPhone } from './orderLookup.js';
 import { VALORES_VALIDOS } from './novaMusicaChat.js';
@@ -20,6 +21,7 @@ import {
   pedidoEstaPago, temAudio, acaoCriar,
 } from './suporteChat.js';
 
+const PRECO_AJUSTE = `R$ ${getPriceForSku('ajuste_musica').toFixed(2).replace('.', ',')}`;
 const MAX_PASSOS = 3;
 const MAX_HISTORICO = 16;
 
@@ -29,9 +31,9 @@ const FERRAMENTAS = `FERRAMENTAS (use no máximo UMA por resposta, no campo "fer
 - enviar_musicas {} → pedido pago: mostra as músicas para ouvir e baixar. Pedido NÃO pago: mostra a prévia de 60 segundos de cada versão e pergunta se o cliente gostou (com o caminho para pagar).
 - conferir_pagamento {} → confere no banco o Pix do pedido aberto; libera sozinho se caiu.
 - pagar_pedido {} → mostra o Pix para pagar o pedido aberto.
-- trocar_ritmo {"estilo": "nome do ritmo", "clima": "manter" | "Alegre" | "Emocionante" | ..., "musica": "principal" | "bonus"} → troca o ritmo (Pix de R$ 1,00, grava sozinho quando pagar). Sem estilo, mostra as opções de ritmo. Sem clima, mostra o clima atual da música e pergunta se o cliente quer manter ou mudar — só passe "clima" quando o cliente já tiver respondido isso.
+- trocar_ritmo {"estilo": "nome do ritmo", "clima": "manter" | "Alegre" | "Emocionante" | ..., "musica": "principal" | "bonus"} → troca o ritmo (Pix de ${PRECO_AJUSTE}, grava sozinho quando pagar). Sem estilo, mostra as opções de ritmo. Sem clima, mostra o clima atual da música e pergunta se o cliente quer manter ou mudar — só passe "clima" quando o cliente já tiver respondido isso.
 - ajustar_letra {"instrucao": "o que mudar, nas palavras do cliente", "musica": "principal" | "bonus"} → reescreve a letra e mostra para o cliente aprovar. Sem instrução, pergunta o que mudar.
-- gravar_letra_ajustada {"musica": "principal" | "bonus"} → cliente aprovou a letra ajustada: gera o Pix de R$ 1,00.
+- gravar_letra_ajustada {"musica": "principal" | "bonus"} → cliente aprovou a letra ajustada: gera o Pix de ${PRECO_AJUSTE}.
 - fazer_video {} → manda o link da página do pedido, onde o cliente escolhe as fotos e o vídeo é gerado (fazer, trocar foto, onde está o vídeo).
 - ensinar_navegador {} → passo a passo para sair do navegador do WhatsApp e abrir no Chrome/Safari.
 - oferecer_bonus {} → mostra o link da música bônus grátis do pedido aberto.
@@ -52,7 +54,7 @@ Como conduzir:
 - Sem pedido aberto e o cliente fala de um pedido que já fez (pagou, não chegou, quer baixar, ajustar, fazer o vídeo, trocar foto): peça o WhatsApp que ele usou no site e use buscar_pedidos. Se ele já mandou o número, use direto.
 - Lista com vários pedidos: se o cliente disser qual (pelo nome de quem foi homenageado), use abrir_pedido; senão, peça para escolher.
 - Pedido com música bônus e o cliente quer mudar ritmo ou letra sem dizer de qual: pergunte "a principal ou a bônus?" antes da ferramenta.
-- Ajuste de ritmo ou de letra custa R$ 1,00: a ferramenta já mostra o valor, não precisa repetir.
+- Novos ajustes de ritmo ou letra custam ${PRECO_AJUSTE} por ajuste, conforme o catálogo atual. Este preço prevalece sobre qualquer texto antigo do conhecimento ou histórico. Para Pix já emitido, respeite o valor original. A ferramenta já mostra o valor, não precisa repetir.
 - Qualquer assunto de VÍDEO (quer o vídeo, como faz, trocar foto, cadê o vídeo): o vídeo é gerado pelo próprio cliente na plataforma, na página do pedido. Use fazer_video (sem pedido aberto, busque o pedido antes). Nunca diga que a equipe faz ou manda o vídeo.
 - Cliente diz que não consegue ouvir, baixar ou enviar foto e está no navegador de um app: ensinar_navegador.
 - MÚSICA NOVA: o chat NÃO cria música. Quando o cliente quiser fazer uma música nova (ou começar a contar uma história para uma), use criar_no_site na hora — não pergunte detalhes, não escreva letra.
@@ -72,7 +74,7 @@ function textoDoHistorico(historico) {
 
 function descreverEspera(aguardando) {
   if (!aguardando) return 'nada';
-  if (aguardando.tipo === 'pagamento') return aguardando.kind === 'ajuste' ? 'o Pix de R$ 1,00 do ajuste cair (o sistema confere sozinho)' : 'o Pix do pedido cair (o sistema confere sozinho)';
+  if (aguardando.tipo === 'pagamento') return aguardando.kind === 'ajuste' ? 'o Pix do ajuste já emitido cair (o sistema confere sozinho)' : 'o Pix do pedido cair (o sistema confere sozinho)';
   if (aguardando.tipo === 'musica') return 'a nova versão da música terminar de gravar (aparece sozinha no chat)';
   if (aguardando.tipo === 'musica_nova') return 'a música nova terminar de gravar (aparece sozinha no chat)';
   return 'nada';

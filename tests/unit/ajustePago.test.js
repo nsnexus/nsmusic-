@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Ajuste pago (R$ 1) pelo chat de suporte: a aprovação só executa o que o servidor gravou como
+// Ajuste pago pelo chat de suporte: a aprovação só executa o que o servidor gravou como
 // pendente, uma única vez, e nunca mexe em paymentStatus.
 
 let store;
@@ -77,6 +77,14 @@ describe('aplicarAjustePago', () => {
 
     expect(r).toMatchObject({ applied: false, reason: 'already_processed' });
     expect(d.regerarMusica).not.toHaveBeenCalled();
+  });
+
+  it('novo ajuste de R$ 1,99 não libera com pagamento antigo de R$ 1,00', async () => {
+    const pedido = { id: 'novo', ajustesPendentes: { TXNOVO: { tipo: 'ritmo', estilo: 'Pagode', valor: 1.99 } }, paymentIntentAmountByTxid: { TXNOVO: 1.99 } };
+    const d = deps();
+    expect(await aplicarAjustePago(pedido, 'TXNOVO', { transaction_amount: 1 }, {}, d)).toMatchObject({ applied: false, reason: 'valor_divergente' });
+    expect(d.reservarExecucao).not.toHaveBeenCalled();
+    expect((await aplicarAjustePago(pedido, 'TXNOVO', { transaction_amount: 1.99 }, {}, d)).applied).toBe(true);
   });
 
   it('valor abaixo do preço não aplica', async () => {
