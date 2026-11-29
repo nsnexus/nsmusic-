@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { playerDocument } from './playerDocument';
 
 const FPS = 24;
 const WIDTH = 720;
@@ -97,9 +98,10 @@ export default function StudioFrame() {
     <iframe
       ref={frame}
       title="NS Music Studio"
-      src="/estudio-musical.html?v=2"
+      srcDoc={playerDocument}
       onLoad={() => {
-        if (frame.current?.contentWindow) frame.current.contentWindow.nsStudioEncode = encodeStudio;
+        const win = frame.current?.contentWindow;
+        if (win && win.document.getElementById('c')) win.nsStudioEncode = encodeStudio;
       }}
       style={{ border: 0, display: 'block', width: '100%', height: '100dvh', background: '#090b17' }}
     />
