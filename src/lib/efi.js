@@ -261,3 +261,22 @@ export async function getRegisteredWebhook(env) {
 
   return res.json();
 }
+
+/** Consulta somente recebimentos da própria conta Efí. Nunca confiar no comprovante como prova. */
+export async function getReceivedPix(e2eId, env) {
+  if (!/^E\d{20}[A-Za-z0-9]{11}$/.test(String(e2eId))) throw new Error('E2E inválido');
+  const accessToken = await getAccessToken(env);
+  const res = await fetchWithRetry(
+    `${getBaseUrl(env)}/v2/pix/${e2eId}`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10000) },
+    1, getRelayFetch(env)
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Consulta de recebimento indisponível (' + res.status + ')');
+  return res.json();
+}
+
+export function getEfiCnpjKey(env) {
+  const key = readEnvValue(env, 'EFI_PIX_KEY').replace(/[.\/-]/g, '');
+  return /^\d{14}$/.test(key) ? key : null;
+}

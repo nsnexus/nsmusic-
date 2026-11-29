@@ -41,13 +41,14 @@ export function generateStaticTxid(orderId) {
 //
 // `pixKey` é opcional — default é a chave do checkout normal (fallback paliativo do pagamento real).
 // A página de apoio/gorjeta (/apoie) passa uma chave diferente (e-mail) sem afetar esse fallback.
-export function generateStaticPixPayload(amount, orderId, pixKey = PIX_KEY, reservedTxid = null) {
+export function generateStaticPixPayload(amount, orderId, pixKey = PIX_KEY, reservedTxid = null, reference = null) {
   const txid = reservedTxid || generateStaticTxid(orderId);
   const valorStr = amount.toFixed(2);
 
   const mai = emv('00', GUI) + emv('01', pixKey);
   const field26 = emv('26', mai);
-  const field62 = emv('62', emv('05', '***'));
+  if (reference !== null && !/^[A-Za-z0-9]{1,25}$/.test(reference)) throw new Error('Referência Pix estático inválida');
+  const field62 = emv('62', emv('05', reference || '***'));
 
   let payload =
     emv('00', '01') +

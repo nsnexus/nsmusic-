@@ -25,6 +25,7 @@ import { IconeCelularWhatsApp } from '@/components/AppIcons';
 import { readReferralCode } from '@/lib/referralTracking';
 import { getPriceForSku, geracoesExtrasDoSku } from '@/lib/pricing';
 import CartaoStripe from '@/components/pagamento/CartaoStripe';
+import PixCaixa from '@/components/pagamento/PixCaixa';
 import { normalizeBrazilPhoneDigits, formatarTelefoneBr } from '@/lib/telefoneBr';
 import { useVerificaWhatsapp } from '@/lib/useVerificaWhatsapp';
 import PacotesCompactos from '@/components/delivery/PacotesCompactos';
@@ -2668,6 +2669,7 @@ export default function CriarMusica() {
                           Gerar Pix · {formatBrl(getTotalPrice())}
                         </button>
                       )}
+                      <PixCaixa key={orderId + ':' + selectedPackageSku} orderId={orderId} sku={selectedPackageSku} onApproved={() => handlePaymentApproved(orderId)} />
                       {pixInfo && (
                         <div style={{ background: '#fbf7f9', border: '1px solid #ecdfe8', borderRadius: 16, padding: 'clamp(14px, 4vw, 20px)' }}>
                           {pixPollingTimedOut && (
@@ -2707,7 +2709,7 @@ export default function CriarMusica() {
 
                   <p style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: '0.8rem', color: '#7d7281', margin: '18px 0 0', lineHeight: 1.5 }}>
                     <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span>Pagamento único, sem assinatura. A liberação é automática quando o pagamento é confirmado, sem precisar enviar comprovante.</span>
+                    <span>Pagamento único, sem assinatura. A liberação acontece após a confirmação do pagamento.</span>
                   </p>
                 </div>
               );

@@ -12,6 +12,7 @@ import { deliveryPackages, formatBrl } from '@/lib/deliveryPackages';
 import { getPriceForSku } from '@/lib/pricing';
 import { PIX_CLIENT_MAX_AGE_MS } from '@/lib/pixValidade';
 import CartaoStripe from '@/components/pagamento/CartaoStripe';
+import PixCaixa from '@/components/pagamento/PixCaixa';
 
 // Mesma validade do Pix da Efí, com margem (src/lib/pixValidade.js).
 const MAX_AGE = PIX_CLIENT_MAX_AGE_MS;
@@ -404,6 +405,8 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
                   )}
                 </div>
               )}
+
+              <PixCaixa key={orderId + ':' + pack.sku} orderId={orderId} sku={pack.sku} onApproved={onApproved} />
 
               {message && (
                 <p role="status" style={{ margin: '12px 0 0', background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '10px 14px', borderRadius: 12, fontSize: '0.86rem' }}>{message}</p>

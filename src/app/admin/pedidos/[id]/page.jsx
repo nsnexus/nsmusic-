@@ -17,6 +17,7 @@ import { getOrderPlatform, PLATFORMS } from '@/lib/trafficSource';
 import { isStripePayment, calculateStripeFee, calculateStripeNet, getPayoutStatus } from '@/lib/paymentFees';
 import { isUSOrder } from '@/lib/country';
 import BonusOrderManager from '@/components/admin/BonusOrderManager';
+import PixCaixaReview from '@/components/admin/PixCaixaReview';
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -1521,6 +1522,7 @@ export default function OrderDetailsAdmin() {
             </div>
           )}
 
+          <PixCaixaReview orderId={orderId} />
           {/* Ações do dia a dia: confirmar pagamento, baixar, copiar letra/tags, gerar de novo */}
           {(() => {
             const pagoConfirmado = order.paymentStatus === 'PAGAMENTO_APROVADO' || order.paymentStatus === 'PAGO' || Boolean(order.paidAt);
