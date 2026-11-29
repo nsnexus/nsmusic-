@@ -116,7 +116,7 @@ describe('enquanto espera', () => {
 
   it('esperando o Pix do ajuste: avisa que está esperando o pagamento', async () => {
     const r = await responderChat(pago, { acao: 'texto', texto: 'e aí?', aguardando: { tipo: 'pagamento', kind: 'ajuste' } });
-    expect(r.mensagens[0].texto).toMatch(/esperando o Pix de R\$ 1,00/);
+    expect(r.mensagens[0].texto).toMatch(/esperando o Pix do ajuste cair/);
   });
 });
 
