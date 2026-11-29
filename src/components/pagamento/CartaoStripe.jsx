@@ -19,7 +19,15 @@ import { getPriceForSku } from '@/lib/pricing';
 const COR = '#d6336c';
 const carregados = new Map();
 function stripeDaChave(chave) {
-  if (!carregados.has(chave)) carregados.set(chave, loadStripe(chave, { locale: 'pt-BR' }));
+  if (!carregados.has(chave)) {
+    const promessa = loadStripe(chave, { locale: 'pt-BR' }).then((stripe) => {
+      if (!stripe) throw new Error('stripe_indisponivel');
+      return stripe;
+    });
+    // Se o script da Stripe não carregar, esquece a promessa falha para uma nova tentativa poder refazer.
+    promessa.catch(() => carregados.delete(chave));
+    carregados.set(chave, promessa);
+  }
   return carregados.get(chave);
 }
 
@@ -40,6 +48,7 @@ async function confirmarNoServidor(orderId, paymentIntentId, tentativas = 12) {
 }
 
 function Formulario({ orderId, sku, amount, valor, onPago, onFalhaAoAbrir }) {
+  const TEMPO_LIMITE_MS = 12000;
   const stripe = useStripe();
   const elements = useElements();
   const [pronto, setPronto] = useState(false);
@@ -47,6 +56,15 @@ function Formulario({ orderId, sku, amount, valor, onPago, onFalhaAoAbrir }) {
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [semCobranca, setSemCobranca] = useState(false);
+  const [demorou, setDemorou] = useState(false);
+
+  // O campo do cartão não ficou pronto a tempo (script bloqueado, rede ruim, navegador do Instagram…):
+  // em vez de ficar preso em "Carregando", oferece o checkout seguro da Stripe, que abre em outra página.
+  useEffect(() => {
+    if (pronto) return undefined;
+    const t = setTimeout(() => setDemorou(true), TEMPO_LIMITE_MS);
+    return () => clearTimeout(t);
+  }, [pronto]);
 
   const liberar = async (paymentIntentId) => {
     setAviso('Pagamento recebido! Liberando suas músicas…');
@@ -123,9 +141,21 @@ function Formulario({ orderId, sku, amount, valor, onPago, onFalhaAoAbrir }) {
     <form onSubmit={pagar}>
       <PaymentElement
         onReady={() => setPronto(true)}
+        onLoadError={(e) => {
+          console.warn('Stripe PaymentElement não carregou:', e?.error?.type || 'erro');
+          setDemorou(true);
+        }}
         options={{ layout: 'tabs', wallets: { googlePay: 'auto', applePay: 'auto' } }}
       />
-      {!pronto ? (
+      {!pronto && demorou && onFalhaAoAbrir ? (
+        <div role="alert" style={{ margin: '12px 0 0', padding: '12px 14px', borderRadius: 12, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.9rem' }}>
+          <p style={{ margin: '0 0 8px' }}>O formulário do cartão demorou para abrir neste navegador.</p>
+          <button type="button" onClick={() => onFalhaAoAbrir('')} style={{ width: '100%', minHeight: 46, border: 'none', borderRadius: 12, background: COR, color: '#fff', fontWeight: 800, fontSize: '0.98rem', cursor: 'pointer' }}>
+            Pagar na página segura da Stripe
+          </button>
+        </div>
+      ) : null}
+      {!pronto && !demorou ? (
         <p style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#6b7280', fontSize: '0.9rem', margin: '12px 0 0' }}>
           <Loader2 size={16} aria-hidden="true" /> Carregando o formulário seguro…
         </p>
