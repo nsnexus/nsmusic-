@@ -11,20 +11,38 @@
 // Se não der para abrir, `onFalhaAoAbrir` deixa quem chamou cair no checkout hospedado antigo.
 
 import { useEffect, useRef, useState } from 'react';
-import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { Loader2, Lock, X } from 'lucide-react';
 import { getPriceForSku } from '@/lib/pricing';
 
 const COR = '#d6336c';
 const carregados = new Map();
+
+// Carrega o Stripe.js pela rota estável /v3. O `loadStripe` do @stripe/stripe-js 10.x busca a trilha
+// "endive" (js.stripe.com/endive/stripe.js), com a qual o Payment Element nunca chegava a abrir: a tela
+// ficava eternamente em "Carregando o formulário seguro…" (28/11/2026). Aqui o script vem de /v3.
+function carregarScriptV3() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('stripe_indisponivel'));
+  if (window.Stripe) return Promise.resolve(window.Stripe);
+  return new Promise((resolve, reject) => {
+    const existente = document.querySelector('script[data-stripe-v3]');
+    const script = existente || document.createElement('script');
+    const pronto = () => (window.Stripe ? resolve(window.Stripe) : reject(new Error('stripe_indisponivel')));
+    script.addEventListener('load', pronto, { once: true });
+    script.addEventListener('error', () => reject(new Error('stripe_indisponivel')), { once: true });
+    if (!existente) {
+      script.src = 'https://js.stripe.com/v3/';
+      script.async = true;
+      script.setAttribute('data-stripe-v3', '1');
+      document.head.appendChild(script);
+    }
+  });
+}
+
 function stripeDaChave(chave) {
   if (!carregados.has(chave)) {
-    const promessa = loadStripe(chave, { locale: 'pt-BR' }).then((stripe) => {
-      if (!stripe) throw new Error('stripe_indisponivel');
-      return stripe;
-    });
-    // Se o script da Stripe não carregar, esquece a promessa falha para uma nova tentativa poder refazer.
+    const promessa = carregarScriptV3().then((Stripe) => Stripe(chave, { locale: 'pt-BR' }));
+    // Se o script não carregar, esquece a promessa falha para uma nova tentativa poder refazer.
     promessa.catch(() => carregados.delete(chave));
     carregados.set(chave, promessa);
   }
