@@ -287,3 +287,41 @@ describe('nova versão depois do ajuste pago', () => {
     expect((await acaoNovaVersao(pago.id, assinatura, {})).pronto).toBe(true);
   });
 });
+
+describe('enviar_musicas com ajuste pago ainda gravando', () => {
+  const agora = Date.now();
+  const comAjuste = (minutosAtras, audio = ['https://x/1.mp3']) => {
+    const base = { ...pago, audioFiles: ['https://x/1.mp3'] };
+    return {
+      ...pago,
+      audioFiles: audio,
+      ajustesAplicados: [{ txid: 'T'.repeat(30), ok: true, taskId: 'kie_1', assinaturaAntes: assinaturaAudio(base), pagoEm: new Date(agora - minutosAtras * 60000).toISOString() }],
+    };
+  };
+
+  it('não manda a versão antiga: espera a nova ficar pronta', async () => {
+    const { executarFerramenta } = await import('@/lib/suporteChat');
+    const p = comAjuste(3);
+    const r = await executarFerramenta('enviar_musicas', {}, { pedido: p, ctx: { lista: [p], grupo: [p], liberado: true } });
+    expect(r.mensagens.some((m) => m.tipo === 'audio' || m.tipo === 'arquivo')).toBe(false);
+    expect(r.aguardar).toEqual({ tipo: 'musica', assinatura: p.ajustesAplicados[0].assinaturaAntes });
+  });
+
+  it('ajuste atrasado: avisa o dono uma vez e não manda a antiga', async () => {
+    const { executarFerramenta } = await import('@/lib/suporteChat');
+    const { updateOrder } = await import('@/lib/supabaseDb');
+    updateOrder.mockClear();
+    const p = comAjuste(40);
+    const r = await executarFerramenta('enviar_musicas', {}, { pedido: p, ctx: { lista: [p], grupo: [p], liberado: true } });
+    expect(r.mensagens.some((m) => m.tipo === 'audio' || m.tipo === 'arquivo')).toBe(false);
+    expect(updateOrder).toHaveBeenCalledWith(p.id, { ajusteAtrasoAvisado: 'T'.repeat(30) }, expect.anything());
+  });
+
+  it('nova versão já chegou: manda normalmente', async () => {
+    const { executarFerramenta } = await import('@/lib/suporteChat');
+    const p = comAjuste(3, ['https://x/nova1.mp3', 'https://x/nova2.mp3']);
+    const r = await executarFerramenta('enviar_musicas', {}, { pedido: p, ctx: { lista: [p], grupo: [p], liberado: true } });
+    expect(r.mensagens.filter((m) => m.tipo === 'audio')).toHaveLength(2);
+    expect(r.aguardar).toBeUndefined();
+  });
+});
