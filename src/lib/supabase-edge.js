@@ -229,7 +229,10 @@ class SupabaseTableQuery {
   }
 
   order(column, { ascending = true } = {}) {
-    this.queryParams.set('order', `${column}.${ascending ? 'asc' : 'desc'}`);
+    // Chamadas encadeadas somam critérios (como no supabase-js): .order('a').order('b') → order=a.asc,b.asc.
+    const atual = this.queryParams.get('order');
+    const novo = `${column}.${ascending ? 'asc' : 'desc'}`;
+    this.queryParams.set('order', atual ? `${atual},${novo}` : novo);
     return this;
   }
 

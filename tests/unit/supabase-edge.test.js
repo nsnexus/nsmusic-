@@ -139,3 +139,11 @@ describe('supabase-edge client', () => {
     });
   });
 });
+
+describe('order encadeado', () => {
+  it('soma os critérios como o supabase-js', () => {
+    const client = getSupabaseEdge({ NEXT_PUBLIC_SUPABASE_URL: 'https://test.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-key' });
+    const query = client.from('orders').select('id').order('paid_at', { ascending: true }).order('id', { ascending: false });
+    expect(query.queryParams.get('order')).toBe('paid_at.asc,id.desc');
+  });
+});
