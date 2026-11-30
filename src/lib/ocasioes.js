@@ -225,6 +225,260 @@ export const ocasioes = [
         + 'WhatsApp.'],
     ],
   },
+
+  {
+    slug: 'musica-para-dia-dos-pais',
+    ocasiaoWizard: 'Homenagem',
+    titulo: 'Música para o Dia dos Pais Personalizada com IA',
+    h1: 'Música para o Dia dos Pais, com a história que só vocês dois têm',
+    descricao:
+      'Crie uma música personalizada para o Dia dos Pais com o nome, as lembranças e o jeito do seu '
+      + 'pai. A IA escreve a letra e entrega 2 versões em MP3 HD em cerca de 3 minutos, a partir de '
+      + 'R$ 9,99.',
+    palavrasChave: [
+      'música para o dia dos pais', 'música personalizada para pai', 'presente de dia dos pais diferente',
+      'homenagem para pai', 'música com o nome do pai',
+    ],
+    intro: [
+      'Pai raramente pede presente, e quase nunca chora com uma gravata. Uma música que lembra a '
+      + 'pescaria, o carro velho, a bronca que virou piada e o conselho que você guardou é outra '
+      + 'história.',
+      'Serve para pai, padrasto, avô, sogro e para quem foi pai sem precisar ser. E também para '
+      + 'homenagear um pai que já partiu.',
+    ],
+    bullets: [
+      'A letra cita o nome, o apelido e as lembranças que você contar.',
+      'Você lê a letra antes do áudio e ouve a prévia antes de pagar.',
+      'Duas versões completas, com arranjos diferentes, para escolher a que mais tem a cara dele.',
+      'Pronta em cerca de 2 a 3 minutos, dá para fazer no próprio domingo.',
+    ],
+    estilos: ['Sertanejo Raiz', 'Sertanejo Universitário', 'MPB / Bossa Nova', 'Gospel / Adoração', 'Flash Back', 'Rock'],
+    climaSugerido: 'Emocionante, Nostálgica ou Alegre',
+    faq: [
+      ['Posso fazer uma música para um pai que já faleceu?',
+        'Pode. É um dos pedidos mais comuns. Você conta as lembranças e escolhe um clima mais '
+        + 'nostálgico ou de saudade, e a letra vira uma homenagem.'],
+      ['Dá para os irmãos fazerem juntos?',
+        'Dá. Conte na história o nome de todos os filhos e netos e o que cada um quer dizer. A letra '
+        + 'cita os nomes que você informar.'],
+      ['Meu pai gosta de sertanejo raiz. Tem esse estilo?',
+        'Tem. Há sertanejo raiz e universitário, além de MPB, rock, gospel, flash back e outros estilos.'],
+      ['Como entrego a música para ele?',
+        'Você baixa o MP3 HD e pode mandar no WhatsApp, tocar no almoço ou colocar num vídeo com '
+        + 'fotos (Vídeo Homenagem, R$ 6,90).'],
+    ],
+  },
+  {
+    slug: 'musica-para-dia-dos-namorados',
+    ocasiaoWizard: 'Dia dos Namorados',
+    titulo: 'Música para o Dia dos Namorados Personalizada com IA',
+    h1: 'Música para o Dia dos Namorados contando a história de vocês',
+    descricao:
+      'Presente de Dia dos Namorados diferente: uma música personalizada com o nome do seu amor e '
+      + 'a história do casal. 2 versões em MP3 HD em cerca de 3 minutos, a partir de R$ 9,99.',
+    palavrasChave: [
+      'música para o dia dos namorados', 'presente de dia dos namorados', 'música personalizada para namorada',
+      'música personalizada para namorado', 'música com o nome do casal',
+    ],
+    intro: [
+      'Flores murcham e chocolate acaba. A música com o jeito que vocês se conheceram, o primeiro '
+      + 'encontro e o apelido que só vocês usam fica guardada no celular dela (ou dele) para sempre.',
+      'Funciona para namoro novo, namoro de anos, noivado e casamento. Dá para fazer de última hora: '
+      + 'fica pronta em minutos.',
+    ],
+    bullets: [
+      'A letra cita os dois nomes, datas e os momentos que você contar.',
+      'Você lê a letra antes do áudio e ouve a prévia antes de pagar.',
+      'Duas versões completas com arranjos diferentes.',
+      'Combina com a Carta Virtual (R$ 3,99) e a Retrospectiva com fotos do casal.',
+    ],
+    estilos: ['Romântica', 'Sertanejo Universitário', 'Pop', 'MPB / Bossa Nova', 'Flash Back', 'Reggae'],
+    climaSugerido: 'Romântica, Divertida ou Emocionante',
+    faq: [
+      ['Dá para fazer no próprio dia 12 de junho?',
+        'Dá. A letra e os áudios ficam prontos em cerca de 2 a 3 minutos, e o download é liberado '
+        + 'logo depois do pagamento.'],
+      ['A música fala o nome da pessoa?',
+        'Fala. Os nomes, apelidos e detalhes que você contar entram na letra, e você revisa tudo antes.'],
+      ['Posso mandar como surpresa?',
+        'Pode. O pedido é feito no site, sem cadastro obrigatório, e você recebe o link no seu WhatsApp '
+        + 'para entregar como quiser.'],
+      ['Tem algo além da música?',
+        'Tem a Carta Virtual, o Vídeo Homenagem com fotos e a Retrospectiva com linha do tempo do casal.'],
+    ],
+  },
+  {
+    slug: 'musica-para-pedido-de-namoro',
+    ocasiaoWizard: 'Pedido de Namoro',
+    titulo: 'Música para Pedido de Namoro Personalizada com IA',
+    h1: 'Música para pedido de namoro: faça a pergunta cantando',
+    descricao:
+      'Peça em namoro com uma música personalizada que conta a história de vocês e termina com a '
+      + 'pergunta. 2 versões em MP3 HD em cerca de 3 minutos, a partir de R$ 9,99.',
+    palavrasChave: [
+      'música para pedido de namoro', 'pedido de namoro criativo', 'música para pedir em namoro',
+      'pedido de namoro com música',
+    ],
+    intro: [
+      'Você conta como se conheceram, o que te conquistou e como quer fazer o pedido. A letra conta '
+      + 'essa história e pode terminar com a pergunta que você quer fazer.',
+      'Dá para tocar no encontro, mandar no WhatsApp na hora certa ou usar num vídeo com fotos de vocês.',
+    ],
+    bullets: [
+      'A letra cita o nome da pessoa e os momentos que você contar.',
+      'Você lê e ajusta a letra antes do áudio.',
+      'Ouve a prévia das duas versões antes de pagar.',
+      'Fica pronta em cerca de 2 a 3 minutos.',
+    ],
+    estilos: ['Romântica', 'Pop', 'Sertanejo Universitário', 'MPB / Bossa Nova', 'Reggae'],
+    climaSugerido: 'Romântica, Divertida ou Emocionante',
+    faq: [
+      ['A música pode terminar com o pedido?',
+        'Pode. Escreva na história que é um pedido de namoro e a frase que você quer que apareça. '
+        + 'Você revisa a letra antes de gerar o áudio.'],
+      ['E se eu quiser mudar alguma frase depois?',
+        'Antes do áudio a letra é ajustável de graça. Depois de pronta, o atendimento do site faz ajustes.'],
+      ['Como faço para ela (ou ele) ouvir?',
+        'Você baixa o MP3 HD e toca onde quiser, ou manda o link da página da música.'],
+    ],
+  },
+  {
+    slug: 'musica-de-aniversario-de-namoro',
+    ocasiaoWizard: 'Aniversário de Namoro',
+    titulo: 'Música de Aniversário de Namoro Personalizada com IA',
+    h1: 'Música de aniversário de namoro com cada fase de vocês',
+    descricao:
+      'Comemore 1 mês, 1 ano ou 10 anos de namoro com uma música personalizada sobre a história do '
+      + 'casal. 2 versões em MP3 HD em cerca de 3 minutos, a partir de R$ 9,99.',
+    palavrasChave: [
+      'música de aniversário de namoro', 'presente de aniversário de namoro', 'música para 1 ano de namoro',
+      'música personalizada de casal',
+    ],
+    intro: [
+      'O primeiro encontro, a primeira viagem, a primeira briga que virou risada. Uma música que '
+      + 'recapitula o tempo de vocês com datas e nomes vale mais que qualquer mensagem longa.',
+      'Funciona para mesversário, 1 ano, 5 anos ou qualquer data que o casal comemore.',
+    ],
+    bullets: [
+      'A letra cita os dois nomes, as datas e os marcos que você contar.',
+      'Revise a letra e ouça a prévia antes de pagar.',
+      'Duas versões completas com arranjos diferentes.',
+      'A Retrospectiva mostra fotos em linha do tempo com a música tocando.',
+    ],
+    estilos: ['Romântica', 'Sertanejo Universitário', 'Pop', 'MPB / Bossa Nova', 'Flash Back'],
+    climaSugerido: 'Romântica, Nostálgica ou Emocionante',
+    faq: [
+      ['Dá para citar a data em que começamos a namorar?',
+        'Dá. Coloque a data e os marcos na história, e eles entram na letra.'],
+      ['Tem como juntar com fotos do casal?',
+        'Tem o Vídeo Homenagem (R$ 6,90) e a Retrospectiva, uma página com linha do tempo de fotos e a '
+        + 'música tocando.'],
+      ['Quanto tempo leva?',
+        'Cerca de 2 a 3 minutos depois que você envia a história.'],
+    ],
+  },
+  {
+    slug: 'musica-para-formatura',
+    ocasiaoWizard: 'Formatura',
+    titulo: 'Música para Formatura Personalizada com IA',
+    h1: 'Música de formatura com a trajetória de quem se forma',
+    descricao:
+      'Homenageie um formando com uma música personalizada sobre a caminhada até o diploma. 2 '
+      + 'versões em MP3 HD em cerca de 3 minutos, a partir de R$ 9,99.',
+    palavrasChave: [
+      'música para formatura', 'homenagem de formatura', 'presente de formatura',
+      'música personalizada para formando',
+    ],
+    intro: [
+      'Os anos de estudo, as madrugadas, quem ajudou no caminho e o orgulho da família. A letra conta '
+      + 'a trajetória de quem se forma, com o nome, o curso e os detalhes que você informar.',
+      'Serve para faculdade, ensino médio, curso técnico, residência e qualquer conquista que mereça trilha.',
+    ],
+    bullets: [
+      'A letra cita nome, curso e os momentos que você contar.',
+      'Revise a letra e ouça a prévia antes de pagar.',
+      'Duas versões completas para escolher a da festa.',
+      'Vídeo Homenagem com fotos da trajetória por R$ 6,90.',
+    ],
+    estilos: ['Pop', 'Sertanejo Universitário', 'Gospel / Adoração', 'MPB / Bossa Nova', 'Rock'],
+    climaSugerido: 'Emocionante, Inspiradora ou Festiva',
+    faq: [
+      ['Pode ser homenagem dos pais para o formando?',
+        'Pode. Conte quem está homenageando e o que querem dizer, e a letra fala com essa voz.'],
+      ['Dá para tocar na colação ou na festa?',
+        'Dá. Você recebe o MP3 HD para tocar onde quiser.'],
+      ['Tem como incluir fotos?',
+        'Tem. O Vídeo Homenagem monta um slideshow vertical com 10 a 20 fotos sincronizadas com a música.'],
+    ],
+  },
+  {
+    slug: 'musica-para-cha-revelacao',
+    ocasiaoWizard: 'Chá Revelação',
+    titulo: 'Música para Chá Revelação Personalizada com IA',
+    h1: 'Música para chá revelação: a espera do bebê virando canção',
+    descricao:
+      'Crie uma música personalizada para o chá revelação ou para o bebê que está chegando. 2 '
+      + 'versões em MP3 HD em cerca de 3 minutos, a partir de R$ 9,99.',
+    palavrasChave: [
+      'música para chá revelação', 'música para bebê', 'música para gestante',
+      'música personalizada para chá de bebê',
+    ],
+    intro: [
+      'A notícia, a espera, os nomes que estão na disputa e o quarto sendo montado. A música conta '
+      + 'essa fase da família e pode ser tocada na hora da revelação.',
+      'Também serve para chá de bebê, nascimento e para o primeiro aniversário.',
+    ],
+    bullets: [
+      'A letra cita os nomes dos pais e do bebê (se já tiver nome).',
+      'Revise a letra e ouça a prévia antes de pagar.',
+      'Estilo Infantil, com melodia leve, disponível.',
+      'Pronta em cerca de 2 a 3 minutos.',
+    ],
+    estilos: ['Infantil', 'Pop', 'MPB / Bossa Nova', 'Gospel / Adoração', 'Romântica'],
+    climaSugerido: 'Emocionante, Alegre ou Calma',
+    faq: [
+      ['A música pode esconder se é menino ou menina até o final?',
+        'Pode. Diga isso na história e indique como quer a revelação. Você lê a letra antes de gerar o áudio.'],
+      ['Tem música de ninar?',
+        'Tem o estilo Infantil, com melodia leve e divertida. Para algo mais calmo, escolha o clima Calma.'],
+      ['Posso usar no vídeo do chá?',
+        'Pode. O MP3 HD é seu para usar em vídeos, e existe o Vídeo Homenagem com fotos por R$ 6,90.'],
+    ],
+  },
+  {
+    slug: 'musica-de-natal-personalizada',
+    ocasiaoWizard: 'Surpresa',
+    titulo: 'Música de Natal Personalizada com IA',
+    h1: 'Música de Natal personalizada para a sua família',
+    descricao:
+      'Presente de Natal diferente: uma música personalizada com os nomes e as histórias da sua família. '
+      + '2 versões em MP3 HD em cerca de 3 minutos, a partir de R$ 9,99.',
+    palavrasChave: [
+      'música de natal personalizada', 'presente de natal diferente', 'presente de natal para família',
+      'música de natal com nomes',
+    ],
+    intro: [
+      'A ceia na casa da vó, o amigo secreto que dá confusão todo ano, quem chega atrasado. Uma música '
+      + 'de Natal com os nomes e as manias da sua família é presente que ninguém mais vai dar.',
+      'Serve para a família toda, para um casal, para os avós ou para quem vai passar o Natal longe.',
+    ],
+    bullets: [
+      'A letra cita os nomes e as tradições que você contar.',
+      'Revise a letra e ouça a prévia antes de pagar.',
+      'Duas versões completas com arranjos diferentes.',
+      'Dá para fazer na véspera: pronta em cerca de 2 a 3 minutos.',
+    ],
+    estilos: ['Natal', 'Pop', 'Gospel / Adoração', 'Sertanejo Raiz', 'Infantil'],
+    climaSugerido: 'Alegre, Emocionante ou Nostálgica',
+    faq: [
+      ['Dá para colocar os nomes de toda a família?',
+        'Dá. Liste os nomes na história e o que quer dizer de cada um. A letra cita os nomes que você informar.'],
+      ['Serve como presente de amigo secreto?',
+        'Serve. É barato (R$ 9,99) e fica pronto em minutos, então dá para fazer em cima da hora.'],
+      ['Pode ser para alguém que vai passar o Natal longe?',
+        'Pode. Você manda o link ou o MP3 pelo WhatsApp e a pessoa ouve onde estiver.'],
+    ],
+  }
 ];
 
 export function getOcasiao(slug) {
