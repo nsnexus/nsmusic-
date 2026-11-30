@@ -265,7 +265,7 @@ export default function GravarVozView({ token }) {
       });
       const cData = await createRes.json().catch(() => ({}));
       if (!createRes.ok || !cData.taskId) {
-        throw new Error(cData.error || 'Falha ao iniciar síntese vocal.');
+        throw new Error((cData.error || 'Falha ao iniciar síntese vocal.') + (cData.codigo ? ` (código ${cData.codigo})` : ''));
       }
 
       // 3. Polling da criação do Voice ID com detecção de falha
@@ -278,7 +278,10 @@ export default function GravarVozView({ token }) {
       for (let i = 0; i < 36; i++) {
         await new Promise((r) => setTimeout(r, 2500));
         const pRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(cData.taskId)}&type=job`);
-        if (!pRes.ok) throw new Error((await pRes.json()).error || 'Não foi possível consultar a validação da voz.');
+        if (!pRes.ok) {
+          const pErr = await pRes.json().catch(() => ({}));
+          throw new Error((pErr.error || 'Não foi possível consultar a validação da voz.') + (pErr.codigo ? ` (código ${pErr.codigo})` : ''));
+        }
         if (pRes.ok) {
           const poll = await pRes.json().catch(() => ({}));
           if (poll.state === 'fail' || poll.state === 'FAILED') {

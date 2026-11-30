@@ -30,14 +30,46 @@ async function kieRequest(path, apiKey, body) {
   return data;
 }
 
+// A Cloudflare troca o corpo de respostas 502/503/504 da função por "error code: 502": o motivo
+// real da recusa da Kie sumia e a tela de gravação mostrava só "Falha ao iniciar síntese vocal"
+// (30/11/2026, link do Paulo). Aqui a falha vira 4xx com mensagem em português e o código do
+// provedor, que o cliente pode repassar ao atendimento. O texto bruto da Kie fica só no log.
+function respostaDeErro(error, acao) {
+  const codigo = Number(error?.providerCode) || 0;
+  const bruto = String(error?.message || '');
+  console.warn(`[voice/task] ${acao || 'consulta'} falhou: código ${codigo || 'sem código'} — ${bruto.slice(0, 200)}`);
+  let mensagem;
+  let status = 422;
+  if (codigo === 429 || error?.status === 429) {
+    mensagem = 'Muitas tentativas seguidas. Espere 1 minuto e tente de novo.';
+    status = 429;
+  } else if (codigo === 402 || codigo === 433 || /cr[eé]dit|balance|insufficient/i.test(bruto)) {
+    mensagem = 'A clonagem de voz está temporariamente indisponível. Avise o atendimento que nós resolvemos.';
+    status = 424;
+  } else if (codigo === 401 || codigo === 403) {
+    mensagem = 'A clonagem de voz está temporariamente indisponível. Avise o atendimento que nós resolvemos.';
+    status = 424;
+  } else if (acao === 'create_voice') {
+    mensagem = 'A IA não aceitou a gravação da frase. Grave de novo num lugar silencioso, lendo a frase inteira com calma e em voz clara.';
+  } else if (acao === 'request_phrase') {
+    mensagem = 'A IA não aceitou a amostra de voz. Grave de novo num lugar silencioso, falando ou cantando por pelo menos 15 segundos.';
+  } else {
+    mensagem = 'Não foi possível falar com a IA de voz agora. Tente de novo em instantes.';
+    status = 424;
+  }
+  return NextResponse.json({ error: mensagem, codigo: codigo || null }, { status });
+}
+
 const getJob = (taskId, key) => kieRequest(`jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, key);
 
 export async function POST(req) {
   const env = getEnv();
   const key = readEnvValue(env, 'KIE_API_KEY');
   if (!key) return NextResponse.json({ error: 'Configuração de voz indisponível no servidor.' }, { status: 503 });
+  let acaoDoPedido = '';
   try {
     const body = await req.json();
+    acaoDoPedido = String(body?.action || '');
     let payload;
     if (body.action === 'request_phrase') {
       if (!body.voiceUrl) return NextResponse.json({ error: 'Envie a amostra de voz.' }, { status: 400 });
@@ -115,7 +147,7 @@ export async function POST(req) {
     // Poll the ORIGINAL validation task, not the create-voice acknowledgement.
     return NextResponse.json({ ok: true, taskId: body.action === 'create_voice' ? body.phraseTaskId : createdTaskId, submissionTaskId: createdTaskId });
   } catch (error) {
-    return NextResponse.json({ error: error.message || 'Erro ao processar voz.' }, { status: error.status || 502 });
+    return respostaDeErro(error, acaoDoPedido);
   }
 }
 
@@ -183,6 +215,6 @@ export async function GET(req) {
       voiceId: ready ? voiceTaskId : null, personaId: ready ? voiceTaskId : null,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return NextResponse.json({ error: error.message || 'Erro ao consultar voz.' }, { status: error.status || 502 });
+    return respostaDeErro(error, 'consulta');
   }
 }

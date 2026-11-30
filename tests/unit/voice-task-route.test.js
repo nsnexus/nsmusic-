@@ -58,13 +58,16 @@ describe('Kie voice workflow', () => {
   it('treats HTTP 200 with provider error code as failure', async () => {
     fetch.mockResolvedValueOnce(response({ code: 422, msg: 'Task not found' }));
     const res = await get();
-    expect(res.status).toBe(502);
-    expect((await res.json()).error).toBe('Task not found');
+    // Nunca 502: a Cloudflare troca o corpo de 502 por "error code: 502" e o motivo some.
+    expect(res.status).toBe(424);
+    const body = await res.json();
+    expect(body.codigo).toBe(422);
+    expect(body.error).not.toContain('Task not found');
   });
 
   it('does not accept a task creation without task ID', async () => {
     fetch.mockResolvedValueOnce(response({ code: 200, data: {} }));
-    expect((await post({ action: 'request_phrase', voiceUrl: 'https://example.com/voice.wav' })).status).toBe(502);
+    expect((await post({ action: 'request_phrase', voiceUrl: 'https://example.com/voice.wav' })).status).toBe(422);
   });
 
   it('rejects a pending voice before paid song generation', async () => {
@@ -138,5 +141,20 @@ describe('Kie voice workflow', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[0][0]).toContain('jobs/createTask');
     expect(fetch.mock.calls[1][0]).toContain('voice/generate');
+  });
+  it('create_voice recusado pela Kie devolve 422 com mensagem legível e o código do provedor', async () => {
+    fetch.mockImplementation(async () => response({ code: 422, msg: 'verify audio not match' }));
+    const res = await post({ action: 'create_voice', phraseTaskId: voiceId, verifyUrl: 'https://example.com/verify.webm' });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.codigo).toBe(422);
+    expect(body.error).toMatch(/Grave de novo/);
+  });
+
+  it('sem crédito na Kie avisa para chamar o atendimento', async () => {
+    fetch.mockImplementation(async () => response({ code: 402, msg: 'insufficient credits' }));
+    const res = await post({ action: 'create_voice', phraseTaskId: voiceId, verifyUrl: 'https://example.com/verify.webm' });
+    expect(res.status).toBe(424);
+    expect((await res.json()).error).toMatch(/atendimento/);
   });
 });
