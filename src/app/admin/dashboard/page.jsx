@@ -47,9 +47,12 @@ export default function AdminDashboard() {
   const [compararRitmo, setCompararRitmo] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [mostrarSaldos, setMostrarSaldos] = useState(false);
+  // Os detalhes antigos (ROAS, plataformas, mapa…) recalculam muita coisa no banco. Abrindo junto com
+  // a página, derrubavam o painel de vendas por tempo esgotado (30/11/2026). Só carregam se pedir.
+  const [verDetalhes, setVerDetalhes] = useState(false);
 
   const { resumo, loading: loadingResumo, erro: erroResumo, montando } = useResumoMes(
-    checkingAuth ? null : periodo,
+    checkingAuth || !verDetalhes ? null : periodo,
     periodo === 'mes' ? monthValue : null,
     tentativa
   );
@@ -58,8 +61,8 @@ export default function AdminDashboard() {
   const router = useRouter();
 
   useEffect(() => {
-    if (resumo || erroResumo) setMostrarSaldos(true);
-  }, [resumo, erroResumo]);
+    if (resumo || erroResumo || !checkingAuth) setMostrarSaldos(true);
+  }, [resumo, erroResumo, checkingAuth]);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -171,6 +174,16 @@ export default function AdminDashboard() {
             <VendasPainel />
           </div>
 
+          {!verDetalhes ? (
+            <button
+              type="button"
+              onClick={() => setVerDetalhes(true)}
+              style={{ width: '100%', padding: '14px 16px', borderRadius: '12px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer' }}
+            >
+              Ver detalhes (ROAS, plataformas, horários, estados)
+            </button>
+          ) : (
+          <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '24px' }}>
             <h2 style={{ fontSize: '1.2rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Detalhes por período</h2>
             <div role="group" aria-label="Período do dashboard" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -270,6 +283,8 @@ export default function AdminDashboard() {
               {!resumo.dia && <VendasPorHoraHeatmap mes={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} />}
               <VendasPorEstadoMapa mes={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} />
             </>
+          )}
+          </>
           )}
         </div>
       </main>
