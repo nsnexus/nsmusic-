@@ -82,6 +82,14 @@ export default function PaginaOcasiao({ ocasiao }) {
         <section className="container" style={s.hero}>
           <p style={s.sobretitulo}>Música personalizada com IA</p>
           <h1 style={s.h1}>{ocasiao.h1}</h1>
+          {/* Resposta rápida: os fatos que buscador e assistente de IA mais citam (preço, prazo,
+              pagamento), em frases curtas e no topo. Só fato verificável do produto. */}
+          <dl style={s.resumo} aria-label="Resumo">
+            <div style={s.resumoItem}><dt style={s.resumoRotulo}>Quanto custa</dt><dd style={s.resumoValor}>R$ {preco('audio_only')} por 2 versões completas em MP3 HD</dd></div>
+            <div style={s.resumoItem}><dt style={s.resumoRotulo}>Em quanto tempo</dt><dd style={s.resumoValor}>Cerca de 2 a 3 minutos</dd></div>
+            <div style={s.resumoItem}><dt style={s.resumoRotulo}>Ouvir antes</dt><dd style={s.resumoValor}>Prévia grátis de 60 segundos antes de pagar</dd></div>
+            <div style={s.resumoItem}><dt style={s.resumoRotulo}>Pagamento</dt><dd style={s.resumoValor}>Pix ou cartão de crédito, sem assinatura</dd></div>
+          </dl>
           {ocasiao.intro.map((paragrafo) => (
             <p key={paragrafo.slice(0, 32)} style={s.paragrafo}>{paragrafo}</p>
           ))}
@@ -89,7 +97,7 @@ export default function PaginaOcasiao({ ocasiao }) {
             Criar minha música por R$ {preco('audio_only')}
           </Link>
           <p style={s.microcopy}>
-            Ouça a prévia antes de pagar · 2 músicas em MP3 HD · pronta em ~3 min · Pix · sem cadastro
+            Ouça a prévia antes de pagar · 2 músicas em MP3 HD · pronta em ~3 min · Pix ou cartão · sem cadastro
           </p>
         </section>
 
@@ -115,8 +123,8 @@ export default function PaginaOcasiao({ ocasiao }) {
             </li>
             <li style={s.passo}>
               <strong>Ouça a prévia e decida.</strong> Duas versões completas em MP3 HD em cerca de
-              2 a 3 minutos. Você ouve a prévia das duas antes de pagar. O Pix libera as
-              músicas completas para download.
+              2 a 3 minutos. Você ouve a prévia das duas antes de pagar. O pagamento (Pix ou cartão)
+              libera as músicas completas para download.
             </li>
           </ol>
         </section>
@@ -129,7 +137,7 @@ export default function PaginaOcasiao({ ocasiao }) {
             ))}
           </div>
           <p style={s.paragrafoPequeno}>
-            Clima sugerido: {ocasiao.climaSugerido}. São 18 estilos e 10 climas no total, e a voz
+            Clima sugerido: {ocasiao.climaSugerido}. São mais de 25 estilos e 10 climas no total, e a voz
             pode ser masculina, feminina ou dueto.
           </p>
         </section>
@@ -154,7 +162,7 @@ export default function PaginaOcasiao({ ocasiao }) {
               cantar junto.
             </li>
           </ul>
-          <p style={s.paragrafoPequeno}>Pagamento por Pix, à vista. Sem assinatura e sem mensalidade.</p>
+          <p style={s.paragrafoPequeno}>Pagamento por Pix ou cartão de crédito. Sem assinatura e sem mensalidade.</p>
         </section>
 
         <section className="container" style={s.secao}>
@@ -230,6 +238,14 @@ const s = {
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginTop: '10px',
     padding: '16px 30px', fontSize: '1.02rem', textAlign: 'center', whiteSpace: 'normal',
   },
+  resumo: {
+    display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px',
+    margin: '0 0 22px', padding: '14px', borderRadius: '14px', border: '1px solid var(--border-color)',
+    backgroundColor: 'var(--card-bg)',
+  },
+  resumoItem: { display: 'flex', flexDirection: 'column', gap: '2px' },
+  resumoRotulo: { fontSize: '0.74rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.6px', color: 'var(--primary)' },
+  resumoValor: { margin: 0, fontSize: '0.92rem', lineHeight: '1.45', color: 'var(--text-primary)' },
   microcopy: { color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '12px' },
 
   secao: { paddingTop: '32px', paddingBottom: '8px', maxWidth: '760px' },
