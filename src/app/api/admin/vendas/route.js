@@ -58,7 +58,10 @@ export async function GET(req) {
     }
     return NextResponse.json({ ...vendas, anuncios }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
-    console.warn('[admin/vendas] Falha ao calcular:', e?.message);
-    return NextResponse.json({ error: 'Não foi possível carregar as vendas agora. Tente de novo em instantes.' }, { status: 500 });
+    const msg = String(e?.message || '');
+    console.warn('[admin/vendas] Falha ao calcular:', msg.slice(0, 300));
+    // Código curto para diagnóstico (sem texto do banco na resposta).
+    const codigo = /timeout|abort/i.test(msg) ? 'banco_lento' : (msg.match(/HTTP (\d{3})/)?.[1] ? `banco_http_${msg.match(/HTTP (\d{3})/)[1]}` : 'erro_interno');
+    return NextResponse.json({ error: 'Não foi possível carregar as vendas agora. Tente de novo em instantes.', codigo }, { status: 500 });
   }
 }

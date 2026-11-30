@@ -40,7 +40,7 @@ export default function VendasPainel() {
       let res = await buscar();
       if (res.status === 401) res = await buscar(true);
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Não foi possível carregar as vendas.');
+      if (!res.ok || !json?.ok) throw new Error((json?.error || 'Não foi possível carregar as vendas.') + (json?.codigo ? ` (${json.codigo})` : ''));
       setDados(json);
       setErro('');
     } catch (e) {

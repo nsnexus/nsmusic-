@@ -56,3 +56,29 @@ describe('calcularVendas', () => {
     expect(consultas.some((f) => f.some((x) => x[0] === 'in' && x[1] === 'payment_status'))).toBe(true);
   });
 });
+
+describe('calcularVendas com dias fechados na tabela', () => {
+  it('usa a tabela para dias fechados e conta ao vivo só os dias recentes', async () => {
+    const tabela = [
+      { dia: '2026-11-10', faturamento: 1000, vendas: 100, calculado_em: '2026-11-13T00:00:00.000Z', detalhes: { v: 1 } },
+    ];
+    const pedidosHoje = [{ id: 'h', payment_status: 'PAGO', paid_at: '2026-11-30T13:00:00.000Z', created_at: '2026-11-30T12:00:00.000Z', x_paidAmount: 9.99 }];
+    let gtePaidAt = null;
+    const supabase = {
+      from: (t) => {
+        const q = { filtros: [] };
+        for (const m of ['select', 'is', 'in', 'gte', 'lt', 'or', 'order']) q[m] = (...a) => { q.filtros.push([m, ...a]); if (m === 'gte' && a[0] === 'paid_at') gtePaidAt = a[1]; return q; };
+        q.range = (from) => Promise.resolve({ data: from === 0 && q.filtros.some((f) => f[1] === 'paid_at') ? pedidosHoje : [], error: null });
+        q.then = (res) => res({ data: t === 'metricas_diarias' ? tabela : [], error: null });
+        return q;
+      },
+    };
+    const { calcularVendas: calc } = await import('@/lib/vendasPeriodo');
+    const r = await calc(supabase, new Date('2026-11-30T19:00:00.000Z'));
+    expect(r.mes.dias.find((d) => d.dia === '2026-11-10')).toMatchObject({ faturamento: 1000, vendas: 100 });
+    expect(r.hoje).toMatchObject({ faturamento: 9.99, vendas: 1 });
+    expect(r.mes.faturamento).toBe(1009.99);
+    // Busca ao vivo começa poucos dias antes de hoje, não no dia 1.
+    expect(gtePaidAt >= '2026-11-26').toBe(true);
+  });
+});
