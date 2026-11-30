@@ -34,9 +34,17 @@ describe('editores de produtos', () => {
     expect(html).not.toMatch(/disabled=""[^>]*>Criar meu vídeo/);
   });
   it('não promete prazo artificial durante a renderização', () => {
-    const html = render(VideoEditor, { ...video, busy: true, progress: 'Enviando foto 3 de 10' });
-    expect(html).toContain('Enviando foto 3 de 10');
+    const html = render(VideoEditor, { ...video, busy: true, progress: 'Montando seu vídeo... 35%' });
+    expect(html).toContain('Aguarde o vídeo ficar pronto');
     expect(html).not.toContain('40 segundos'); expect(html).not.toContain('>Criar meu vídeo');
+  });
+  it('enquanto as fotos sobem: aviso por cima com o progresso e nada de "Fotos prontas"', () => {
+    const html = render(VideoEditor, { ...video, busy: true, existingPhotos: Array(5).fill('/photo.jpg'), photoUpload: { feitas: 3, total: 10 }, progress: 'Enviando foto 4 de 10...' });
+    expect(html).toContain('Carregando suas fotos');
+    expect(html).toContain('3 de 10');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).not.toContain('Fotos prontas');
+    expect(html).not.toContain('suno-percent-badge');
   });
   it('preserva player e download quando o vídeo existe', () => {
     const html = render(VideoEditor, { ...video, order: { videoUrl: 'https://example.test/movie.mp4' } });

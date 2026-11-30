@@ -174,6 +174,10 @@ function EntregaContent() {
   const [selectedVideoTrack, setSelectedVideoTrack] = useState('v1'); // 'v1' ou 'v2'
   const [photoError, setPhotoError] = useState('');
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+  // Envio das fotos do vídeo (separado da geração do vídeo, que também usa isUploadingPhotos):
+  // a tela mostra um aviso por cima e só libera quando todas subirem (30/11/2026: a grade e os
+  // avisos "Fotos prontas" piscavam a cada foto enviada).
+  const [envioFotos, setEnvioFotos] = useState(null);
   const [uploadProgressMsg, setUploadProgressMsg] = useState('');
 
   // Edição da foto de capa — pedido 11/09/2026 ("cliente poder editar a foto de capa dele").
@@ -1960,9 +1964,11 @@ function EntregaContent() {
 
     setIsUploadingPhotos(true);
     setUploadProgressMsg(`Preparando ${toAdd.length} foto(s)...`);
+    setEnvioFotos({ feitas: 0, total: toAdd.length });
 
-    // Cada foto aparece na tela e é gravada no pedido assim que sobe: se a conexão cair ou o
-    // navegador do WhatsApp recarregar a página no meio, o que já foi enviado não se perde.
+    // Cada foto é gravada no pedido assim que sobe: se a conexão cair ou o navegador do WhatsApp
+    // recarregar a página no meio, o que já foi enviado não se perde. Na TELA, as fotos só aparecem
+    // todas juntas no final, para a grade não piscar a cada envio.
     let atuais = [...existingPhotos];
     const salvarNoPedido = () => fetch('/api/orders/client-update', {
       method: 'POST',
@@ -1975,10 +1981,13 @@ function EntregaContent() {
         toAdd,
         (file, i) => enviarUmaFoto(file, { orderId: targetOrderId, indice: i }),
         {
-          aoProgresso: (n, total) => setUploadProgressMsg(`Enviando foto ${n} de ${total}...`),
+          aoProgresso: (n, total) => {
+            setUploadProgressMsg(`Enviando foto ${n} de ${total}...`);
+            setEnvioFotos({ feitas: Math.max(0, n - 1), total });
+          },
           aoSucesso: async (url) => {
             atuais = [...atuais, url];
-            setExistingPhotos(atuais);
+            setEnvioFotos((e) => (e ? { ...e, feitas: Math.min(e.total, atuais.length - currentCount) } : e));
             await salvarNoPedido();
           },
         },
@@ -1993,6 +2002,8 @@ function EntregaContent() {
       console.error('[Video] Erro no envio de fotos:', err?.message);
       setPhotoError('Erro ao enviar fotos. Tente novamente.');
     } finally {
+      setExistingPhotos(atuais);
+      setEnvioFotos(null);
       setIsUploadingPhotos(false);
       setUploadProgressMsg('');
     }
@@ -2104,6 +2115,7 @@ function EntregaContent() {
             existingPhotos={existingPhotos}
             files={newPhotoFiles}
             busy={isUploadingPhotos}
+            photoUpload={envioFotos}
             progress={uploadProgressMsg}
             error={photoError}
             onAddPhotos={handleAddVideoPhotos}

@@ -14,6 +14,52 @@ function LocalPhoto({ file, index, onRemove }) {
 // Barra de progresso do vídeo, no mesmo estilo da tela de gravação da música (/criar).
 // O percentual real vem das mensagens de progresso ("Montando seu vídeo... 35%"); entre uma
 // atualização e outra a barra anda devagar sozinha (sem passar de 95%) para não parecer travada.
+// Aviso por cima da tela enquanto as fotos sobem: nada por baixo mexe até terminar.
+function AvisoEnviandoFotos({ feitas, total }) {
+  useEffect(() => {
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = anterior; };
+  }, []);
+  const pct = total ? Math.round((feitas / total) * 100) : 0;
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="aviso-fotos-titulo" style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(17, 12, 28, 0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div style={{ width: '100%', maxWidth: 380, background: '#fff', borderRadius: 20, padding: '26px 22px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,0.25)' }}>
+        <div aria-hidden="true" style={{ fontSize: '2rem', marginBottom: 6 }}>📸</div>
+        <h2 id="aviso-fotos-titulo" style={{ margin: '0 0 6px', fontSize: '1.2rem', fontWeight: 800, color: '#2a1e2e' }}>Carregando suas fotos</h2>
+        <p role="status" style={{ margin: '0 0 16px', color: '#5b4f60', fontSize: '0.95rem' }}>{feitas} de {total} {total === 1 ? 'foto enviada' : 'fotos enviadas'}</p>
+        <div aria-hidden="true" style={{ height: 10, borderRadius: 999, background: '#efe7f3', overflow: 'hidden' }}>
+          <div style={{ width: `${Math.max(4, pct)}%`, height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #7c3aed, #db2777)', transition: 'width 0.4s ease' }} />
+        </div>
+        <p style={{ margin: '14px 0 0', color: '#7d7281', fontSize: '0.82rem' }}>Não feche esta página. Quando terminar, as fotos aparecem todas de uma vez.</p>
+      </div>
+    </div>
+  );
+}
+
+// Confirmação antes de ação que muda o vídeo (toque sem querer no celular é comum).
+function ConfirmarAcao({ titulo, texto, confirmar, onConfirmar, onCancelar, perigo = false }) {
+  useEffect(() => {
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const esc = (e) => { if (e.key === 'Escape') onCancelar(); };
+    window.addEventListener('keydown', esc);
+    return () => { document.body.style.overflow = anterior; window.removeEventListener('keydown', esc); };
+  }, [onCancelar]);
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="confirmar-video-titulo" onClick={onCancelar} style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(17, 12, 28, 0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 380, background: '#fff', borderRadius: 20, padding: '24px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.25)' }}>
+        <h2 id="confirmar-video-titulo" style={{ margin: '0 0 8px', fontSize: '1.15rem', fontWeight: 800, color: '#2a1e2e' }}>{titulo}</h2>
+        <p style={{ margin: '0 0 18px', color: '#5b4f60', fontSize: '0.93rem', lineHeight: 1.5 }}>{texto}</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <button type="button" onClick={onConfirmar} style={{ minHeight: 48, border: 'none', borderRadius: 12, background: perigo ? '#dc2626' : '#67408b', color: '#fff', fontWeight: 800, fontSize: '0.98rem', cursor: 'pointer' }}>{confirmar}</button>
+          <button type="button" onClick={onCancelar} autoFocus style={{ minHeight: 46, border: '1.5px solid #d9d0db', borderRadius: 12, background: '#fff', color: '#2a1e2e', fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer' }}>Não, voltar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function faseDoVideo(p) {
   if (p < 20) return '📤 Preparando suas fotos…';
   if (p < 45) return '🖼️ Organizando as fotos no ritmo da música…';
@@ -45,8 +91,10 @@ function useProgressoVideo(ativo, progress, progressoSalvo) {
   return Math.round(percentual);
 }
 
-export default function VideoEditor({ order, orderId, access, existingPhotos, files, busy, progress, error, onAddPhotos, onRemovePhoto, onMovePhoto, onRemoveFile, tracks, selectedTrack, onTrack, onGenerate, onDownload, pix, pendingPix, pixError, timedOut, onBuy, onResetVideo }) {
-  const gerandoVideo = Boolean(busy || order?.videoStatus === 'GERANDO');
+export default function VideoEditor({ order, orderId, access, existingPhotos, files, busy, progress, error, onAddPhotos, onRemovePhoto, onMovePhoto, onRemoveFile, tracks, selectedTrack, onTrack, onGenerate, onDownload, pix, pendingPix, pixError, timedOut, onBuy, onResetVideo, photoUpload = null }) {
+  const enviandoFotos = Boolean(photoUpload);
+  // Enviar fotos não é gerar vídeo: a barra de "montando o vídeo" não aparece durante o envio.
+  const gerandoVideo = Boolean((busy && !enviandoFotos) || order?.videoStatus === 'GERANDO');
   const percentualVideo = useProgressoVideo(gerandoVideo, progress, order?.videoProgress);
   const minPhotos = 3;
   const total = (existingPhotos?.length || 0) + (files?.length || 0);
@@ -65,6 +113,7 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
   // "Refazer meu vídeo": abre o editor de novo SEM apagar o vídeo atual do pedido. O novo só
   // substitui o antigo quando terminar de gerar; se o cliente desistir, o atual continua lá.
   const [refazendo, setRefazendo] = useState(false);
+  const [confirmando, setConfirmando] = useState(null); // 'refazer' | 'cancelar' | null
   const videoAtual = order?.videoUrl || '';
   const ultimoVideo = useRef(videoAtual);
   useEffect(() => {
@@ -101,10 +150,21 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
   }, [ready, busy, mostrarVideoPronto]);
 
   if (!access && !videoAtual) return <AddonCheckout sku="video_addon" title="As fotos ganham uma trilha especial." description="Um vídeo com as suas memórias e a música criada a partir da sua história." features={['De 10 a 20 fotos escolhidas por você', 'Sua música como trilha sonora', 'Vídeo para assistir, baixar e compartilhar']} image="/experiencia/familia.webp" pix={pix} loading={pendingPix} error={pixError} timedOut={timedOut} onGenerate={onBuy} />;
-  if (mostrarVideoPronto) return <div className="nx-editor-columns"><section className="nx-card nx-video-ready"><span className="nx-eyebrow">Seu vídeo está pronto</span><h2>Uma lembrança para ver de novo.</h2><video controls preload="metadata" playsInline src={order.videoUrl} poster={order.coverUrl || undefined} /><button type="button" className="nx-button nx-primary" onClick={onDownload}>Baixar meu vídeo</button><button type="button" className="nx-button nx-soft" onClick={() => setRefazendo(true)} style={{ marginTop: 10 }}>Refazer meu vídeo</button><p className="nx-helper">Guarde o arquivo no seu aparelho para enviar ou assistir quando quiser. Quer trocar as fotos, a ordem ou a versão da música? Toque em Refazer: o vídeo atual só é substituído quando o novo ficar pronto.</p></section><aside className="nx-card"><h2>Hora de entregar o presente</h2><p>Envie a página da homenagem para compartilhar a música e o vídeo.</p><ShareLinks url={url} label="vídeo especial" /></aside></div>;
+  if (mostrarVideoPronto) return <div className="nx-editor-columns"><section className="nx-card nx-video-ready"><span className="nx-eyebrow">Seu vídeo está pronto</span><h2>Uma lembrança para ver de novo.</h2><video controls preload="metadata" playsInline src={order.videoUrl} poster={order.coverUrl || undefined} /><button type="button" className="nx-button nx-primary" onClick={onDownload}>Baixar meu vídeo</button><button type="button" className="nx-button nx-soft" onClick={() => setConfirmando('refazer')} style={{ marginTop: 10 }}>Refazer meu vídeo</button><p className="nx-helper">Guarde o arquivo no seu aparelho para enviar ou assistir quando quiser. Quer trocar as fotos, a ordem ou a versão da música? Toque em Refazer: o vídeo atual só é substituído quando o novo ficar pronto.</p></section><aside className="nx-card"><h2>Hora de entregar o presente</h2><p>Envie a página da homenagem para compartilhar a música e o vídeo.</p><ShareLinks url={url} label="vídeo especial" /></aside>{confirmando === 'refazer' ? <ConfirmarAcao titulo="Refazer o vídeo?" texto="Você vai escolher as fotos de novo. O vídeo atual continua salvo e só é trocado quando o novo ficar pronto." confirmar="Sim, refazer o vídeo" onConfirmar={() => { setConfirmando(null); setRefazendo(true); }} onCancelar={() => setConfirmando(null)} /> : null}</div>;
 
   return (
     <div className="nx-editor-columns">
+      {confirmando === 'cancelar' && onResetVideo ? (
+        <ConfirmarAcao
+          perigo
+          titulo="Cancelar a criação do vídeo?"
+          texto="O vídeo que está sendo montado agora será interrompido e você terá que gerar de novo. Suas fotos continuam salvas."
+          confirmar="Sim, cancelar"
+          onConfirmar={() => { setConfirmando(null); onResetVideo(); }}
+          onCancelar={() => setConfirmando(null)}
+        />
+      ) : null}
+      {enviandoFotos ? <AvisoEnviandoFotos feitas={photoUpload.feitas} total={photoUpload.total} /> : null}
       <div className="nx-editor-stack">
         {refazendo && (
           <div className="nx-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -135,7 +195,7 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
 
           {total < 20 && (
             <label className="nx-upload-zone" style={busy ? { opacity: 0.7, pointerEvents: 'none' } : {}}>
-              <strong>{busy ? (progress || 'Enviando fotos selecionadas…') : (total ? 'Adicionar mais fotos' : 'Escolher fotos da galeria')}</strong>
+              <strong>{busy ? (enviandoFotos ? 'Carregando suas fotos…' : 'Aguarde o vídeo ficar pronto…') : (total ? 'Adicionar mais fotos' : 'Escolher fotos da galeria')}</strong>
               <span>{busy ? 'Aguarde o envio para o servidor...' : 'Fotos nítidas em qualquer formato (JPG, PNG, HEIC, etc.)'}</span>
               <input type="file" aria-label="Adicionar fotos ao vídeo" accept="image/*" multiple onChange={onAddPhotos} disabled={busy} />
             </label>
@@ -144,7 +204,7 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
           {error && <p role="alert" className="nx-message nx-error">{error}</p>}
 
           {/* Destaque / Instrução após adicionar fotos */}
-          {total >= minPhotos && (
+          {total >= minPhotos && !busy && (
             <div
               id="video-prompt-rolar"
               style={{
@@ -249,7 +309,7 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
                 <div style={{ marginTop: '14px' }}>
                   <button
                     type="button"
-                    onClick={onResetVideo}
+                    onClick={() => setConfirmando('cancelar')}
                     style={{
                       background: 'rgba(239, 68, 68, 0.1)',
                       border: '1px solid rgba(239, 68, 68, 0.3)',
