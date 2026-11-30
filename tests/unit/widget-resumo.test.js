@@ -12,7 +12,7 @@ vi.mock('../../src/lib/supabase-edge', () => ({
   getSupabaseEdge: () => ({
     from: (t) => {
       const q = {
-        select: () => q, eq: () => q, is: () => q, gte: () => q, gt: () => q, lt: () => q, or: () => q, order: () => q, limit: () => q,
+        select: () => q, eq: () => q, is: () => q, gte: () => q, gt: () => q, lt: () => q, or: () => q, order: () => q, limit: () => q, range: () => q,
         in: () => q,
         maybeSingle: async () => ({ data: manual ? { valor: manual } : null, error: null }),
         upsert: async (rows) => { for (const r of rows) tabela[r.dia] = r; return { error: null }; },
@@ -58,6 +58,8 @@ beforeEach(() => {
 describe('resumo do dia (mesmas contas do Dashboard)', () => {
   it('lucro = faturamento − anúncios (com imposto Meta) − Kie − WhatsApp', async () => {
     linhasPedidos = [linha('2026-11-17T13:00:00Z', '2026-11-17T13:10:00Z'), linha('2026-11-17T14:00:00Z', '2026-11-17T14:20:00Z')];
+    // Custos de Kie/WhatsApp de hoje vêm da última linha guardada (hoje não é recalculado).
+    tabela['2026-11-17'] = { dia: '2026-11-17', gasto_kie: 0.6, gasto_whatsapp: 0 };
     const r = await calcularResumoDia({}, AGORA);
     expect(r.dia).toBe('2026-11-17');
     expect(r.vendas).toBe(2);
@@ -80,6 +82,7 @@ describe('resumo do dia (mesmas contas do Dashboard)', () => {
       for (let h = 10; h < 22; h += 3) {
         const c = `2026-11-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:05:00Z`;
         const p = (d + h) % 2 ? `2026-11-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:40:00Z` : null;
+        if (Date.parse(c) > AGORA.getTime()) continue; // pedido "do futuro" não existe de verdade
         linhasPedidos.push(linha(c, p, { x_paidAmount: 9.99 + (h % 3) }));
       }
     }
@@ -95,18 +98,16 @@ describe('resumo do dia (mesmas contas do Dashboard)', () => {
     expect(r.ritmo.diasNaMedia).toBe(pace.daysAveragedCount);
   });
 
-  it('guarda na tabela: em 5 min não relê pedidos; dias fechados nunca mais', async () => {
+  it('guarda os 7 dias anteriores na tabela e nunca recalcula hoje por ela (hoje é ao vivo)', async () => {
     linhasPedidos = [linha('2026-11-17T13:00:00Z', '2026-11-17T13:10:00Z')];
     await calcularResumoDia({}, AGORA);
-    expect(Object.keys(tabela)).toHaveLength(8); // hoje + 7 dias
+    expect(Object.keys(tabela)).toHaveLength(7); // só os 7 dias anteriores
+    expect(tabela['2026-11-17']).toBeUndefined();
     const primeira = consultasPedidos;
-    expect(primeira).toBe(24); // 8 dias × 3 consultas (A, B, C)
-
-    await calcularResumoDia({}, new Date(AGORA.getTime() + 4 * 60 * 1000));
-    expect(consultasPedidos).toBe(primeira); // nada recalculado
+    expect(primeira).toBe(7 * 3 + 2); // 7 dias × 3 consultas (A, B, C) + pagos do mês e add-ons (ao vivo)
 
     await calcularResumoDia({}, new Date(AGORA.getTime() + 6 * 60 * 1000));
-    expect(consultasPedidos).toBe(primeira + 3); // só hoje
+    expect(consultasPedidos).toBe(primeira + 2); // dias fechados não relê; só a consulta ao vivo
   });
 
   it('sem a tabela, calcula assim mesmo', async () => {

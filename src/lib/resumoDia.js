@@ -5,6 +5,7 @@ import { getConsolidatedAdsSpend } from './adsSpend';
 import { calcularRitmoDeAgregados } from './ritmoVendas';
 import { obterMetricasDias, linhasParaRitmo, somarDias } from './metricasDiarias';
 import { DESLOCAMENTO_SP_MS, diaSp, paraRelogioSp } from './relogioSp';
+import { calcularVendas } from './vendasPeriodo';
 
 export { diaSp, paraRelogioSp };
 
@@ -81,11 +82,26 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
   const dia = diaSp(agora);
   const dias = [dia, ...Array.from({ length: 7 }, (_, i) => somarDias(dia, -(i + 1)))];
 
-  const [linhas, ads] = await Promise.all([
-    obterMetricasDias(supabase, dias, dia, agora),
+  // Faturamento e vendas de HOJE vêm ao vivo dos pedidos pagos (calcularVendas). Recalcular a linha
+  // de hoje em metricas_diarias estoura o tempo limite com o movimento alto, e o widget ficava
+  // parado no último cálculo que deu certo (30/11/2026: "às 09:48" à noite). A tabela continua
+  // servindo para os 7 dias anteriores (dias fechados) e para os custos de Kie/WhatsApp de hoje.
+  const [linhas, ads, aoVivo] = await Promise.all([
+    // Só os 7 dias anteriores (fechados): nunca recalcula hoje, que é a conta que estoura o tempo.
+    obterMetricasDias(supabase, dias.slice(1), dia, agora),
     gastoAnunciosComManual(env, supabase, dia, dia).catch((e) => { console.warn('[resumoDia] Anúncios indisponíveis:', e?.message); return null; }),
+    calcularVendas(supabase, agora),
   ]);
-  const hoje = linhas[dia];
+  // Custos de Kie/WhatsApp de hoje: última linha guardada, sem recalcular (podem estar algumas
+  // horas atrasados; o faturamento e as vendas não).
+  let guardadaHoje = {};
+  try {
+    const { data } = await supabase.from('metricas_diarias').select('gasto_kie,gasto_whatsapp').eq('dia', dia).limit(1);
+    guardadaHoje = data?.[0] || {};
+  } catch (e) {
+    console.warn('[resumoDia] Custos de hoje indisponíveis:', e?.message);
+  }
+  const hoje = { ...guardadaHoje, faturamento: aoVivo.hoje.faturamento, vendas: aoVivo.hoje.vendas };
 
   const metaBase = Number(ads?.meta?.byDate?.[dia]) || 0;
   const metaImposto = r2((Number(ads?.meta?.byDateTaxable?.[dia]) || 0) * 0.138);
@@ -99,22 +115,33 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
     daysLimit: 7,
     referenceDate: new Date(agora.getTime() - DESLOCAMENTO_SP_MS),
   });
+  // A média "até este horário" vem dos dias anteriores; o "hoje" do ritmo é o número ao vivo.
+  const ritmoAoVivo = (atual, mediaAteAgora, mediaPorHora) => {
+    const media = Number(mediaAteAgora) || 0;
+    if (media <= 0) return { percentual: 0, projecao: atual };
+    const razao = atual / media;
+    const resto = (Array.isArray(mediaPorHora) ? mediaPorHora : []).slice((pace.currentHour ?? 23) + 1)
+      .reduce((a, v) => a + (Number(v) || 0), 0);
+    return { percentual: ((atual - media) / media) * 100, projecao: atual + resto * razao };
+  };
+  const ritmoFat = ritmoAoVivo(faturamento, pace.avgRevenueAtCurrentHour, pace.avgHourlyRevenue);
+  const ritmoVendas = ritmoAoVivo(Number(hoje.vendas) || 0, pace.avgPaidAtCurrentHour, pace.avgHourlyPaid);
 
   return {
     ok: true,
     dia,
-    atualizadoEm: hoje.calculado_em || agora.toISOString(),
+    atualizadoEm: agora.toISOString(),
     faturamento,
     vendas: Number(hoje.vendas) || 0,
     lucro,
     despesas: { anuncios, kie, whatsapp, total: r2(anuncios + kie + whatsapp), anunciosOk: Boolean(ads) },
     ticketMedio: hoje.vendas ? r2(faturamento / hoje.vendas) : 0,
     ritmo: {
-      percentualVsMedia: Math.round(Number(pace.revenueDiffPercent) || 0),
-      vendasVsMediaPercentual: Math.round(Number(pace.paidDiffPercent) || 0),
+      percentualVsMedia: Math.round(ritmoFat.percentual),
+      vendasVsMediaPercentual: Math.round(ritmoVendas.percentual),
       mediaAteAgora: r2(pace.avgRevenueAtCurrentHour),
-      projecaoFaturamento: r2(pace.projectedDayEndRevenue),
-      projecaoVendas: Math.round(Number(pace.projectedDayEndPaid) || 0),
+      projecaoFaturamento: r2(ritmoFat.projecao),
+      projecaoVendas: Math.round(ritmoVendas.projecao),
       diasNaMedia: pace.daysAveragedCount || 0,
     },
   };
