@@ -194,7 +194,47 @@ export function saudacao(pedido, ctx = null) {
 
 // ---------- Ações ----------
 
+// Ajuste pago cuja nova versão ainda não chegou: o áudio do pedido é o MESMO de antes do ajuste.
+// Enquanto isso, mandar "a música" seria mandar a versão antiga (29/11/2026: clientes recebiam a
+// primeira versão e voltavam reclamando).
+const AJUSTE_ATRASADO_MIN = 15;
+const AJUSTE_ESQUECER_HORAS = 24;
+export function ajusteAindaGravando(pedido, agora = Date.now()) {
+  const ultimo = (Array.isArray(pedido?.ajustesAplicados) ? pedido.ajustesAplicados : []).slice().reverse().find((a) => a?.ok);
+  if (!ultimo?.assinaturaAntes) return null;
+  if (assinaturaAudio(pedido) !== ultimo.assinaturaAntes) return null;
+  const minutos = (agora - Date.parse(ultimo.pagoEm || 0)) / 60000;
+  if (!Number.isFinite(minutos) || minutos < 0 || minutos > AJUSTE_ESQUECER_HORAS * 60) return null;
+  return { ajuste: ultimo, minutos, atrasado: minutos >= AJUSTE_ATRASADO_MIN };
+}
+
+async function avisarAjusteAtrasado(pedido, ajuste, env) {
+  // Uma vez por ajuste: a flag guarda o txid já avisado.
+  if ((pedido.ajusteAtrasoAvisado ?? pedido.extras?.ajusteAtrasoAvisado) === ajuste.txid) return;
+  try {
+    await updateOrder(pedido.id, { ajusteAtrasoAvisado: ajuste.txid }, env);
+    const { sendWApiTextMessage } = await import('./whatsapp.js');
+    await sendWApiTextMessage(numeroDoDono(env), `⚠️ *Ajuste pago sem nova versão*\n\nPedido: ${pedido.orderNumber || pedido.id}\n`
+      + `Pago há ${Math.round((Date.now() - Date.parse(ajuste.pagoEm || 0)) / 60000)} min e a nova versão ainda não chegou. O cliente está pedindo a música no chat. Precisa gerar à mão.`, env);
+  } catch (err) {
+    console.warn('[suporteChat] Falha ao avisar ajuste atrasado:', err?.message);
+  }
+}
+
 async function acaoBaixar(pedido, env, { comPagamento = true, ctx = null } = {}) {
+  const gravando = temAudio(pedido) ? ajusteAindaGravando(pedido) : null;
+  if (gravando && !gravando.atrasado) {
+    return {
+      mensagens: [texto('Sua nova versão ainda está sendo gravada no estúdio. 🎶 Leva só uns minutinhos: fica aqui que eu te mostro assim que ficar pronta.')],
+      aguardar: { tipo: 'musica', assinatura: gravando.ajuste.assinaturaAntes },
+    };
+  }
+  if (gravando?.atrasado) {
+    await avisarAjusteAtrasado(pedido, gravando.ajuste, env);
+    return {
+      mensagens: [texto('Sua nova versão está demorando mais que o normal pra gravar. Já avisei a equipe e ela vai finalizar pra você. Assim que ficar pronta, ela aparece aqui e na página da sua música.', [MENU[5]])],
+    };
+  }
   if (!temAudio(pedido)) {
     return { mensagens: [texto('Sua música ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta, ela aparece aqui e em "Minhas músicas".', [MENU[5]])] };
   }
