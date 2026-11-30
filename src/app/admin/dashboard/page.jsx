@@ -11,9 +11,8 @@ import { diaSp } from '@/lib/relogioSp';
 import KieCreditsBadge from '@/components/admin/KieCreditsBadge';
 import UnificallyCreditsBadge from '@/components/admin/UnificallyCreditsBadge';
 import WhatsAppUsageBadge from '@/components/admin/WhatsAppUsageBadge';
-import ComoEstaODia from '@/components/admin/ComoEstaODia';
+import VendasPainel from '@/components/admin/VendasPainel';
 import RoasCard from '@/components/admin/RoasCard';
-import PixProvedoresCard from '@/components/admin/PixProvedoresCard';
 import { Package, BarChart3, Megaphone, Mail, LogOut } from 'lucide-react';
 
 // Componentes pesados carregados sob demanda (code-splitting) para reduzir First Load JS
@@ -166,8 +165,14 @@ export default function AdminDashboard() {
 
       <main style={{ flex: 1, padding: '32px 0' }}>
         <div className="container" style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 20px' }}>
+          <h1 style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', margin: '0 0 16px' }}>Dashboard de vendas</h1>
+          {/* Vendas de hoje e do mês: só pedidos pagos, rápido e sempre atualizado (30/11/2026). */}
+          <div style={{ marginBottom: '32px' }}>
+            <VendasPainel />
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '24px' }}>
-            <h1 style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Dashboard de vendas</h1>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Detalhes por período</h2>
             <div role="group" aria-label="Período do dashboard" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               {PERIODOS.map(([valor, label]) => (
                 <button
@@ -193,15 +198,9 @@ export default function AdminDashboard() {
             )}
           </div>
 
-          {periodo === 'hoje' && <ComoEstaODia />}
           {periodo !== 'ritmo' && (
             <div style={{ marginBottom: '24px' }}>
               <RoasCard mes={periodo === 'mes' ? monthValue : diaSp().slice(0, 7)} />
-            </div>
-          )}
-          {periodo === 'hoje' && (
-            <div style={{ marginBottom: '24px' }}>
-              <PixProvedoresCard />
             </div>
           )}
 
