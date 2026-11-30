@@ -41,6 +41,7 @@ describe('editores de produtos', () => {
   it('preserva player e download quando o vídeo existe', () => {
     const html = render(VideoEditor, { ...video, order: { videoUrl: 'https://example.test/movie.mp4' } });
     expect(html).toContain('<video'); expect(html).toContain('Baixar meu vídeo');
+    expect(html).toContain('Refazer meu vídeo');
     expect(html).not.toContain('type="file"');
   });
   it('carta sem texto mantém a ação de escrever e não oferece link vazio', () => {

@@ -62,6 +62,18 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
   const [isGenerateVisible, setIsGenerateVisible] = useState(false);
   const podeOrdenar = Boolean(onMovePhoto) && existingPhotos.length > 1 && !busy;
   const prevFilesLength = useRef(total);
+  // "Refazer meu vídeo": abre o editor de novo SEM apagar o vídeo atual do pedido. O novo só
+  // substitui o antigo quando terminar de gerar; se o cliente desistir, o atual continua lá.
+  const [refazendo, setRefazendo] = useState(false);
+  const videoAtual = order?.videoUrl || '';
+  const ultimoVideo = useRef(videoAtual);
+  useEffect(() => {
+    if (videoAtual !== ultimoVideo.current) {
+      ultimoVideo.current = videoAtual;
+      setRefazendo(false);
+    }
+  }, [videoAtual]);
+  const mostrarVideoPronto = Boolean(videoAtual) && !refazendo;
 
   // Auto-scroll suave após selecionar novas fotos para orientar o cliente
   useEffect(() => {
@@ -86,14 +98,20 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
     }, { threshold: 0.1 });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [ready, busy, order?.videoUrl]);
+  }, [ready, busy, mostrarVideoPronto]);
 
-  if (!access && !order?.videoUrl) return <AddonCheckout sku="video_addon" title="As fotos ganham uma trilha especial." description="Um vídeo com as suas memórias e a música criada a partir da sua história." features={['De 10 a 20 fotos escolhidas por você', 'Sua música como trilha sonora', 'Vídeo para assistir, baixar e compartilhar']} image="/experiencia/familia.webp" pix={pix} loading={pendingPix} error={pixError} timedOut={timedOut} onGenerate={onBuy} />;
-  if (order?.videoUrl) return <div className="nx-editor-columns"><section className="nx-card nx-video-ready"><span className="nx-eyebrow">Seu vídeo está pronto</span><h2>Uma lembrança para ver de novo.</h2><video controls preload="metadata" playsInline src={order.videoUrl} poster={order.coverUrl || undefined} /><button type="button" className="nx-button nx-primary" onClick={onDownload}>Baixar meu vídeo</button><p className="nx-helper">Guarde o arquivo no seu aparelho para enviar ou assistir quando quiser.</p></section><aside className="nx-card"><h2>Hora de entregar o presente</h2><p>Envie a página da homenagem para compartilhar a música e o vídeo.</p><ShareLinks url={url} label="vídeo especial" /></aside></div>;
+  if (!access && !videoAtual) return <AddonCheckout sku="video_addon" title="As fotos ganham uma trilha especial." description="Um vídeo com as suas memórias e a música criada a partir da sua história." features={['De 10 a 20 fotos escolhidas por você', 'Sua música como trilha sonora', 'Vídeo para assistir, baixar e compartilhar']} image="/experiencia/familia.webp" pix={pix} loading={pendingPix} error={pixError} timedOut={timedOut} onGenerate={onBuy} />;
+  if (mostrarVideoPronto) return <div className="nx-editor-columns"><section className="nx-card nx-video-ready"><span className="nx-eyebrow">Seu vídeo está pronto</span><h2>Uma lembrança para ver de novo.</h2><video controls preload="metadata" playsInline src={order.videoUrl} poster={order.coverUrl || undefined} /><button type="button" className="nx-button nx-primary" onClick={onDownload}>Baixar meu vídeo</button><button type="button" className="nx-button nx-soft" onClick={() => setRefazendo(true)} style={{ marginTop: 10 }}>Refazer meu vídeo</button><p className="nx-helper">Guarde o arquivo no seu aparelho para enviar ou assistir quando quiser. Quer trocar as fotos, a ordem ou a versão da música? Toque em Refazer: o vídeo atual só é substituído quando o novo ficar pronto.</p></section><aside className="nx-card"><h2>Hora de entregar o presente</h2><p>Envie a página da homenagem para compartilhar a música e o vídeo.</p><ShareLinks url={url} label="vídeo especial" /></aside></div>;
 
   return (
     <div className="nx-editor-columns">
       <div className="nx-editor-stack">
+        {refazendo && (
+          <div className="nx-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <p style={{ margin: 0, fontSize: '0.92rem' }}>Refazendo o vídeo: escolha as fotos de novo. Seu vídeo atual continua salvo até o novo ficar pronto.</p>
+            <button type="button" className="nx-button nx-soft" onClick={() => setRefazendo(false)} disabled={busy}>Voltar ao meu vídeo</button>
+          </div>
+        )}
         <EditorSection id="video-secao-fotos" number="01" title="Escolha as suas melhores memórias" description="Separe de 10 a 20 fotos (mínimo de 3). O vídeo segue a ordem abaixo: a foto nº 1 abre o vídeo e a última fecha.">
           <div className="nx-editor-count">
             <strong>{total} de 20 fotos</strong>
@@ -286,7 +304,7 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
       </aside>
 
       {/* Barra flutuante de instrução/rolagem fixa no rodapé quando as fotos estão prontas e o botão final não está visível */}
-      {ready && !busy && order?.videoStatus !== 'GERANDO' && !order?.videoUrl && !isGenerateVisible && (
+      {ready && !busy && order?.videoStatus !== 'GERANDO' && !mostrarVideoPronto && !isGenerateVisible && (
         <div
           style={{
             position: 'fixed',
