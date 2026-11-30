@@ -40,7 +40,7 @@ describe('aplicarAjustePago', () => {
     const r = await aplicarAjustePago({ id: 'p1', ...store.p1 }, 'TX1', { transaction_amount: 1 }, {}, d);
 
     expect(r.applied).toBe(true);
-    expect(d.regerarMusica).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), { novoEstilo: 'Pagode', novoClima: null, pago: true }, {});
+    expect(d.regerarMusica).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), { novoEstilo: 'Pagode', novoClima: null, pago: true, manterBatida: false }, {});
     expect(store.p1.ajustesPendentes).toEqual({});
     expect(store.p1.ajustePaymentIds).toEqual(['TX1']);
     expect(store.p1.paymentStatus).toBe('PAGAMENTO_APROVADO');
@@ -56,7 +56,7 @@ describe('aplicarAjustePago', () => {
 
     expect(store.p2.lyrics).toBe(letra);
     expect(d.regerarMusica.mock.calls[0][0].lyrics).toBe(letra);
-    expect(d.regerarMusica.mock.calls[0][1]).toEqual({ novoEstilo: null, novoClima: null, pago: true });
+    expect(d.regerarMusica.mock.calls[0][1]).toEqual({ novoEstilo: null, novoClima: null, pago: true, manterBatida: true });
   });
 
   it('não executa duas vezes o mesmo txid', async () => {

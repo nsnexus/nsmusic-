@@ -274,7 +274,7 @@ export const MAX_REGERACOES_PELO_BOT = 2;
 /**
  * Regera a música — por mudança de estilo, ou depois de a letra ser ajustada e aprovada.
  */
-export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false } = {}, env = {}) {
+export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false, manterBatida = false } = {}, env = {}) {
   if (!pedido?.id) return { ok: false, motivo: 'sem_pedido' };
 
   // `pago`: ajuste cobrado (chat de suporte). O teto existe para regeração de graça; a paga
@@ -286,7 +286,7 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
 
   try {
     const { buildSunoPayload, estiloDoCatalogo, climaDoCatalogo } = await import('./sunoPayload.js');
-    const { requestSunoGeneration } = await import('./suno.js');
+    const { requestSunoGeneration, requestSunoCover } = await import('./suno.js');
 
     // "reggae" digitado no chat vira "Reggae" do catálogo (com a instrumentação certa).
     const estilo = novoEstilo ? (estiloDoCatalogo(novoEstilo) || novoEstilo) : null;
@@ -312,11 +312,23 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
     if (estilo || clima) {
       await updateOrder(pedido.id, { sunoPrompt: payload.tags, updatedAt: new Date().toISOString() }, env);
     }
-    const resultado = await requestSunoGeneration({
-      orderId: pedido.id,
-      prompt: payload.prompt,
-      tags: payload.tags,
-    }, env);
+    // Ajuste só de letra: tenta regravar em cima do áudio atual (mesma batida). Voz clonada fica de
+    // fora (usa outro endpoint) e, se o cover falhar, segue a geração normal.
+    let resultado = null;
+    const audioBase = atual.homenagemMusicaUrl || (Array.isArray(atual.audioFiles) ? atual.audioFiles.find(Boolean) : '') || atual.audioUrl || '';
+    const vozClonada = Boolean(atual.isCustomVoice || atual.voiceType === 'minha_voz' || atual.extras?.isCustomVoice);
+    if (manterBatida && !estilo && !clima && audioBase && !vozClonada) {
+      const cover = await requestSunoCover({ orderId: pedido.id, prompt: payload.prompt, tags: payload.tags, uploadUrl: audioBase }, env);
+      if (cover.ok) resultado = cover;
+      else console.warn('[agentTools] Cover indisponível, gerando do zero:', cover.error);
+    }
+    if (!resultado) {
+      resultado = await requestSunoGeneration({
+        orderId: pedido.id,
+        prompt: payload.prompt,
+        tags: payload.tags,
+      }, env);
+    }
 
     if (!resultado.ok) return { ok: false, motivo: 'falha_na_geracao' };
 

@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const getChargeStatusMock = vi.fn();
 const applyPaymentApprovalMock = vi.fn();
 const requestSunoGenerationMock = vi.fn();
+const requestSunoCoverMock = vi.fn();
 const updateOrderMock = vi.fn();
 const getOrderMock = vi.fn(async (id) => ({ id, musicStyle: 'sertanejo', lyrics: '[Verse]\nalgo' }));
 
@@ -17,7 +18,7 @@ vi.mock('@/lib/supabaseDb', () => ({
 vi.mock('@/lib/efi', () => ({ getChargeStatus: (...a) => getChargeStatusMock(...a) }));
 vi.mock('@/lib/payments', () => ({ applyPaymentApproval: (...a) => applyPaymentApprovalMock(...a) }));
 vi.mock('@/lib/orderLookup', () => ({ findRecentOrderByPhone: async () => null }));
-vi.mock('@/lib/suno.js', () => ({ requestSunoGeneration: (...a) => requestSunoGenerationMock(...a) }));
+vi.mock('@/lib/suno.js', () => ({ requestSunoGeneration: (...a) => requestSunoGenerationMock(...a), requestSunoCover: (...a) => requestSunoCoverMock(...a) }));
 vi.mock('@/lib/sunoPayload.js', async (orig) => ({ ...(await orig()), buildSunoPayload: (o) => ({ prompt: 'p', tags: `tags:${o.musicStyle}` }) }));
 
 const { conferirPagamento, regerarMusica, montarLinksDaMusica, MAX_REGERACOES_PELO_BOT } = await import('@/lib/agentTools');
@@ -26,6 +27,7 @@ beforeEach(() => {
   getChargeStatusMock.mockReset();
   applyPaymentApprovalMock.mockReset();
   requestSunoGenerationMock.mockReset();
+  requestSunoCoverMock.mockReset();
   updateOrderMock.mockReset();
 });
 afterEach(() => { vi.restoreAllMocks(); });
@@ -120,5 +122,34 @@ describe('montarLinksDaMusica', () => {
     const r = montarLinksDaMusica({ id: 'ped1', honoreeName: 'Maria', audioFiles: ['https://cdn/a.mp3', 'https://cdn/b.mp3'] });
     expect(r.temMusica).toBe(true);
     expect(r.downloads).toHaveLength(2);
+  });
+});
+
+describe('regerarMusica mantendo a batida (ajuste de letra)', () => {
+  it('regrava em cima do áudio atual (cover) e não gera do zero', async () => {
+    requestSunoCoverMock.mockResolvedValue({ ok: true, taskId: 'cov1', cover: true });
+    const p = { id: 'pc1', lyrics: '[Verse]\nletra nova', musicStyle: 'Sertanejo', audioFiles: ['https://r2.x/1.mp3', 'https://r2.x/2.mp3'] };
+    getOrderMock.mockResolvedValueOnce(p);
+    const r = await regerarMusica(p, { pago: true, manterBatida: true }, {});
+    expect(r.ok).toBe(true);
+    expect(requestSunoCoverMock).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'pc1', uploadUrl: 'https://r2.x/1.mp3' }), {});
+    expect(requestSunoGenerationMock).not.toHaveBeenCalled();
+  });
+
+  it('se o cover falhar, gera do zero', async () => {
+    requestSunoCoverMock.mockResolvedValue({ ok: false, error: 'cover_recusado' });
+    requestSunoGenerationMock.mockResolvedValue({ ok: true, taskId: 'g1' });
+    getOrderMock.mockResolvedValueOnce({ id: 'pc2', lyrics: 'x', audioFiles: ['https://r2.x/1.mp3'] });
+    const r = await regerarMusica({ id: 'pc2', lyrics: 'x', audioFiles: ['https://r2.x/1.mp3'] }, { pago: true, manterBatida: true }, {});
+    expect(requestSunoCoverMock).toHaveBeenCalled();
+    expect(r.ok).toBe(true);
+    expect(requestSunoGenerationMock).toHaveBeenCalled();
+  });
+
+  it('voz clonada não usa cover', async () => {
+    requestSunoGenerationMock.mockResolvedValue({ ok: true, taskId: 'g2' });
+    getOrderMock.mockResolvedValueOnce({ id: 'pc3', lyrics: 'x', isCustomVoice: true, audioFiles: ['https://r2.x/1.mp3'] });
+    await regerarMusica({ id: 'pc3', lyrics: 'x', isCustomVoice: true, audioFiles: ['https://r2.x/1.mp3'] }, { pago: true, manterBatida: true }, {});
+    expect(requestSunoCoverMock).not.toHaveBeenCalled();
   });
 });

@@ -202,6 +202,8 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
         novoEstilo: pendente.tipo === 'ritmo' ? pendente.estilo : null,
         novoClima: pendente.tipo === 'ritmo' ? pendente.clima || null : null,
         pago: true,
+        // Letra nova: regrava em cima da música atual para manter a batida (Kie Upload and Cover).
+        manterBatida: pendente.tipo === 'letra',
       }, env);
     } catch (err) {
       console.warn('[ajustePago] Falha ao aplicar o ajuste:', err?.message);

@@ -231,4 +231,20 @@ describe('Suno Local Worker e Failover', () => {
     expect(json.status).toBe('PROCESSING');
     expect(json.provider).toBe(PROVIDER_SUNO_LOCAL);
   });
+  it('cover do ajuste de letra: chama o upload-cover da Kie com o áudio atual e registra a tarefa', async () => {
+    store['ped-cover'] = { id: 'ped-cover', audioUrl: 'https://r2.nsmusic.com.br/v1.mp3' };
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ code: 200, data: { taskId: 'kie_cover_1' } }) });
+    try {
+      const { requestSunoCover } = await import('@/lib/suno');
+      const r = await requestSunoCover({ orderId: 'ped-cover', prompt: '[Verse] nova', tags: 'Sertanejo', uploadUrl: 'https://r2.nsmusic.com.br/v1.mp3' }, { KIE_API_KEY: 'k' });
+      expect(r).toMatchObject({ ok: true, taskId: 'kie_cover_1', cover: true });
+      const [url, opts] = global.fetch.mock.calls[0];
+      expect(url).toBe('https://api.kie.ai/api/v1/generate/upload-cover');
+      expect(JSON.parse(opts.body)).toMatchObject({ uploadUrl: 'https://r2.nsmusic.com.br/v1.mp3', prompt: '[Verse] nova', customMode: true, instrumental: false });
+      expect(store['kie_cover_1']).toBeTruthy();
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });
