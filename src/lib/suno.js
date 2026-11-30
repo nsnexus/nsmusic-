@@ -463,6 +463,60 @@ async function gerarPelaKie({ orderId, prompt, tags, useCustomVoice = true }, en
   return { ok: true, taskId, provider: PROVIDER_KIE };
 }
 
+// Ajuste de letra "mantendo a batida" (pedido do dono, 30/11/2026): a Kie regrava a música a partir
+// do áudio que o cliente já tem (Upload and Cover), com a letra nova. Mantém melodia e arranjo bem
+// mais próximos do que uma geração do zero. Mesmo callback/consulta da geração normal (Kie).
+// Se a Kie recusar (áudio longo demais, URL inacessível…), devolve ok:false e quem chamou cai na
+// geração normal.
+const COVER_AUDIO_WEIGHT = 0.8;
+export async function requestSunoCover({ orderId, prompt, tags, uploadUrl }, env = {}) {
+  const apiKey = readEnvValue(env, 'KIE_API_KEY');
+  if (!apiKey) return { ok: false, error: 'Configuração ausente: KIE_API_KEY não definida no servidor.', status: 500 };
+  if (!orderId || !prompt || !/^https:\/\//i.test(String(uploadUrl || ''))) return { ok: false, error: 'dados_invalidos', status: 400 };
+
+  const baseUrl = resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'));
+  const webhookSecret = readEnvValue(env, 'KIE_WEBHOOK_SECRET');
+  const callbackUrl = webhookSecret
+    ? `${baseUrl}/api/suno/webhook?secret=${encodeURIComponent(webhookSecret)}`
+    : `${baseUrl}/api/suno/webhook`;
+
+  let response, data;
+  try {
+    response = await fetch('https://api.kie.ai/api/v1/generate/upload-cover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        uploadUrl,
+        prompt,
+        customMode: true,
+        instrumental: false,
+        model: readEnvValue(env, 'SUNO_MODEL') || 'V6',
+        style: String(tags || '').slice(0, 1000),
+        title: `Pedido ${orderId.substring(0, 8)}`.substring(0, 80),
+        callBackUrl: callbackUrl,
+        styleWeight: STYLE_WEIGHT,
+        weirdnessConstraint: WEIRDNESS_CONSTRAINT,
+        audioWeight: COVER_AUDIO_WEIGHT,
+      }),
+      signal: AbortSignal.timeout(KIE_REQUEST_TIMEOUT_MS),
+    });
+    data = await response.json().catch(() => ({}));
+  } catch (err) {
+    console.warn('[suno] Falha de rede no cover da Kie.ai:', err.message);
+    return { ok: false, error: 'cover_indisponivel', status: 502 };
+  }
+  if (!response.ok || (data.code && data.code !== 200)) {
+    console.warn('[suno] Kie.ai recusou o cover:', response.status, data?.code);
+    return { ok: false, error: 'cover_recusado', status: 502 };
+  }
+  const taskId = data?.data?.taskId || data?.data?.task_id || data?.taskId || data?.task_id;
+  if (!taskId) return { ok: false, error: 'cover_sem_taskid', status: 502 };
+
+  const persistido = await persistirGeracao({ orderId, taskId, provider: PROVIDER_KIE }, env);
+  if (!persistido.ok) return persistido;
+  return { ok: true, taskId, provider: PROVIDER_KIE, cover: true };
+}
+
 // Segue a cadeia de retentativas automáticas até a tarefa mais recente. Uma tarefa que falhou e foi
 // automaticamente reenviada (ver maybeAutoRetrySunoFailure) grava o novo taskId em
 // suno_tasks/{taskId}.retryTaskId — isso permite que quem já estava consultando o taskId ANTIGO
