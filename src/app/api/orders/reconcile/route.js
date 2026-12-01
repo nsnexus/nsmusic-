@@ -457,6 +457,16 @@ export async function POST(req) {
         resposta.audio = { checked: 0, completed: 0, retried: 0, stillProcessing: 0, failed: 0, error: `inesperado: ${err.message}` };
       }
 
+      // Pedido pago que ficou sem música (geração falhou antes de criar tarefa): tenta de novo.
+      try {
+        const { gerarPagosSemMusica } = await import('@/lib/pagoSemMusica');
+        const supabase = getSupabaseEdge(env);
+        resposta.pagosSemMusica = supabase ? await gerarPagosSemMusica(env, supabase) : { error: 'Supabase não inicializado' };
+      } catch (err) {
+        console.error('[reconcile] Falha ao refazer pedidos pagos sem música:', err.message);
+        resposta.pagosSemMusica = { error: `inesperado: ${err.message}` };
+      }
+
       try {
         resposta.abandonedSessions = await cleanupAbandonedWhatsAppSessions(env);
       } catch (err) {
