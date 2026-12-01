@@ -105,3 +105,11 @@ describe('isBlockedByFreeLimit', () => {
     expect(blocked).toBe(false);
   });
 });
+
+describe('cota conta só música gerada', () => {
+  it('20 pedidos que ficaram só na letra não bloqueiam', async () => {
+    const { linhaPedido } = await import('../helpers/fakePostgrest.js');
+    rows = Array.from({ length: 20 }, (_, i) => linhaPedido({ n: `r${i}`, phone: '(11) 99999-9999', gerou: false }));
+    expect(await isBlockedByFreeLimit('11999999999', '')).toBe(false);
+  });
+});

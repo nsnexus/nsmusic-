@@ -21,6 +21,20 @@ export function pedidoFoiPago(pedido) {
   return STATUS_PAGOS.has(pedido?.paymentStatus);
 }
 
+// Só conta para a cota o pedido que chegou a GERAR música (pedido do dono, 01/12/2026: cliente com
+// 29 pedidos bloqueada, mas boa parte eram rascunhos/letras que nunca viraram áudio — e o custo do
+// estúdio está na geração do áudio, não no pedido).
+const STATUS_COM_GERACAO = new Set(['GERANDO_AUDIO', 'AUDIO_GERADO']);
+export function pedidoGerouMusica(pedido) {
+  if (!pedido) return false;
+  // Pedido no formato antigo (sem os campos de produção): conta, para não abrir cota sem querer.
+  const semInfo = pedido.productionStatus === undefined && pedido.sunoGenerationCount === undefined && pedido.temAudio === undefined;
+  if (semInfo) return true;
+  return Boolean(pedido.temAudio)
+    || (Number(pedido.sunoGenerationCount) || 0) > 0
+    || STATUS_COM_GERACAO.has(pedido.productionStatus);
+}
+
 /**
  * @param {Array<object>} pedidos pedidos já filtrados (sem deletedAt) da mesma pessoa
  * @param {{resetAt?: string}} [opcoes] `resetAt` (ISO) zera a contagem: pedidos criados ANTES dele
@@ -38,7 +52,7 @@ export function calcularCota(pedidos, opcoes = {}) {
   });
   const pagos = lista.filter(pedidoFoiPago).length;
   const cota = COTA_INICIAL + pagos * COTA_POR_COMPRA;
-  const usados = lista.length;
+  const usados = lista.filter(pedidoGerouMusica).length;
 
   return {
     cota,

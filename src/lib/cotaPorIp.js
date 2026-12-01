@@ -8,7 +8,7 @@
 // compartilham o mesmo IP entre muitos clientes legítimos. Janela de 24 h para não punir por muito tempo.
 
 import { getSupabaseEdge } from './supabase-edge.js';
-import { pedidoFoiPago } from './cotaGeracoes.js';
+import { pedidoFoiPago, pedidoGerouMusica } from './cotaGeracoes.js';
 
 export const COTA_IP_INICIAL = 8;
 export const COTA_IP_POR_COMPRA = 5;
@@ -32,7 +32,9 @@ export function calcularCotaPorIp(pedidos) {
   const lista = Array.isArray(pedidos) ? pedidos : [];
   const pagos = lista.filter(pedidoFoiPago).length;
   const cota = COTA_IP_INICIAL + pagos * COTA_IP_POR_COMPRA;
-  return { cota, usados: lista.length, pagos, bloqueado: lista.length >= cota };
+  // Mesma regra da cota por contato: só pedido que gerou música conta.
+  const usados = lista.filter(pedidoGerouMusica).length;
+  return { cota, usados, pagos, bloqueado: usados >= cota };
 }
 
 /**
@@ -51,7 +53,7 @@ export async function isBlockedByIpLimit(ip, env = {}, opcoes = {}) {
     const desde = new Date(Date.now() - JANELA_IP_HORAS * 3600 * 1000).toISOString();
     const { data, error } = await supabase
       .from('orders')
-      .select('order_number,payment_status,created_at,is_second_generation:extras->isSecondGeneration,paid_sku:extras->>paidSku')
+      .select('order_number,payment_status,created_at,production_status,suno_generation_count,audio_url,is_second_generation:extras->isSecondGeneration,paid_sku:extras->>paidSku')
       .is('deleted_at', null)
       .filter('extras->>clientIp', 'eq', ipNorm)
       .gte('created_at', desde)
@@ -64,7 +66,12 @@ export async function isBlockedByIpLimit(ip, env = {}, opcoes = {}) {
     const pedidos = (Array.isArray(data) ? data : [])
       .filter((o) => !o.is_second_generation && o.paid_sku !== 'segunda_geracao_bonus')
       .filter((o) => !opcoes.ignorarPedido || o.order_number !== opcoes.ignorarPedido)
-      .map((o) => ({ paymentStatus: o.payment_status }));
+      .map((o) => ({
+        paymentStatus: o.payment_status,
+        productionStatus: o.production_status,
+        sunoGenerationCount: Number(o.suno_generation_count) || 0,
+        temAudio: Boolean(o.audio_url),
+      }));
     return calcularCotaPorIp(pedidos).bloqueado;
   } catch (e) {
     console.warn('[cotaPorIp] Exceção ao verificar IP:', e.message);

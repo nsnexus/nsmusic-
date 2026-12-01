@@ -22,7 +22,7 @@ async function carregarPedidos(env) {
     try {
       const { data, error } = await supabase
         .from('orders')
-        .select('customer_phone, customer_name, payment_status, created_at, deleted_at, production_status, ip:extras->>clientIp')
+        .select('customer_phone, customer_name, payment_status, created_at, deleted_at, production_status, suno_generation_count, audio_url, ip:extras->>clientIp')
         .gte('created_at', desde)
         .is('deleted_at', 'null')
         .order('created_at', { ascending: false })
@@ -38,6 +38,9 @@ async function carregarPedidos(env) {
           porTelefone.get(telefone).push({
             createdAt: row.created_at || null,
             paymentStatus: row.payment_status || null,
+            productionStatus: row.production_status || null,
+            sunoGenerationCount: Number(row.suno_generation_count) || 0,
+            temAudio: Boolean(row.audio_url),
             customerName: row.customer_name || '',
             ip: row.ip || null,
           });
