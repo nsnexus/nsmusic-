@@ -40,7 +40,7 @@ export function criarFakePostgrest(getRows, { semColunaDigitos = false } = {}) {
 }
 
 /** Linha de pedido como está no Supabase (customer_phone_digits é coluna gerada). */
-export function linhaPedido({ n, phone = '', email = '', pago = false, segunda = false }) {
+export function linhaPedido({ n, phone = '', email = '', pago = false, segunda = false, gerou = true }) {
   return {
     id: `id-${n}`,
     order_number: String(n),
@@ -50,6 +50,10 @@ export function linhaPedido({ n, phone = '', email = '', pago = false, segunda =
     payment_status: pago ? 'PAGAMENTO_APROVADO' : 'AGUARDANDO_PAGAMENTO',
     created_at: new Date().toISOString(),
     deleted_at: null,
+    // Só pedido que gerou música conta para a cota (01/12/2026).
+    production_status: gerou ? 'AUDIO_GERADO' : 'LETRA_GERADA',
+    suno_generation_count: gerou ? 1 : 0,
+    audio_url: gerou ? 'https://exemplo/a.mp3' : null,
     // No banco esses dois vivem no extras; a consulta os traz com alias de mesmo nome.
     is_second_generation: segunda,
     paid_sku: segunda ? 'segunda_geracao_bonus' : null,

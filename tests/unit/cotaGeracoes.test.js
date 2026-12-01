@@ -81,3 +81,21 @@ describe('reset de cota pelo admin', () => {
     expect(calcularCota(lista, { resetAt: '2026-09-09T00:00:00.000Z' }).usados).toBe(2);
   });
 });
+
+describe('só pedido que gerou música conta para a cota', () => {
+  it('rascunhos e letras sem áudio não contam', async () => {
+    const { calcularCota } = await import('@/lib/cotaGeracoes');
+    const rascunho = { paymentStatus: 'AGUARDANDO_PAGAMENTO', createdAt: '2026-11-30T10:00:00Z', productionStatus: 'LETRA_GERADA', sunoGenerationCount: 0, temAudio: false };
+    const gerado = { paymentStatus: 'AGUARDANDO_PAGAMENTO', createdAt: '2026-11-30T10:00:00Z', productionStatus: 'AUDIO_GERADO', sunoGenerationCount: 1, temAudio: true };
+    const r = calcularCota([...Array(20).fill(rascunho), ...Array(4).fill(gerado)]);
+    expect(r.usados).toBe(4);
+    expect(r.bloqueado).toBe(false);
+    expect(calcularCota([...Array(5).fill(gerado)]).bloqueado).toBe(true);
+  });
+  it('pedido gerando ou com geração registrada conta', async () => {
+    const { pedidoGerouMusica } = await import('@/lib/cotaGeracoes');
+    expect(pedidoGerouMusica({ productionStatus: 'GERANDO_AUDIO', sunoGenerationCount: 0, temAudio: false })).toBe(true);
+    expect(pedidoGerouMusica({ productionStatus: 'LETRA_GERADA', sunoGenerationCount: 1, temAudio: false })).toBe(true);
+    expect(pedidoGerouMusica({ paymentStatus: 'PAGO' })).toBe(true); // formato antigo: conta
+  });
+});
