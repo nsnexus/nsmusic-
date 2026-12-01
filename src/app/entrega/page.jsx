@@ -1955,7 +1955,10 @@ function EntregaContent() {
     let toAdd = incoming;
     if (incoming.length > availableSlots) {
       toAdd = incoming.slice(0, availableSlots);
-      setPhotoError(`Limite máximo é de 20 fotos. Selecionamos as primeiras ${toAdd.length} fotos escolhidas.`);
+      // Deixa claro de onde vem a conta: fotos que já estavam no vídeo + as novas = 20.
+      setPhotoError(currentCount > 0
+        ? `O vídeo aceita até 20 fotos. Você já tinha ${currentCount} ${currentCount === 1 ? 'foto' : 'fotos'}, então entraram só ${toAdd.length} das ${incoming.length} que você escolheu. Para trocar alguma, toque no X da foto e adicione outra.`
+        : `O vídeo aceita até 20 fotos. Das ${incoming.length} que você escolheu, entraram as primeiras 20.`);
     } else {
       setPhotoError('');
     }
