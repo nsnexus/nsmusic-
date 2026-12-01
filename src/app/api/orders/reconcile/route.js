@@ -467,6 +467,16 @@ export async function POST(req) {
         resposta.pagosSemMusica = { error: `inesperado: ${err.message}` };
       }
 
+      // Limpeza de pedidos não pagos com mais de 10 dias (e das músicas deles no R2), em lotes
+      // pequenos a cada rodada: o cron diário de 40 pedidos não dava conta do movimento (01/12/2026).
+      try {
+        const { runCleanup } = await import('@/lib/limpezaPedidos');
+        resposta.limpeza = await runCleanup(env, { dryRun: false, limite: 30 });
+      } catch (err) {
+        console.error('[reconcile] Falha na limpeza de pedidos antigos:', err.message);
+        resposta.limpeza = { error: `inesperado: ${err.message}` };
+      }
+
       try {
         resposta.abandonedSessions = await cleanupAbandonedWhatsAppSessions(env);
       } catch (err) {

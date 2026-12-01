@@ -12,6 +12,7 @@ import KieCreditsBadge from '@/components/admin/KieCreditsBadge';
 import UnificallyCreditsBadge from '@/components/admin/UnificallyCreditsBadge';
 import WhatsAppUsageBadge from '@/components/admin/WhatsAppUsageBadge';
 import VendasPainel from '@/components/admin/VendasPainel';
+import LimpezaArmazenamento from '@/components/admin/LimpezaArmazenamento';
 import RoasCard from '@/components/admin/RoasCard';
 import { Package, BarChart3, Megaphone, Mail, LogOut } from 'lucide-react';
 
@@ -286,6 +287,8 @@ export default function AdminDashboard() {
           )}
           </>
           )}
+
+          <LimpezaArmazenamento />
         </div>
       </main>
     </div>
