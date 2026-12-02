@@ -1,0 +1,175 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Search, X, Download, RefreshCw } from 'lucide-react';
+import { getAdminAuthToken } from '@/lib/authClient';
+import CartaoPedido from '@/components/atendimento/CartaoPedido';
+
+// App de atendimento (instalável no celular): achar o pedido do cliente e mandar as músicas rápido.
+const ESPERA_DIGITACAO_MS = 350;
+
+const fundo = '#0b1120';
+const texto = '#f1f5f9';
+const fraco = '#94a3b8';
+
+export default function AtendimentoPage() {
+  const [termo, setTermo] = useState('');
+  const [resultados, setResultados] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  const [curto, setCurto] = useState(false);
+  const [semLogin, setSemLogin] = useState(false);
+  const [aberto, setAberto] = useState('');
+  const [tocando, setTocando] = useState('');
+  const [aviso, setAviso] = useState('');
+  const [instalar, setInstalar] = useState(null);
+  const audioRef = useRef(null);
+  const buscaRef = useRef(null);
+  const avisoTimer = useRef(null);
+
+  const avisar = useCallback((msg) => {
+    setAviso(msg);
+    clearTimeout(avisoTimer.current);
+    avisoTimer.current = setTimeout(() => setAviso(''), 3500);
+  }, []);
+
+  useEffect(() => () => clearTimeout(avisoTimer.current), []);
+
+  const chamarApi = useCallback(async (url, init = {}) => {
+    const token = await getAdminAuthToken();
+    if (!token) { setSemLogin(true); return null; }
+    const res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
+    if (res.status === 401 || res.status === 403) { setSemLogin(true); return null; }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'Falha na comunicação.');
+    return json;
+  }, []);
+
+  // Busca com espera curta depois da digitação; a resposta antiga nunca sobrescreve a nova.
+  const [recarga, setRecarga] = useState(0);
+  useEffect(() => {
+    const controle = new AbortController();
+    const timer = setTimeout(async () => {
+      setCarregando(true);
+      setErro('');
+      try {
+        const json = await chamarApi(`/api/admin/atendimento/buscar?q=${encodeURIComponent(termo.trim())}`, { signal: controle.signal });
+        if (!json || controle.signal.aborted) return;
+        setResultados(json.resultados || []);
+        setCurto(json.tipo === 'curto');
+        setAberto((json.resultados || []).length === 1 ? json.resultados[0].id : '');
+      } catch (err) {
+        if (err?.name !== 'AbortError') setErro(err.message || 'A busca falhou.');
+      } finally {
+        if (!controle.signal.aborted) setCarregando(false);
+      }
+    }, termo ? ESPERA_DIGITACAO_MS : 0);
+    return () => { clearTimeout(timer); controle.abort(); };
+  }, [termo, recarga, chamarApi]);
+
+  // "Instalar app" do Android + service worker (exigido para a instalação).
+  useEffect(() => {
+    const aoOferecer = (e) => { e.preventDefault(); setInstalar(e); };
+    window.addEventListener('beforeinstallprompt', aoOferecer);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/atendimento-sw.js', { scope: '/admin/atendimento' }).catch((err) => console.warn('[atendimento] SW não registrado:', err?.name));
+    }
+    return () => window.removeEventListener('beforeinstallprompt', aoOferecer);
+  }, []);
+
+  const tocar = useCallback((chave, src) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (tocando === chave) { audio.pause(); setTocando(''); return; }
+    audio.src = src;
+    audio.play().then(() => setTocando(chave)).catch(() => { setTocando(''); avisar('Não consegui tocar esta faixa.'); });
+  }, [tocando, avisar]);
+
+  const mandar = useCallback(async (pedido) => {
+    try {
+      const json = await chamarApi('/api/admin/atendimento/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: pedido.id }),
+      });
+      if (!json) return;
+      avisar(json.enviando ? `Mandando ${json.musicas} música(s) para ${pedido.telefone}. Chega em 1–2 min.` : (json.ok ? 'Músicas enviadas.' : 'O envio falhou.'));
+    } catch (err) {
+      avisar(err.message);
+    }
+  }, [chamarApi, avisar]);
+
+  if (semLogin) {
+    return (
+      <main style={{ minHeight: '100vh', background: fundo, color: texto, display: 'grid', placeItems: 'center', padding: '24px', textAlign: 'center' }}>
+        <div>
+          <h1 style={{ fontSize: '1.3rem', margin: '0 0 8px', color: texto }}>Entre como admin</h1>
+          <p style={{ color: fraco, margin: '0 0 18px' }}>Faça login uma vez; depois o app abre direto.</p>
+          <a href="/admin/login?next=/admin/atendimento" style={{ display: 'inline-block', padding: '14px 22px', borderRadius: '12px', background: '#22c55e', color: '#04130a', fontWeight: 800, textDecoration: 'none' }}>Entrar</a>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main style={{ minHeight: '100vh', background: fundo, color: texto, paddingBottom: '90px', fontFamily: 'var(--font-family-body)' }}>
+      <audio ref={audioRef} onEnded={() => setTocando('')} preload="none" />
+      <header style={{ position: 'sticky', top: 0, zIndex: 5, background: fundo, padding: 'calc(env(safe-area-inset-top) + 12px) 14px 12px', borderBottom: '1px solid #1e2a47' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+          <h1 style={{ fontSize: '1.15rem', fontWeight: 900, margin: 0, color: texto }}>Atendimento</h1>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            {instalar && (
+              <button type="button" onClick={async () => { instalar.prompt(); await instalar.userChoice.catch(() => null); setInstalar(null); }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '10px', border: 'none', background: '#22c55e', color: '#04130a', fontWeight: 800 }}>
+                <Download size={16} /> Instalar app
+              </button>
+            )}
+            <button type="button" aria-label="Atualizar" onClick={() => setRecarga((n) => n + 1)}
+              style={{ display: 'inline-flex', alignItems: 'center', padding: '8px', borderRadius: '10px', border: '1px solid #1e2a47', background: 'transparent', color: texto }}>
+              <RefreshCw size={18} />
+            </button>
+          </div>
+        </div>
+        <label htmlFor="busca-atendimento" style={{ position: 'absolute', left: '-9999px' }}>Buscar pedido</label>
+        <div style={{ position: 'relative' }}>
+          <Search size={18} color={fraco} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
+          <input id="busca-atendimento" ref={buscaRef} type="search" enterKeyHint="search" autoComplete="off" autoFocus
+            value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Pedido, telefone ou nome"
+            style={{ width: '100%', boxSizing: 'border-box', height: '50px', padding: '0 44px', borderRadius: '14px', border: '1px solid #334155', background: '#111c33', color: texto, fontSize: '16px', outline: 'none' }} />
+          {termo && (
+            <button type="button" aria-label="Limpar busca" onClick={() => { setTermo(''); buscaRef.current?.focus(); }}
+              style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', padding: '8px', border: 'none', background: 'transparent', color: fraco }}>
+              <X size={18} />
+            </button>
+          )}
+        </div>
+      </header>
+
+      <section style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ fontSize: '0.78rem', color: fraco, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          {carregando ? 'Buscando…' : termo.trim() ? `${resultados.length} resultado(s)` : 'Últimos pedidos pagos'}
+        </div>
+        {erro && (
+          <div role="alert" style={{ padding: '12px', borderRadius: '12px', background: '#3f1d1d', color: '#fecaca', fontSize: '0.9rem' }}>
+            {erro} <button type="button" onClick={() => setRecarga((n) => n + 1)} style={{ marginLeft: '6px', background: 'transparent', border: 'none', color: '#fff', fontWeight: 800, textDecoration: 'underline' }}>Tentar de novo</button>
+          </div>
+        )}
+        {!carregando && !erro && resultados.length === 0 && (
+          <p style={{ color: fraco, textAlign: 'center', padding: '30px 0' }}>
+            {curto ? 'Digite pelo menos 2 letras ou 4 números.' : 'Nenhum pedido encontrado.'}
+          </p>
+        )}
+        {resultados.map((p) => (
+          <CartaoPedido key={p.id} pedido={p} aberto={aberto === p.id} onAbrir={() => setAberto(aberto === p.id ? '' : p.id)}
+            tocando={tocando} onTocar={tocar} onMandar={mandar} avisar={avisar} />
+        ))}
+      </section>
+
+      {aviso && (
+        <div role="status" style={{ position: 'fixed', left: '14px', right: '14px', bottom: 'calc(env(safe-area-inset-bottom) + 16px)', padding: '14px 16px', borderRadius: '14px', background: '#f1f5f9', color: '#0f172a', fontWeight: 700, boxShadow: '0 10px 30px rgba(0,0,0,.4)', zIndex: 10 }}>
+          {aviso}
+        </div>
+      )}
+    </main>
+  );
+}

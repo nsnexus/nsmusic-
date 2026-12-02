@@ -1778,6 +1778,13 @@ export default function AdminDashboard() {
             </div>
           ) : activeTab === 'ORDERS' ? (
             <div>
+              <Link
+                href="/admin/atendimento"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '12px 16px', marginBottom: '14px', borderRadius: '12px', background: '#0f172a', color: '#ffffff', textDecoration: 'none', fontWeight: 700, fontSize: '0.9rem' }}
+              >
+                <span>📱 App de Atendimento — achar pedido e mandar as músicas pelo celular</span>
+                <span style={{ color: '#22c55e', whiteSpace: 'nowrap' }}>Abrir ➔</span>
+              </Link>
               <FaturamentoCards dateFrom={dateFrom} dateTo={dateTo} reloadTrigger={reloadTrigger} />
 
               {/* Funil de conversão e abandono por etapa com filtros rápidos por clique */}

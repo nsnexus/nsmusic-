@@ -6,6 +6,14 @@ import { signInWithEmailAndPassword, onAuthStateChanged, auth } from '@/lib/auth
 import Link from 'next/link';
 import Image from 'next/image';
 
+// Depois do login volta para onde a pessoa estava (ex.: o app de atendimento instalado no celular).
+// Só aceita caminho interno do painel — nunca um endereço de fora.
+function destinoDepoisDoLogin() {
+  if (typeof window === 'undefined') return '/admin';
+  const next = new URLSearchParams(window.location.search).get('next') || '';
+  return /^\/admin(\/[A-Za-z0-9_\-\/]*)?$/.test(next) ? next : '/admin';
+}
+
 export default function AdminLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,7 +34,7 @@ export default function AdminLogin() {
         try {
           const token = await user.getIdToken?.();
           if (token) {
-            router.push('/admin');
+            router.push(destinoDepoisDoLogin());
             return;
           }
         } catch {}
@@ -55,7 +63,7 @@ export default function AdminLogin() {
 
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      router.push('/admin');
+      router.push(destinoDepoisDoLogin());
     } catch (err) {
       console.error(err);
       setError('E-mail ou senha incorretos. Tente novamente.');

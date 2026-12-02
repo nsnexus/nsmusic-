@@ -531,6 +531,28 @@ async function registrarAcao(ctx, acao) {
 }
 
 /**
+ * Envio pedido pelo app de atendimento (/admin/atendimento): as músicas de UM pedido (e dos bônus
+ * dele), em MP3 e em áudio, pelo número ADM — o mesmo que o comando /musicas faz, sem precisar abrir
+ * a conversa. Só vai o que está pago (pedidoLiberado). Nunca lança.
+ * @returns {Promise<{ enviados: number, total: number, motivo?: string }>}
+ */
+export async function enviarMusicasPeloPainel(ctx, telefone, pedidos) {
+  try {
+    if (!ctx?.evolution || !telefone) return { enviados: 0, total: 0, motivo: 'sem_canal' };
+    const pagos = pedidosPagosComAudio(pedidos);
+    const grupo = agruparComBonus(pagos)[0];
+    if (!grupo) return { enviados: 0, total: 0, motivo: 'sem_pedido_pago' };
+    const abertura = `Oi! Aqui ${grupo.pedidos.length > 1 ? 'estão as músicas' : 'está a música'} do seu pedido ${descreverGrupo(grupo)} 🎵\n\nVai em arquivo MP3 e em áudio:`;
+    const r = await enviarPedidos(ctx, String(telefone), grupo.pedidos, abertura, pedidos);
+    await registrarAcao(ctx, { opcao: 'app', final: String(telefone).slice(-4), resultado: `App de atendimento: ${r.enviados} de ${r.total} arquivo(s) e ${r.audios || 0} áudio(s) enviados` });
+    return r;
+  } catch (err) {
+    console.warn('[whatsapp-adm] Erro no envio pelo app:', err?.name);
+    return { enviados: 0, total: 0, motivo: 'erro' };
+  }
+}
+
+/**
  * Trata um evento recebido do número ADM. Nunca lança. Devolve { acao } só para log/teste:
  * 'ignorada' | 'duplicada' | 'ajuste' | 'outros' | 'link' | 'lista' | 'musicas' | 'sem_pedido_pago' | 'aguardando' | 'falha'.
  */
