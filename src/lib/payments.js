@@ -92,8 +92,18 @@ export async function applyPaymentApproval(orderId, paymentId, payment, env = {}
         && (skuStripe === 'impacto' || Math.abs(Number(getPriceForSku(skuStripe)) - valorRecebido) < 0.01)
         ? skuStripe : null;
 
+      // Pix da Caixa (QR estático pela chave CNPJ): o SKU vem da tentativa gravada pelo NOSSO
+      // servidor em caixa_pix_attempts (o e2eId não é um txid registrado no pedido). Sem isto um
+      // combo de 16,90 pago pela Caixa caía em 'audio_only' — sem vídeo e sem carta (02/12/2026).
+      // Só vale se o SKU existe no catálogo e o valor pago bate com o preço dele.
+      const skuInformado = String(payment?.skuServidor || '').trim();
+      const skuDoServidor = Object.prototype.hasOwnProperty.call(SKU_PRICES, skuInformado)
+        && (skuInformado === 'impacto' || Math.abs(Number(getPriceForSku(skuInformado)) - valorRecebido) < 0.01)
+        ? skuInformado : null;
+
       const sku = skuForThisTxid
         || skuDaStripe
+        || skuDoServidor
         || (isCurrentIntent ? orderData.paymentIntentSku : null)
         || skuPeloValor
         || (Math.abs(valorRecebido - 6.90) < 0.01 ? 'video_addon' : 'audio_only');

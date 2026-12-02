@@ -36,7 +36,8 @@ async function bankLookup(attempt, e2e, env) {
 async function approve(sb, a, e2e, pix, manual, env) {
   const claim = await sb.rpc('claim_caixa_pix', { p_attempt_id: a.id, p_e2e: e2e, p_bank_ref: String(pix.txid || '').trim(), p_amount: Number(pix.valor), p_manual: manual });
   if (claim.error || claim.data !== true) return json({ status: 'manual_review', message: 'Pagamento não vinculado. A equipe precisa conferir; não pague novamente.' }, 409);
-  const r = await applyPaymentApproval(a.order_id, e2e, { status: 'approved', transaction_amount: Number(pix.valor) }, env, opcoesDeAprovacao());
+  // skuServidor: o SKU que o nosso servidor gravou na tentativa (a.sku), não algo vindo do cliente.
+  const r = await applyPaymentApproval(a.order_id, e2e, { status: 'approved', transaction_amount: Number(pix.valor), skuServidor: a.sku }, env, opcoesDeAprovacao());
   if (!r.applied && r.reason !== 'already_processed') return json({ status: 'manual_review', message: 'Recebimento localizado, mas a liberação ainda precisa de conferência.' }, 409);
   await sb.from(table).eq('id', a.id).update({ status: 'approved', bank_result: 'matched', receipt_base64: null, receipt_mime: null, updated_at: new Date().toISOString() });
   return json({ status: 'approved', approved: true });

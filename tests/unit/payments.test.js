@@ -380,6 +380,26 @@ describe('applyPaymentApproval', () => {
     expect(store['order_gpay2'].hasVideoAccess).toBeUndefined();
   });
 
+  it('Pix da Caixa: usa o SKU gravado pelo servidor na tentativa (combo libera vídeo)', async () => {
+    store['order_caixa'] = { paymentIntentId: 'TXID-OUTRO', paymentIntentSku: 'audio_only', customerPhone: '', paymentId: null };
+    const result = await applyPaymentApproval('order_caixa', 'E12345678202612021435ABCDEFGHIJK', {
+      status: 'approved', transaction_amount: 16.9, skuServidor: 'combo',
+    });
+    expect(result.applied).toBe(true);
+    expect(result.sku).toBe('combo');
+    expect(store['order_caixa'].hasVideoAccess).toBe(true);
+    expect(store['order_caixa'].paidAmount).toBe(16.9);
+  });
+
+  it('Pix da Caixa: SKU do servidor com valor diferente do catálogo é ignorado', async () => {
+    store['order_caixa2'] = { paymentIntentId: 'TXID-OUTRO', paymentIntentSku: 'audio_only', customerPhone: '', paymentId: null };
+    const result = await applyPaymentApproval('order_caixa2', 'E12345678202612021435ABCDEFGHIJL', {
+      status: 'approved', transaction_amount: 9.99, skuServidor: 'combo',
+    });
+    expect(result.sku).not.toBe('combo');
+    expect(store['order_caixa2'].hasVideoAccess).toBeUndefined();
+  });
+
   it('NÃO notifica via WhatsApp no pagamento isolado do add-on de vídeo', async () => {
     store['order13'] = { paymentIntentSku: 'video_addon', customerPhone: '5511999999999', videoPaymentId: null };
 
