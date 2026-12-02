@@ -36,7 +36,9 @@ async function salvarVideoGerado(orderId, videoBlob) {
     signal: AbortSignal.timeout(300000),
   });
   if (!uploadRes.ok) {
-    throw new Error(`Falha no upload do vídeo para o R2 (HTTP ${uploadRes.status})`);
+    const corpo = await uploadRes.json().catch(() => null);
+    // Mensagem do servidor (já em português) em vez de "HTTP 403" para o cliente.
+    throw new Error(corpo?.error || `Não foi possível salvar o vídeo (código ${uploadRes.status}). Tente de novo.`);
   }
   const data = await uploadRes.json();
   const videoUrl = data?.url || null;

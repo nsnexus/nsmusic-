@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 
+import { temAcessoVideo, jaTemVideoSalvo } from '@/lib/acessoVideo';
+
 export const runtime = 'edge';
 
 // Recebe o vídeo (Blob) que o navegador do cliente já renderizou (Canvas + MediaRecorder, ver
@@ -44,17 +46,14 @@ export async function POST(req) {
     return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
   }
 
-  const hasVideoAccess = Boolean(
-    order.hasVideoAccess ||
-    order.videoAddonPaid ||
-    order.package === 'combo' ||
-    order.package === 'combo_especial' ||
-    order.extras?.hasVideoAccess ||
-    order.extras?.videoAddonPaid
-  );
+  // 2ª música de um pedido com vídeo pago: o acesso vem do pedido original.
+  const idPai = order.parentOrderId || order.extras?.parentOrderId || order.originalOrderId || order.extras?.originalOrderId;
+  const pai = idPai && idPai !== orderId ? await getOrder(idPai, env).catch(() => null) : null;
+  const hasVideoAccess = temAcessoVideo(order, pai) || await jaTemVideoSalvo(order, r2Bucket, r2PublicUrl);
 
   if (!hasVideoAccess) {
-    return NextResponse.json({ error: 'Acesso a vídeo não contratado para este pedido.' }, { status: 403 });
+    console.warn('[video/upload] Recusado: pedido sem acesso a vídeo', orderId);
+    return NextResponse.json({ error: 'O vídeo não está liberado neste pedido. Fale com o suporte no WhatsApp que a gente resolve.' }, { status: 403 });
   }
 
   const contentType = req.headers.get('content-type') || '';

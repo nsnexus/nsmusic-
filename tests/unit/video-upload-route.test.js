@@ -56,7 +56,7 @@ describe('POST /api/video/upload (S08)', () => {
     const res = await POST(createRequest('ord-sem-video'));
     expect(res.status).toBe(403);
     const data = await res.json();
-    expect(data.error).toContain('não contratado');
+    expect(data.error).toContain('não está liberado');
     expect(mockPutCalled).toBe(false);
   });
 
