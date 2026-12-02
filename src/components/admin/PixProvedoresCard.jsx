@@ -23,24 +23,6 @@ const LINHAS = [
 export default function PixProvedoresCard() {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
-  const [caixa, setCaixa] = useState(null);
-  const [salvando, setSalvando] = useState(false);
-  const [erroCaixa, setErroCaixa] = useState('');
-  useEffect(() => {
-    let ativo = true;
-    fetch('/api/admin/config', { cache: 'no-store' }).then(r => r.json()).then(v => { if (ativo && v.ok) setCaixa(v.pixCaixaEnabled === true); }).catch(() => {});
-    return () => { ativo = false; };
-  }, []);
-  const alternarCaixa = async () => {
-    setSalvando(true); setErroCaixa('');
-    try {
-      const token = await getAdminAuthToken();
-      const res = await fetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ pixCaixaEnabled: !caixa }) });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Não foi possível salvar.');
-      setCaixa(data.pixCaixaEnabled === true);
-    } catch (e) { setErroCaixa(e.message); } finally { setSalvando(false); }
-  };
 
   useEffect(() => {
     let ativo = true;
@@ -68,11 +50,6 @@ export default function PixProvedoresCard() {
       <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: '#64748b' }}>
         Se aparecer InfinitePay ou estático, a Efí falhou naquele momento. O estático não confirma sozinho: libere o pedido no painel.
       </p>
-      <div style={{ borderTop: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0', padding: '12px 0', marginBottom: 12 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700 }}><input type="checkbox" checked={caixa === true} disabled={caixa === null || salvando} onChange={alternarCaixa} /> Pix alternativo para Caixa / Caixa Tem</label>
-        <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '6px 0 0' }}>Ative depois de aplicar a migração, liberar pix.read na Efí e atualizar o relay. Comprovantes sem referência vão para conferência.</p>
-        {erroCaixa && <p role="alert" style={{ color: '#b91c1c' }}>{erroCaixa}</p>}
-      </div>
       {!dados && !erro && <div role="status" style={{ fontSize: '0.85rem', color: '#1d4ed8' }}>Carregando…</div>}
       {erro && <div role="alert" style={{ fontSize: '0.85rem', color: '#b91c1c' }}>{erro}</div>}
       {dados && (
