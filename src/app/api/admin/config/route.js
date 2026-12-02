@@ -69,14 +69,6 @@ export async function POST(req) {
       }
     }
 
-    if (body?.pixCaixaEnabled !== undefined) {
-      if (body.pixCaixaEnabled === true) {
-        const { error } = await supabase.from('caixa_pix_attempts').select('id').limit(1);
-        if (error) return NextResponse.json({ error: 'Aplique a migração do Pix Caixa antes de ativar.' }, { status: 409 });
-      }
-      updates.pixCaixaEnabled = body.pixCaixaEnabled === true;
-    }
-
     if (body?.contingencyMode !== undefined) {
       updates.contingencyMode = Boolean(body.contingencyMode);
       updates.contingencyModeAtualizadoEm = new Date().toISOString();
@@ -121,7 +113,6 @@ export async function POST(req) {
       agentEnabled: persistedValor.agentEnabled !== false,
       sunoPrimaryProvider: persistedValor.sunoPrimaryProvider || process.env.SUNO_PRIMARY_PROVIDER || 'unifically',
       contingencyMode: persistedValor.contingencyMode === true,
-      pixCaixaEnabled: persistedValor.pixCaixaEnabled === true,
       abandonedPixRecoveryEnabled: persistedValor.abandonedPixRecoveryEnabled === true,
       abandonedPixRecoveryMaxPerHour: Number(persistedValor.abandonedPixRecoveryMaxPerHour) || 15,
       vozFidelidade: fidelidadeDaConfig(persistedValor),
@@ -181,7 +172,6 @@ export async function GET(req) {
         agentEnabled: configData.agentEnabled !== false,
         sunoPrimaryProvider: configData.sunoPrimaryProvider || defaultProvider,
         contingencyMode: configData.contingencyMode === true,
-        pixCaixaEnabled: configData.pixCaixaEnabled === true,
         abandonedPixRecoveryEnabled: configData.abandonedPixRecoveryEnabled === true,
         abandonedPixRecoveryMaxPerHour: Number(configData.abandonedPixRecoveryMaxPerHour) || 15,
         vozFidelidade: fidelidadeDaConfig(configData),
