@@ -23,8 +23,10 @@ async function executar(req, { dryRun, cursor }) {
     const r = await varrerOrfaos(env?.nsmusic_media, getSupabaseEdge(env), { cursor, dryRun });
     return NextResponse.json({ ok: true, ...r }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
-    console.warn('[admin/limpeza-r2] Falha:', e?.message);
-    return NextResponse.json({ error: 'Não foi possível varrer o armazenamento agora.' }, { status: 500 });
+    const msg = String(e?.message || '');
+    console.warn('[admin/limpeza-r2] Falha:', msg.slice(0, 300));
+    const codigo = /R2/.test(msg) ? 'sem_r2' : /consulta de pedidos/.test(msg) ? 'banco' : /subrequest|too many/i.test(msg) ? 'limite_cloudflare' : 'erro_interno';
+    return NextResponse.json({ error: 'Não foi possível varrer o armazenamento agora.', codigo }, { status: 500 });
   }
 }
 

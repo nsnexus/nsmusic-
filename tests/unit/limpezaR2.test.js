@@ -5,12 +5,8 @@ function bucketFake(chaves) {
   const store = new Map(chaves.map((k) => [k, 1000]));
   return {
     store,
-    list: vi.fn(async ({ prefix, delimiter }) => {
+    list: vi.fn(async ({ prefix }) => {
       const keys = [...store.keys()].filter((k) => k.startsWith(prefix));
-      if (delimiter) {
-        const pastas = [...new Set(keys.map((k) => prefix + k.slice(prefix.length).split('/')[0] + '/'))];
-        return { objects: [], delimitedPrefixes: pastas, truncated: false };
-      }
       return { objects: keys.map((key) => ({ key, size: store.get(key) })), truncated: false };
     }),
     delete: vi.fn(async (ks) => { for (const k of [].concat(ks)) store.delete(k); }),
@@ -56,3 +52,16 @@ describe('varrerOrfaos', () => {
     expect([...b.store.keys()].sort()).toEqual(['audios/NS-ABC-1-2026/a.mp3', 'audios/existe01/a.mp3']);
   });
 });
+
+describe('varrerOrfaos leve', () => {
+  it('uma listagem e um delete por página, não uma listagem por pasta', async () => {
+    const chaves = Array.from({ length: 300 }, (_, i) => `audios/orfao${String(i).padStart(4, '0')}/a.mp3`);
+    const b = bucketFake(chaves);
+    const r = await varrerOrfaos(b, supabaseCom([]), { dryRun: false });
+    expect(r.orfas).toBe(300);
+    expect(b.list).toHaveBeenCalledTimes(1);
+    expect(b.delete).toHaveBeenCalledTimes(1);
+    expect(b.store.size).toBe(0);
+  });
+});
+

@@ -101,7 +101,7 @@ export default function VendasPainel() {
           <Numero rotulo="Faturamento" valor={brl(mes.faturamento)} destaque />
           <Numero rotulo="Vendas" valor={mes.vendas} destaque />
           <Numero rotulo="Ticket médio" valor={brl(mes.ticketMedio)} />
-          <Numero rotulo="Média por dia" valor={brl(mes.mediaPorDia)} />
+          <Numero rotulo="Média por dia" valor={mes.dias.length > 1 ? brl(mes.mediaPorDia) : '—'} />
           {anuncios ? <Numero rotulo="Anúncios" valor={brl(anuncios.mes)} /> : null}
           {anuncios ? <Numero rotulo="Lucro (vendas − anúncios)" valor={brl(anuncios.lucroMes)} cor={lucroCor(anuncios.lucroMes)} /> : null}
         </div>

@@ -39,26 +39,35 @@ export async function apagarAudiosDoPedido(bucket, orderId, { dryRun = false } =
 
 /**
  * Faxina das músicas órfãs (pasta audios/<id>/ cujo pedido não existe mais no banco).
- * Anda pelas pastas em páginas (`cursor`) para caber no tempo de uma requisição; quem chama repete
- * com o `proximoCursor` até ele voltar null. Com dryRun só conta.
+ *
+ * Cada chamada lê UMA página de até 1.000 arquivos (uma listagem), confere no banco de uma vez quais
+ * pedidos existem e apaga os órfãos num único delete. A primeira versão listava pasta por pasta
+ * (até 200 listagens por chamada) e estourava o limite de requisições da Cloudflare (01/12/2026).
+ * Quem chama repete com `proximoCursor` até voltar null. Com dryRun só conta.
  * Pedido apagado só "logicamente" (deleted_at preenchido) NÃO é órfão: fica como está.
  */
-export async function varrerOrfaos(bucket, supabase, { cursor, dryRun = true, porPagina = 200 } = {}) {
+export async function varrerOrfaos(bucket, supabase, { cursor, dryRun = true, porPagina = 1000 } = {}) {
   if (!bucket) throw new Error('R2 (nsmusic_media) não configurado');
   if (!supabase) throw new Error('Banco não configurado');
 
-  const pagina = await bucket.list({ prefix: PREFIXO, delimiter: '/', cursor: cursor || undefined, limit: porPagina });
-  const ids = (pagina?.delimitedPrefixes || [])
-    .map((p) => p.slice(PREFIXO.length).replace(/\/$/, ''))
-    .filter((id) => ID_SEGURO.test(id));
+  const pagina = await bucket.list({ prefix: PREFIXO, cursor: cursor || undefined, limit: porPagina });
+  const porPasta = new Map();
+  for (const o of pagina?.objects || []) {
+    const id = String(o.key).slice(PREFIXO.length).split('/')[0];
+    if (!ID_SEGURO.test(id)) continue;
+    if (!porPasta.has(id)) porPasta.set(id, []);
+    porPasta.get(id).push(o);
+  }
+  const ids = [...porPasta.keys()];
 
   const existentes = new Set();
-  if (ids.length) {
-    const { data, error } = await supabase.from('orders').select('id').in('id', ids).limit(ids.length);
+  for (let i = 0; i < ids.length; i += 150) {
+    const lote = ids.slice(i, i + 150);
+    const { data, error } = await supabase.from('orders').select('id').in('id', lote).limit(lote.length);
     if (error) throw new Error(`consulta de pedidos: ${error.message}`);
     for (const row of data || []) existentes.add(row.id);
     // Pasta com o NÚMERO do pedido (NS-…) em vez do id: confere também pela coluna order_number.
-    const numeros = ids.filter((id) => id.startsWith('NS-') && !existentes.has(id));
+    const numeros = lote.filter((id) => id.startsWith('NS-') && !existentes.has(id));
     if (numeros.length) {
       const r = await supabase.from('orders').select('order_number').in('order_number', numeros).limit(numeros.length);
       if (r.error) throw new Error(`consulta de pedidos: ${r.error.message}`);
@@ -66,13 +75,17 @@ export async function varrerOrfaos(bucket, supabase, { cursor, dryRun = true, po
     }
   }
 
+  const chavesOrfas = [];
   const resultado = { pastas: ids.length, orfas: 0, arquivos: 0, bytes: 0, proximoCursor: pagina?.truncated ? pagina.cursor : null, dryRun };
-  for (const id of ids) {
+  for (const [id, objetos] of porPasta) {
     if (existentes.has(id)) continue;
-    const r = await apagarAudiosDoPedido(bucket, id, { dryRun });
     resultado.orfas += 1;
-    resultado.arquivos += r.arquivos;
-    resultado.bytes += r.bytes;
+    resultado.arquivos += objetos.length;
+    resultado.bytes += objetos.reduce((a, o) => a + (Number(o.size) || 0), 0);
+    chavesOrfas.push(...objetos.map((o) => o.key));
+  }
+  if (!dryRun && chavesOrfas.length) {
+    for (let i = 0; i < chavesOrfas.length; i += 1000) await bucket.delete(chavesOrfas.slice(i, i + 1000));
   }
   return resultado;
 }
