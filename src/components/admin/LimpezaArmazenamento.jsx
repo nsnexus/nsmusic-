@@ -16,7 +16,7 @@ async function chamar({ apagar, cursor }) {
     ? await fetch('/api/admin/limpeza-r2', { method: 'POST', headers, body: JSON.stringify({ confirmar: true, cursor }) })
     : await fetch(`/api/admin/limpeza-r2${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { headers, cache: 'no-store' });
   const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao varrer o armazenamento.');
+  if (!res.ok || !json?.ok) throw new Error((json?.error || 'Falha ao varrer o armazenamento.') + (json?.codigo ? ` (${json.codigo})` : ` (HTTP ${res.status})`));
   return json;
 }
 
@@ -81,7 +81,7 @@ export default function LimpezaArmazenamento() {
         <p role="status" style={s.resultado}>
           {estado === 'apagado' ? 'Apagado: ' : estado === 'apagando' ? 'Apagando… ' : 'Encontrado: '}
           <strong>{totais.orfas}</strong> pedidos órfãos, <strong>{totais.arquivos}</strong> arquivos,{' '}
-          <strong>{gb(totais.bytes)}</strong> (de {totais.pastas} pastas verificadas).
+          <strong>{gb(totais.bytes)}</strong> (de {totais.pastas} pedidos verificados).
         </p>
       ) : null}
     </section>
