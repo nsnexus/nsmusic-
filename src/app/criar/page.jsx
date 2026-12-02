@@ -323,6 +323,10 @@ export default function CriarMusica() {
   const handlePayWithCard = async (origem = 'o1') => {
     if (isPayingCard || isGeneratingPix) return;
     if (!orderId) { setPaymentErrorMessage('Pedido ainda não disponível. Atualize a página e tente novamente.'); return; }
+    if (!formData.customerPhone || !isPhoneValid(formData.customerPhone)) {
+      setPaymentErrorMessage('Por favor, informe um WhatsApp válido com DDD antes de pagar.');
+      return;
+    }
     setPaymentErrorMessage('');
     const sku = selectedPackageSku || 'combo';
     const cancelUrl = typeof window !== 'undefined'
@@ -337,6 +341,7 @@ export default function CriarMusica() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               orderId,
+              customerPhone: formData.customerPhone,
               total: getTotalPrice(),
               package: sku,
             }),
@@ -879,8 +884,9 @@ export default function CriarMusica() {
     const formatted = formatarTelefoneBr(clean);
     updateField('customerPhone', formatted);
 
-    // Salva o telefone no pedido assim que atingir formato completo (11 dígitos para celular com WhatsApp)
-    if (clean.length === 11 && orderId) {
+    // Salva o telefone no pedido assim que ficar válido (10 ou 11 dígitos, como isPhoneValid aceita).
+    // Antes só salvava com 11 dígitos: quem digitava sem o 9 seguia e o pedido ficava sem telefone.
+    if ((clean.length === 11 || clean.length === 10) && orderId) {
       fetch('/api/orders/client-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -892,6 +898,24 @@ export default function CriarMusica() {
       }).catch(() => {});
     }
   };
+
+  // O pedido pode ser criado DEPOIS que o telefone foi digitado (rascunho salvo mais tarde, letra
+  // gerada de novo…). Garante que o telefone válido chegue ao pedido assim que houver orderId.
+  // 02/12/2026: vários pedidos pagos chegaram sem telefone.
+  const telefoneSalvoRef = useRef('');
+  useEffect(() => {
+    const tel = formData.customerPhone || '';
+    if (!orderId || !isPhoneValid(tel)) return;
+    const chave = `${orderId}|${normalizeBrazilPhoneDigits(tel)}`;
+    if (telefoneSalvoRef.current === chave) return;
+    telefoneSalvoRef.current = chave;
+    fetch('/api/orders/client-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, customerPhone: tel }),
+    }).catch(() => { telefoneSalvoRef.current = ''; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId, formData.customerPhone]);
 
   const isPhoneValid = (phone) => {
     const clean = normalizeBrazilPhoneDigits(phone);
@@ -1935,6 +1959,7 @@ export default function CriarMusica() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               orderId,
+              customerPhone: formData.customerPhone,
               total: getPriceForSku(skuDoPix) || getTotalPrice(),
               package: skuDoPix,
               pixRequestedAt: new Date().toISOString()
