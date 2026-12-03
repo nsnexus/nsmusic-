@@ -1,0 +1,90 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const montar = vi.fn();
+vi.mock('../../src/lib/vendasPeriodo', () => ({ calcularVendas: (...a) => montar(...a) }));
+vi.mock('../../src/lib/resumoDia', () => ({ gastoAnunciosComManual: async () => ({ meta: { byDate: {} } }) }));
+
+const { obterPainel } = await import('../../src/lib/painelVendas.js');
+
+let config;
+let metricas;
+function banco() {
+  return {
+    from: (tabela) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        limit: async () => ({ data: config ? [{ valor: config }] : [], error: null }),
+        upsert: async (linha) => {
+          if (tabela === 'config') config = linha.valor;
+          else metricas.push(...linha);
+          return { error: null };
+        },
+      };
+      return q;
+    },
+  };
+}
+
+const agora = new Date('2026-12-03T21:00:00Z'); // 18h em Brasília
+const painel = (atualizadoEm, fat = 100) => ({
+  ok: true, atualizadoEm,
+  hoje: { dia: '2026-12-03', faturamento: fat, vendas: 5 },
+  ontem: { dia: '2026-12-02', faturamento: 50, vendas: 3 },
+  mes: { mes: '2026-12', faturamento: 150, vendas: 8, dias: [{ dia: '2026-12-03', faturamento: fat, vendas: 5 }] },
+});
+
+beforeEach(() => {
+  config = null;
+  metricas = [];
+  montar.mockReset();
+});
+
+describe('obterPainel', () => {
+  it('sem nada guardado: calcula na hora, guarda e grava hoje/ontem na metricas_diarias', async () => {
+    montar.mockResolvedValue(painel(agora.toISOString()));
+    const r = await obterPainel({}, banco(), { agora });
+    expect(r.hoje.faturamento).toBe(100);
+    expect(config.hoje.faturamento).toBe(100);
+    expect(metricas).toEqual([{ dia: '2026-12-03', faturamento: 100, vendas: 5 }, { dia: '2026-12-02', faturamento: 50, vendas: 3 }]);
+  });
+
+  it('guardado há 30 s: devolve na hora sem recalcular', async () => {
+    config = painel(new Date(agora.getTime() - 30000).toISOString());
+    const r = await obterPainel({}, banco(), { agora, emSegundoPlano: vi.fn() });
+    expect(r.atualizando).toBe(false);
+    expect(montar).not.toHaveBeenCalled();
+  });
+
+  it('guardado há 5 min: devolve na hora e recalcula em segundo plano', async () => {
+    config = painel(new Date(agora.getTime() - 5 * 60000).toISOString(), 80);
+    montar.mockResolvedValue(painel(agora.toISOString(), 120));
+    const fila = [];
+    const r = await obterPainel({}, banco(), { agora, emSegundoPlano: (p) => fila.push(p) });
+    expect(r).toMatchObject({ atualizando: true, hoje: { faturamento: 80 } });
+    await Promise.all(fila);
+    expect(config.hoje.faturamento).toBe(120);
+  });
+
+  it('guardado de ontem não serve para hoje', async () => {
+    config = { ...painel(new Date(agora.getTime() - 30000).toISOString()), hoje: { dia: '2026-12-02', faturamento: 9, vendas: 1 } };
+    montar.mockResolvedValue(painel(agora.toISOString()));
+    const r = await obterPainel({}, banco(), { agora });
+    expect(r.hoje.dia).toBe('2026-12-03');
+    expect(montar).toHaveBeenCalled();
+  });
+
+  it('banco lento e guardado velho: mostra o guardado marcado como desatualizado', async () => {
+    config = painel(new Date(agora.getTime() - 40 * 60000).toISOString());
+    montar.mockRejectedValue(new Error('timeout'));
+    const r = await obterPainel({}, banco(), { agora });
+    expect(r).toMatchObject({ desatualizado: true, hoje: { faturamento: 100 } });
+  });
+
+  it('forcar recalcula mesmo com guardado novo', async () => {
+    config = painel(new Date(agora.getTime() - 10000).toISOString(), 70);
+    montar.mockResolvedValue(painel(agora.toISOString(), 130));
+    const r = await obterPainel({}, banco(), { agora, forcar: true });
+    expect(r.hoje.faturamento).toBe(130);
+  });
+});
