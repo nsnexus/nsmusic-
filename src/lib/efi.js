@@ -267,11 +267,36 @@ export async function getRegisteredWebhook(env) {
 function motivoDaEfi(texto) {
   const bruto = String(texto || '');
   try {
-    const j = JSON.parse(bruto.slice(bruto.indexOf('{')));
+    const inicio = bruto.indexOf('{');
+    if (inicio < 0) return bruto.replace(/\s+/g, ' ').slice(0, 200);
+    const j = JSON.parse(bruto.slice(inicio));
     return [j.nome || j.error || j.title, j.mensagem || j.error_description || j.detail]
       .filter(Boolean).join(': ').slice(0, 200);
   } catch {
     return bruto.replace(/\s+/g, ' ').slice(0, 120);
+  }
+}
+
+async function respostaCruaDoToken(env) {
+  try {
+    const clientId = readEnvValue(env, 'EFI_CLIENT_ID');
+    const clientSecret = readEnvValue(env, 'EFI_CLIENT_SECRET');
+    const res = await getRelayFetch(env)(`${getBaseUrl(env)}/oauth/token`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grant_type: 'client_credentials' }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const corpo = await res.text().catch(() => '');
+    const doWorker = /falha ao (chamar|processar)|não configurado|secret inválido|não permitido/i.test(corpo);
+    return {
+      efiStatus: res.status,
+      message: doWorker
+        ? `Ponte de certificado (Worker efi-proxy): ${motivoDaEfi(corpo)} — a Efí recusou a conexão com o certificado ou não respondeu`
+        : `Efí respondeu ${res.status}: ${motivoDaEfi(corpo) || 'sem corpo'}`,
+    };
+  } catch (err) {
+    return { message: `Sem resposta da ponte: ${err?.name || 'erro'}` };
   }
 }
 
@@ -301,13 +326,22 @@ export async function diagnosticarEfi(env) {
         http: err?.efiStatus || null,
         motivo: err?.name === 'TimeoutError' || /timed? ?out|abort/i.test(String(err?.message))
           ? 'A Efí não respondeu a tempo'
-          : motivoDaEfi(err?.message) || 'erro sem detalhe',
+          : (/^(Ponte|Efí respondeu|Sem resposta)/.test(String(err?.message)) ? String(err.message).slice(0, 240) : motivoDaEfi(err?.message)) || 'erro sem detalhe',
       });
       throw err;
     }
   };
   try {
-    await medir('autenticação', () => getAccessToken(env));
+    await medir('autenticação', async () => {
+      try {
+        return await getAccessToken(env);
+      } catch (err) {
+        // 5xx some no retry ("HTTP 502" sem corpo). Uma chamada direta mostra quem falhou:
+        // a ponte de certificado (Worker) ou a própria Efí.
+        if (!err?.efiStatus) Object.assign(err, await respostaCruaDoToken(env));
+        throw err;
+      }
+    });
     const teste = await medir('criar cobrança de teste', () => createPixCharge({
       orderId: 'diagnostico', amount: 1, description: 'Teste de diagnóstico NS Music (não pagar)',
     }, env));
