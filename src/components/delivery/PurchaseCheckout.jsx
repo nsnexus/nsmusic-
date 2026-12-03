@@ -91,6 +91,12 @@ export default function PurchaseCheckout({ orderId, promo, onCharge, receiptStat
     try {
       const result = await requestPixCharge({ orderId, sku });
       if (!result.ok) throw new Error(result.error);
+      // Efí fora do ar: o servidor devolve o link de pagamento da InfinitePay (sem QR). Leva o
+      // cliente para lá, igual ao /criar — antes esta tela mostrava erro e a venda travava.
+      if (result.data?.checkoutUrl && !result.data?.qrCode) {
+        window.location.href = result.data.checkoutUrl;
+        return;
+      }
       if (!result.data?.paymentId || !result.data?.qrCode) throw new Error('Não foi possível preparar o código PIX. Tente novamente.');
       const charge = { ...result.data, sku, generatedAt: new Date().toISOString() };
       setPix(charge);

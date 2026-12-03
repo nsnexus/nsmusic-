@@ -97,6 +97,19 @@ describe('checkout em um clique após escolher pacote', () => {
     await button(render(), 'Tentar Pix novamente').props.onClick();
     expect(text(render())).toContain('Copiar código Pix');
   });
+  it('Efí fora do ar: leva o cliente para o link de pagamento em vez de mostrar erro', async () => {
+    const original = globalThis.window;
+    globalThis.window = { location: { href: '' } };
+    try {
+      state.request.mockResolvedValueOnce({ ok: true, data: { paymentId: 'inf_x', qrCode: '', checkoutUrl: 'https://checkout.infinitepay.io/x/y', provider: 'infinitepay' } });
+      pacotes(render()).props.onSelect('combo');
+      await Promise.resolve(); await Promise.resolve();
+      expect(globalThis.window.location.href).toBe('https://checkout.infinitepay.io/x/y');
+      expect(text(render())).not.toContain('Não foi possível preparar o código PIX');
+    } finally {
+      globalThis.window = original;
+    }
+  });
   it('não exibe mais opção de créditos no checkout', () => {
     expect(text(render())).not.toContain('Prefiro usar meus créditos');
     expect(text(render())).not.toContain('Confirmar uso de');
