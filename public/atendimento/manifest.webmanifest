@@ -1,0 +1,19 @@
+{
+  "id": "/admin/atendimento",
+  "name": "NS Atendimento",
+  "short_name": "Atendimento",
+  "description": "Ache o pedido do cliente e mande as músicas em segundos.",
+  "lang": "pt-BR",
+  "start_url": "/admin/atendimento",
+  "scope": "/admin/atendimento",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/atendimento/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/atendimento/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/atendimento/icone-mascara-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/atendimento/icone-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,171 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { Play, Pause, Share2, Download, Send, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift } from 'lucide-react';
+import { copiarTexto } from '@/lib/copiarTexto';
+import { urlDaFaixa, compartilharFaixa, faixaJaBaixada } from '@/lib/atendimentoCliente';
+
+const cores = {
+  card: '#111c33', borda: '#1e2a47', texto: '#f1f5f9', fraco: '#94a3b8',
+  verde: '#22c55e', ambar: '#f59e0b', vermelho: '#ef4444', azul: '#38bdf8', roxo: '#a78bfa',
+};
+
+const chip = (cor) => ({
+  display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '999px',
+  fontSize: '0.72rem', fontWeight: 800, color: cor, background: `${cor}1f`, border: `1px solid ${cor}55`,
+});
+
+const botao = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minHeight: '42px',
+  padding: '0 12px', borderRadius: '10px', border: `1px solid ${cores.borda}`, background: '#0b1324',
+  color: cores.texto, fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', textDecoration: 'none', fontFamily: 'inherit',
+};
+
+function dataCurta(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function corDoStatus(codigo) {
+  return { pronta: cores.verde, gerando: cores.azul, falha: cores.vermelho }[codigo] || cores.fraco;
+}
+
+function LinhaFaixa({ faixa, tocando, onTocar, avisar }) {
+  const [estado, setEstado] = useState('');
+  const chaveFaixa = `${faixa.orderId}:${faixa.faixa}`;
+  const ativa = tocando === chaveFaixa;
+
+  const compartilhar = async () => {
+    setEstado('baixando');
+    try {
+      const r = await compartilharFaixa(faixa);
+      if (r === 'toque_de_novo') { setEstado('pronto'); avisar('MP3 pronto — toque em Enviar de novo.'); return; }
+      if (r === 'sem_suporte') { avisar('Este navegador não compartilha arquivos. Use Baixar.'); }
+      setEstado('');
+    } catch (err) {
+      setEstado('');
+      avisar('Não consegui baixar o MP3. Tente de novo.');
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 0', borderTop: `1px solid ${cores.borda}` }}>
+      <button type="button" aria-label={ativa ? `Pausar ${faixa.rotulo}` : `Ouvir ${faixa.rotulo}`} onClick={() => onTocar(chaveFaixa, urlDaFaixa(faixa))}
+        style={{ ...botao, width: '42px', padding: 0, borderRadius: '999px', background: ativa ? cores.verde : '#0b1324', color: ativa ? '#04130a' : cores.texto }}>
+        {ativa ? <Pause size={18} /> : <Play size={18} />}
+      </button>
+      <span style={{ flex: 1, fontWeight: 700, fontSize: '0.9rem' }}>{faixa.rotulo}</span>
+      <button type="button" onClick={compartilhar} disabled={estado === 'baixando'} style={{ ...botao, opacity: estado === 'baixando' ? 0.6 : 1, borderColor: estado === 'pronto' ? cores.verde : cores.borda }}>
+        <Share2 size={16} /> {estado === 'baixando' ? 'Baixando…' : (estado === 'pronto' || faixaJaBaixada(faixa) ? 'Enviar' : 'Compartilhar')}
+      </button>
+      <a href={urlDaFaixa(faixa, { baixar: true })} download={faixa.nomeArquivo} aria-label={`Baixar ${faixa.rotulo}`} style={{ ...botao, width: '42px', padding: 0 }}>
+        <Download size={16} />
+      </a>
+    </div>
+  );
+}
+
+export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar, onMandar, avisar }) {
+  const [confirmando, setConfirmando] = useState(false);
+  const [mandando, setMandando] = useState(false);
+  const faixas = [...pedido.faixas, ...pedido.bonus];
+  const podeMandar = pedido.pago && faixas.length > 0 && Boolean(pedido.whatsapp);
+
+  const mandar = async () => {
+    if (!confirmando) { setConfirmando(true); setTimeout(() => setConfirmando(false), 4000); return; }
+    setConfirmando(false);
+    setMandando(true);
+    try { await onMandar(pedido); } finally { setMandando(false); }
+  };
+
+  const copiar = async (texto, ok) => {
+    avisar((await copiarTexto(texto)) ? ok : 'Não consegui copiar.');
+  };
+
+  return (
+    <article style={{ background: cores.card, border: `1px solid ${aberto ? '#334155' : cores.borda}`, borderRadius: '16px', overflow: 'hidden' }}>
+      <button type="button" onClick={onAbrir} aria-expanded={aberto}
+        style={{ all: 'unset', boxSizing: 'border-box', display: 'block', width: '100%', padding: '14px', cursor: 'pointer' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, fontSize: '1.02rem', color: cores.texto, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {pedido.homenageado ? `Para ${pedido.homenageado}` : 'Sem homenageado'}
+            </div>
+            <div style={{ fontSize: '0.83rem', color: cores.fraco, marginTop: '2px' }}>
+              {[pedido.cliente, pedido.telefone].filter(Boolean).join(' · ') || 'Cliente sem nome'}
+            </div>
+            <div style={{ fontSize: '0.75rem', color: cores.fraco, marginTop: '2px' }}>
+              {pedido.numero} · {dataCurta(pedido.criadoEm)}
+            </div>
+          </div>
+          <ChevronDown size={20} color={cores.fraco} style={{ transform: aberto ? 'rotate(180deg)' : 'none', transition: 'transform .2s', flexShrink: 0 }} />
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' }}>
+          <span style={chip(pedido.pago ? cores.verde : cores.ambar)}>{pedido.pago ? 'Pago' : 'Não pago'}</span>
+          <span style={chip(corDoStatus(pedido.status.codigo))}>{pedido.status.texto}{faixas.length ? ` · ${faixas.length}` : ''}</span>
+          {pedido.bonus.length > 0 && <span style={chip(cores.roxo)}><Gift size={12} /> Bônus</span>}
+          {pedido.ehBonus && <span style={chip(cores.roxo)}>É bônus</span>}
+          {pedido.video.acesso && <span style={chip(cores.azul)}><Video size={12} /> Vídeo</span>}
+          {pedido.ajuste?.gravando && <span style={chip(pedido.ajuste.atrasado ? cores.vermelho : cores.ambar)}>Ajuste gravando</span>}
+        </div>
+      </button>
+
+      {aberto && (
+        <div style={{ padding: '0 14px 14px' }}>
+          <button type="button" onClick={mandar} disabled={!podeMandar || mandando}
+            style={{ ...botao, width: '100%', minHeight: '50px', fontSize: '0.98rem', border: 'none', background: podeMandar ? (confirmando ? '#15803d' : cores.verde) : '#1e293b', color: podeMandar ? '#04130a' : cores.fraco, cursor: podeMandar ? 'pointer' : 'not-allowed' }}>
+            <Send size={18} />
+            {mandando ? 'Mandando…' : confirmando ? `Confirmar: mandar para ${pedido.telefone}` : 'Mandar no WhatsApp do cliente'}
+          </button>
+          {!podeMandar && (
+            <p style={{ fontSize: '0.78rem', color: cores.fraco, margin: '6px 0 0' }}>
+              {!pedido.pago ? 'Pedido não pago — o envio automático fica bloqueado.' : !faixas.length ? 'Ainda não tem música para mandar.' : 'Sem celular válido no pedido — use Compartilhar.'}
+            </p>
+          )}
+
+          {pedido.ajuste && (
+            <p style={{ fontSize: '0.8rem', color: pedido.ajuste.gravando ? cores.ambar : cores.fraco, margin: '10px 0 0' }}>
+              Ajuste de {pedido.ajuste.tipo || 'música'} pago em {dataCurta(pedido.ajuste.pagoEm)} — {
+                !pedido.ajuste.ok ? 'falhou, gere à mão no pedido completo.'
+                  : pedido.ajuste.gravando ? (pedido.ajuste.atrasado ? 'nova versão atrasada! As faixas abaixo ainda são as antigas.' : 'nova versão ainda gravando; as faixas abaixo são as antigas.')
+                    : 'nova versão já está abaixo.'
+              }
+            </p>
+          )}
+
+          <div style={{ marginTop: '10px' }}>
+            {faixas.length === 0 && <p style={{ color: cores.fraco, fontSize: '0.85rem', margin: '8px 0' }}>Nenhuma faixa gerada ainda.</p>}
+            {faixas.map((f) => (
+              <LinhaFaixa key={`${f.orderId}:${f.faixa}`} faixa={f} tocando={tocando} onTocar={onTocar} avisar={avisar} />
+            ))}
+          </div>
+
+          {pedido.video.url && (
+            <a href={pedido.video.url} target="_blank" rel="noopener noreferrer" style={{ ...botao, width: '100%', marginTop: '8px' }}>
+              <Video size={16} /> Abrir vídeo
+            </a>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '10px' }}>
+            {pedido.whatsapp ? (
+              <a href={`https://wa.me/${pedido.whatsapp}`} target="_blank" rel="noopener noreferrer" style={botao}>
+                <MessageCircle size={16} /> Abrir conversa
+              </a>
+            ) : <span style={{ ...botao, opacity: 0.5 }}><MessageCircle size={16} /> Sem celular</span>}
+            <button type="button" style={botao} onClick={() => copiar(`${window.location.origin}/entrega?orderId=${encodeURIComponent(pedido.id)}`, 'Link da entrega copiado.')}>
+              <Link2 size={16} /> Link da entrega
+            </button>
+            <button type="button" style={{ ...botao, opacity: pedido.letra ? 1 : 0.5 }} disabled={!pedido.letra} onClick={() => copiar(pedido.letra, 'Letra copiada.')}>
+              <FileText size={16} /> Copiar letra
+            </button>
+            <Link href={`/admin/pedidos/${encodeURIComponent(pedido.id)}`} style={botao}>
+              <ExternalLink size={16} /> Pedido completo
+            </Link>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}

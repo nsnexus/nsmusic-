@@ -327,3 +327,25 @@ describe('jeito humano (Evolution)', () => {
     expect(ok).toHaveLength(1);
   });
 });
+
+describe('enviarMusicasPeloPainel (app de atendimento)', () => {
+  it('manda as faixas pagas do pedido e dos bônus, em MP3 e em áudio', async () => {
+    const { carregarAdm, enviarMusicasPeloPainel } = await import('../../src/lib/whatsappAdm.js');
+    const ctx = await carregarAdm({});
+    const principal = { id: 'p1', orderNumber: 'NS-P1', honoreeName: 'Ana', paymentStatus: 'PAGO', audioFiles: ['a', 'b'], createdAt: '2026-12-01T10:00:00Z' };
+    const bonus = { id: 'b1', parentOrderId: 'p1', isSecondGeneration: true, paymentStatus: 'AGUARDANDO_PAGAMENTO', audioFiles: ['c'], createdAt: '2026-12-01T11:00:00Z' };
+    const r = await enviarMusicasPeloPainel(ctx, '5516988057199', [principal, bonus]);
+    expect(r.enviados).toBe(3);
+    expect(chamadas.filter((c) => c.url.includes('/message/sendMedia/'))).toHaveLength(3);
+    expect(chamadas.every((c) => c.body.number === '5516988057199')).toBe(true);
+    expect(chamadas[0].body.text).toContain('estão as músicas');
+  });
+
+  it('pedido não pago não manda nada', async () => {
+    const { carregarAdm, enviarMusicasPeloPainel } = await import('../../src/lib/whatsappAdm.js');
+    const ctx = await carregarAdm({});
+    const r = await enviarMusicasPeloPainel(ctx, '5516988057199', [{ id: 'x', paymentStatus: 'AGUARDANDO_PAGAMENTO', audioFiles: ['a'] }]);
+    expect(r).toMatchObject({ enviados: 0, motivo: 'sem_pedido_pago' });
+    expect(chamadas).toHaveLength(0);
+  });
+});
