@@ -248,3 +248,85 @@ describe('Suno Local Worker e Failover', () => {
     }
   });
 });
+
+describe('Salpx como provedor', () => {
+  beforeEach(() => {
+    store = {};
+    vi.clearAllMocks();
+  });
+
+  it('Kie sem crédito: cai na Salpx quando há chave da Salpx', async () => {
+    store['pedido-salpx'] = { id: 'pedido-salpx', honoreeName: 'Ana' };
+    const originalFetch = global.fetch;
+    const chamadas = [];
+    global.fetch = vi.fn(async (url, init) => {
+      chamadas.push(String(url));
+      if (String(url).includes('kie.ai')) return new Response(JSON.stringify({ code: 402, msg: 'insufficient credits' }), { status: 200 });
+      return new Response(JSON.stringify({ code: 'success', data: 'task_salpx_1' }), { status: 200 });
+    });
+    try {
+      const r = await requestSunoGeneration({ orderId: 'pedido-salpx', prompt: 'Letra', tags: 'Sertanejo', preferredProvider: PROVIDER_KIE }, { KIE_API_KEY: 'k', SALPX_API_KEY: 's' });
+      expect(r).toMatchObject({ ok: true, provider: 'salpx', taskId: 'task_salpx_1' });
+      expect(chamadas.some((u) => u.includes('salpx.com/suno/submit/MUSIC'))).toBe(true);
+      expect(store['pedido-salpx'].sunoProvider).toBe('salpx');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('Salpx como principal e com falha: cai na Kie', async () => {
+    store['pedido-s2'] = { id: 'pedido-s2' };
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn(async (url) => {
+      if (String(url).includes('salpx.com')) return new Response(JSON.stringify({ code: 'error', message: 'down' }), { status: 500 });
+      return new Response(JSON.stringify({ code: 200, data: { taskId: 'kie_ok' } }), { status: 200 });
+    });
+    try {
+      const r = await requestSunoGeneration({ orderId: 'pedido-s2', prompt: 'L', tags: 'T', preferredProvider: 'salpx' }, { KIE_API_KEY: 'k', SALPX_API_KEY: 's' });
+      expect(r).toMatchObject({ ok: true, provider: PROVIDER_KIE });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('voz do cliente nunca vai para a Salpx', async () => {
+    store['pedido-voz'] = { id: 'pedido-voz', isCustomVoice: true, customVoiceId: 'v1', voiceType: 'minha_voz' };
+    const originalFetch = global.fetch;
+    const chamadas = [];
+    global.fetch = vi.fn(async (url) => {
+      chamadas.push(String(url));
+      return new Response(JSON.stringify({ code: 500, msg: 'erro' }), { status: 500 });
+    });
+    try {
+      await requestSunoGeneration({ orderId: 'pedido-voz', prompt: 'L', tags: 'T', preferredProvider: 'salpx' }, { KIE_API_KEY: 'k', SALPX_API_KEY: 's' });
+      expect(chamadas.some((u) => u.includes('salpx.com'))).toBe(false);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+});
+
+describe('GET /api/suno/status com tarefa da Salpx', () => {
+  it('pronta: devolve COMPLETED e grava o resultado', async () => {
+    store = {};
+    const { updateTaskResult } = await import('@/lib/db');
+    store['task_s'] = { orderId: 'ped-s', provider: 'salpx', status: 'PROCESSING' };
+    store['ped-s'] = { id: 'ped-s', sunoProvider: 'salpx', productionStatus: 'GERANDO_AUDIO' };
+    const originalFetch = global.fetch;
+    process.env.SALPX_API_KEY = 'chave-teste';
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({
+      code: 'success',
+      data: { status: 'SUCCESS', clips: { c1: { audio_url: 'https://cdn1.suno.ai/1.mp3' }, c2: { audio_url: 'https://cdn1.suno.ai/2.mp3' } } },
+    }), { status: 200 }));
+    try {
+      const res = await GET(new Request('https://nsmusic.com.br/api/suno/status?taskId=task_s&orderId=ped-s'));
+      const json = await res.json();
+      expect(json.status).toBe('COMPLETED');
+      expect(updateTaskResult).toHaveBeenCalledWith('task_s', expect.objectContaining({ provider: 'salpx' }), 'ped-s', expect.anything());
+      expect(global.fetch.mock.calls[0][0]).toBe('https://www.salpx.com/suno/fetch/task_s');
+    } finally {
+      global.fetch = originalFetch;
+      delete process.env.SALPX_API_KEY;
+    }
+  });
+});

@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { getTask, updateTaskResult, extractAudioTracks } from '@/lib/db';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { readKieJob, readKieSongTracks } from '@/lib/kieVoice';
+import { consultarSalpx } from '@/lib/salpx';
+
+// A Salpx costuma levar 20–60 s; acima disso, damos mais folga que o padrão antes de cair na Kie.
+const SALPX_TRAVADO_MS = 5 * 60 * 1000;
 import {
   resolveLatestTaskId,
   maybeAutoRetrySunoFailure,
@@ -9,6 +13,7 @@ import {
   PROVIDER_KIE,
   PROVIDER_UNIFICALLY,
   PROVIDER_SUNO_LOCAL,
+  PROVIDER_SALPX,
   resolvePrimaryProvider,
   requestSunoGeneration,
 } from '@/lib/suno';
@@ -440,6 +445,40 @@ export async function GET(req) {
 
       return null;
     };
+
+    // ============================================================
+    // SALPX (sem webhook: o resultado vem só por consulta)
+    // ============================================================
+    if (effectiveProvider === PROVIDER_SALPX) {
+      const r = await consultarSalpx(effectiveTaskId, env);
+      if (r.estado === 'pronto') {
+        const updatePromise = updateTaskResult(effectiveTaskId, r.resultado, orderId, env);
+        let ctx = null;
+        try { ctx = getRequestContext(); } catch (e) {}
+        if (ctx?.waitUntil) ctx.waitUntil(updatePromise.catch((e) => console.warn('[api/suno/status] Erro background Salpx:', e?.message)));
+        else await updatePromise;
+        return NextResponse.json({ status: "COMPLETED", tracks: extractAudioTracks(r.resultado) });
+      }
+
+      const travada = getTaskElapsedMs(task, orderData) >= Math.max(STUCK_TIMEOUT_MS, SALPX_TRAVADO_MS);
+      if (r.estado === 'falhou' || travada || r.http === 401 || r.http === 402) {
+        const motivo = r.estado === 'falhou' ? `salpx_falhou_${r.motivo}` : (travada ? 'salpx_travada' : `salpx_http_${r.http}`);
+        const retry = (orderId && kieApiKey)
+          ? await maybeAutoRetrySunoFailure({ taskId: effectiveTaskId, orderId, env, reason: motivo, preferredProvider: PROVIDER_KIE })
+          : { retried: false, reason: 'sem_order_id_ou_chave' };
+        if (retry.retried) {
+          return NextResponse.json({ status: "PROCESSING", providerStatus: "FALLBACK_KIE", fallback: true, newTaskId: retry.newTaskId });
+        }
+        if (retry.reason === 'reservado_por_outra_chamada') {
+          return NextResponse.json({ status: "PROCESSING", providerStatus: "RETRYING" });
+        }
+        if (r.estado === 'falhou' || retry.reason === 'limite_esgotado') {
+          if (orderId) await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+          return NextResponse.json({ status: "ERROR", error: 'Não foi possível gerar a música agora. Nossa equipe foi notificada.' });
+        }
+      }
+      return NextResponse.json({ status: "PROCESSING", providerStatus: r.status || r.estado });
+    }
 
     // ============================================================
     // EXECUÇÃO RESPEITANDO O PROVEDOR PRINCIPAL (COM FAILOVER MÚTUO)

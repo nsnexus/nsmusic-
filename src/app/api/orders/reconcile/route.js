@@ -6,7 +6,8 @@ import { getTask, updateTaskResult, extractAudioTracks } from '@/lib/db';
 import { applyPaymentApproval } from '@/lib/payments';
 import { getChargeStatus } from '@/lib/efi';
 import { requireAdmin } from '@/lib/auth';
-import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE } from '@/lib/suno';
+import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE, PROVIDER_SALPX } from '@/lib/suno';
+import { consultarSalpx } from '@/lib/salpx';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -121,6 +122,21 @@ async function reconcileStuckAudio(env) {
       const effectiveTaskId = await resolveLatestTaskId(taskId, env);
       const task = await getTask(effectiveTaskId, env);
       const isUnif = task?.provider === 'unifically' || orderData.sunoProvider === 'unifically';
+      const isSalpx = task?.provider === PROVIDER_SALPX || orderData.sunoProvider === PROVIDER_SALPX;
+
+      // 0. Tarefa da Salpx (sem webhook: o cron é quem garante que o resultado entra)
+      if (isSalpx) {
+        const r = await consultarSalpx(effectiveTaskId, env);
+        if (r.estado === 'pronto') {
+          await updateTaskResult(effectiveTaskId, r.resultado, orderData.id, env);
+          result.completed++;
+        } else if (r.estado === 'falhou' || isOlderThan(orderData.sunoRequestedAt, STUCK_RETRY_MINUTES) || r.http === 402) {
+          await forceStuckRetry(orderData.id, effectiveTaskId, env, result, r.estado === 'falhou' ? `salpx_falhou_${r.motivo}` : `salpx_travada_${r.status || r.motivo || 'vazio'}`, PROVIDER_KIE);
+        } else {
+          result.stillProcessing++;
+        }
+        continue;
+      }
 
       // 1. Processamento de tarefa da Unifically
       if (isUnif && unificallyApiKey) {
