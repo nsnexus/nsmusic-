@@ -43,10 +43,15 @@ export async function GET(req) {
     const refs = pedidos.flatMap((p) => [p.id, p.orderNumber]).filter((r) => r && /^[A-Za-z0-9_-]+$/.test(r)).slice(0, 40);
     let filhos = [];
     if (refs.length > 0) {
-      const r = await supabase.from('orders').select(COLUNAS_BUSCA)
+      // O bônus nasce depois do principal: limitar pela data do pedido mais antigo achado faz o banco
+      // olhar só esse intervalo (pelo índice de created_at) em vez de varrer a tabela inteira pelo
+      // campo do JSON — era isso que deixava a lista inicial "Buscando…" sem fim.
+      const maisAntigo = pedidos.map((p) => p.createdAt).filter(Boolean).sort()[0];
+      let qFilhos = supabase.from('orders').select(COLUNAS_BUSCA)
         .is('deleted_at', null)
-        .or(refs.map((ref) => `extras->>parentOrderId.eq.${ref}`).join(','))
-        .limit(40);
+        .or(refs.map((ref) => `extras->>parentOrderId.eq.${ref}`).join(','));
+      if (maisAntigo) qFilhos = qFilhos.gte('created_at', maisAntigo);
+      const r = await qFilhos.limit(40);
       if (!r.error && Array.isArray(r.data)) filhos = r.data.map(pedidoDaLinha).filter(Boolean);
     }
 
