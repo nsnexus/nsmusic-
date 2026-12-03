@@ -2,6 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import { DOMINIO_CANONICO } from '@/lib/siteUrl';
+import { getAdminAuthToken } from '@/lib/authClient';
+
+// Rotas de voz do admin exigem o token do admin.
+async function fetchAdmin(url, init = {}) {
+  const token = await getAdminAuthToken();
+  return fetch(url, { ...init, headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+}
 
 export default function TabelaTimbresClientes() {
   // Aba ativa: 'TIMBRES' (clientes já gravados) ou 'LINKS' (links gerados para envio)
@@ -37,7 +44,7 @@ export default function TabelaTimbresClientes() {
   const carregarClientes = async () => {
     setCarregandoClientes(true);
     try {
-      const res = await fetch('/api/admin/voice/customers');
+      const res = await fetchAdmin('/api/admin/voice/customers');
       const data = await res.json();
       if (data.ok && Array.isArray(data.voices)) {
         setClientesVoz(data.voices);
@@ -54,7 +61,7 @@ export default function TabelaTimbresClientes() {
   const carregarInvites = async () => {
     setCarregandoInvites(true);
     try {
-      const res = await fetch('/api/admin/voice/invites');
+      const res = await fetchAdmin('/api/admin/voice/invites');
       const data = await res.json();
       if (data.ok && Array.isArray(data.invites)) {
         setInvites(data.invites);
@@ -95,7 +102,7 @@ export default function TabelaTimbresClientes() {
     setMsgSucesso('');
 
     try {
-      const res = await fetch('/api/admin/voice/invites', {
+      const res = await fetchAdmin('/api/admin/voice/invites', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -139,7 +146,7 @@ export default function TabelaTimbresClientes() {
     setMsgSucesso('');
 
     try {
-      const res = await fetch('/api/admin/voice/invites', {
+      const res = await fetchAdmin('/api/admin/voice/invites', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -167,7 +174,7 @@ export default function TabelaTimbresClientes() {
     if (!conf) return;
 
     try {
-      const res = await fetch('/api/admin/voice/invites', {
+      const res = await fetchAdmin('/api/admin/voice/invites', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -198,7 +205,7 @@ export default function TabelaTimbresClientes() {
     setMsgSucesso('');
 
     try {
-      const res = await fetch('/api/admin/voice/invites', {
+      const res = await fetchAdmin('/api/admin/voice/invites', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -237,7 +244,7 @@ export default function TabelaTimbresClientes() {
     setMsgErro('');
     setMsgSucesso('');
     try {
-      const res = await fetch('/api/admin/voice/customers', {
+      const res = await fetchAdmin('/api/admin/voice/customers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'reset', phone: cliente.phone })

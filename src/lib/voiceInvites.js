@@ -148,13 +148,26 @@ export async function toggleVoiceInvite(token, active, env = {}) {
     updatedAt: nowIso
   };
 
-  await supabase.from('config').upsert({
-    chave: `voiceinvite_${token}`,
-    valor: updatedInvite,
-    updated_at: nowIso
-  });
+  await salvarConvite(supabase, token, updatedInvite, nowIso);
 
   return { ok: true, invite: updatedInvite };
+}
+
+// Grava o convite e CONFERE a resposta do banco. Antes a falha era ignorada: a tela do cliente dizia
+// "Voz registrada com sucesso" e o painel continuava "Pendente" (03/12/2026, link do Toni).
+async function salvarConvite(supabase, token, invite, nowIso) {
+  let ultimoErro = '';
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const res = await supabase.from('config').upsert({
+      chave: `voiceinvite_${token}`,
+      valor: invite,
+      updated_at: nowIso
+    });
+    if (!res?.error) return;
+    ultimoErro = res.error.message || 'erro desconhecido';
+    await new Promise((r) => setTimeout(r, 400 * (tentativa + 1)));
+  }
+  throw new Error(`Não foi possível salvar o link de voz (${ultimoErro.slice(0, 80)}).`);
 }
 
 /**
@@ -180,11 +193,7 @@ export async function updateVoiceInvite(token, updates = {}, env = {}) {
     updatedAt: nowIso
   };
 
-  await supabase.from('config').upsert({
-    chave: `voiceinvite_${token}`,
-    valor: updatedInvite,
-    updated_at: nowIso
-  });
+  await salvarConvite(supabase, token, updatedInvite, nowIso);
 
   // Se já tiver voiceId e telefone associado, vincula/salva na tabela oficial de customer_voices
   if (updatedInvite.voiceId && updatedInvite.phone) {
@@ -215,7 +224,43 @@ export async function deleteVoiceInvite(token, env = {}) {
   const supabase = getSupabaseEdge(env);
   if (!supabase) return { ok: false, error: 'Banco indisponível.' };
 
-  await supabase.from('config').delete().eq('chave', `voiceinvite_${token}`);
+  const res = await supabase.from('config').delete().eq('chave', `voiceinvite_${token}`);
+  if (res?.error) return { ok: false, error: 'Não foi possível excluir o link agora. Tente de novo.' };
 
   return { ok: true };
+}
+
+/**
+ * Links que gravaram a voz mas não salvaram o final (rede caiu, banco lento): a tela de gravação
+ * guarda o `voiceTaskId` assim que a voz é enviada à IA; aqui o painel confere na Kie e conclui.
+ * Confere no máximo `limite` links por vez para não travar a listagem.
+ */
+export async function recuperarConvitesPendentes(invites, env = {}, { consultar, limite = 5 } = {}) {
+  const candidatos = (invites || [])
+    .filter((i) => i && i.status === 'pendente' && i.voiceTaskId && !i.voiceId)
+    .slice(0, limite);
+  const recuperados = [];
+  for (const convite of candidatos) {
+    try {
+      const voz = await consultar(convite.voiceTaskId);
+      if (voz?.state === 'success' && voz.voiceId) {
+        const r = await updateVoiceInvite(convite.token, {
+          voiceId: voz.voiceId,
+          voiceRecordingId: voz.voiceRecordingId || null,
+          status: 'concluido',
+          recuperadoEm: new Date().toISOString(),
+        }, env);
+        if (r?.ok) {
+          Object.assign(convite, r.invite);
+          recuperados.push(convite.token);
+        }
+      } else if (/fail/.test(String(voz?.state || ''))) {
+        await updateVoiceInvite(convite.token, { voiceTaskId: null, ultimaFalha: voz.failMsg || 'A IA recusou a gravação' }, env);
+        convite.voiceTaskId = null;
+      }
+    } catch (err) {
+      console.warn('[voiceInvites] Não deu para conferir um link pendente:', err?.message);
+    }
+  }
+  return recuperados;
 }

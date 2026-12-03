@@ -1,38 +1,45 @@
 import { NextResponse } from 'next/server';
-import { getRequestContext } from '@cloudflare/next-on-pages';
+import { abrirRotaAdmin } from '@/lib/adminRoute';
+import { readEnvValue } from '@/lib/envValue';
+import { consultarCriacaoDeVoz } from '@/lib/kieVoiceApi';
 import {
   listVoiceInvites,
   createVoiceInvite,
   toggleVoiceInvite,
   updateVoiceInvite,
-  deleteVoiceInvite
+  deleteVoiceInvite,
+  recuperarConvitesPendentes
 } from '@/lib/voiceInvites';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req) {
-  let env = {};
-  try {
-    const ctx = getRequestContext();
-    if (ctx?.env) env = ctx.env;
-  } catch (e) {}
+  // Lista nomes e telefones de clientes: só admin (antes a rota respondia para qualquer um).
+  const { env, resposta } = await abrirRotaAdmin(req);
+  if (resposta) return resposta;
 
   try {
     const invites = await listVoiceInvites(env);
-    return NextResponse.json({ ok: true, invites });
+    // Conclui sozinho os links que gravaram a voz mas não salvaram o final.
+    const key = readEnvValue(env, 'KIE_API_KEY');
+    let recuperados = [];
+    if (key) {
+      recuperados = await recuperarConvitesPendentes(invites, env, {
+        consultar: (taskId) => consultarCriacaoDeVoz(taskId, key),
+      });
+    }
+    return NextResponse.json({ ok: true, invites, recuperados: recuperados.length });
   } catch (err) {
     console.error('[admin/voice/invites] Erro ao listar convites:', err?.message);
-    return NextResponse.json({ ok: false, error: err?.message || 'Erro ao listar links de voz.' }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'Erro ao listar links de voz.' }, { status: 500 });
   }
 }
 
 export async function POST(req) {
-  let env = {};
-  try {
-    const ctx = getRequestContext();
-    if (ctx?.env) env = ctx.env;
-  } catch (e) {}
+  // Lista nomes e telefones de clientes: só admin (antes a rota respondia para qualquer um).
+  const { env, resposta } = await abrirRotaAdmin(req);
+  if (resposta) return resposta;
 
   try {
     const body = await req.json();
@@ -62,12 +69,12 @@ export async function POST(req) {
       const { token } = body;
       if (!token) return NextResponse.json({ error: 'Token é obrigatório.' }, { status: 400 });
       const res = await deleteVoiceInvite(token, env);
-      return NextResponse.json(res);
+      return NextResponse.json(res, { status: res.ok ? 200 : 500 });
     }
 
     return NextResponse.json({ error: 'Ação não reconhecida.' }, { status: 400 });
   } catch (err) {
     console.error('[admin/voice/invites] Erro ao processar:', err?.message);
-    return NextResponse.json({ ok: false, error: err?.message || 'Erro ao processar convite.' }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'Não foi possível concluir agora. Tente de novo.' }, { status: 500 });
   }
 }
