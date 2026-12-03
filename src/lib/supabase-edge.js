@@ -18,55 +18,61 @@ class SupabaseTableQuery {
   }
 
   /**
-   * Upsert idempotente de registros.
-   * Suporta onConflict (ex: 'id' ou 'txid,kind').
+   * Escritas (upsert/insert/update/delete) são PREGUIÇOSAS, como no supabase-js: o pedido HTTP só sai
+   * depois que a cadeia síncrona termina, então os filtros podem vir antes OU depois:
+   *   supabase.from('orders').delete().eq('id', x)      ← agora funciona
+   *   supabase.from('orders').eq('id', x).update({...}) ← continua funcionando
+   * Antes elas disparavam na hora, com os filtros que existissem naquele instante: `.delete().eq(...)`
+   * mandava um DELETE SEM FILTRO para o banco e depois quebrava com "eq is not a function"
+   * (achado em 03/12/2026 ao excluir link de voz). Para garantir, update/delete sem nenhum filtro são
+   * recusados aqui mesmo, sem chegar ao banco.
    */
-  async upsert(data, options = {}) {
-    const url = new URL(`${this.baseUrl}/rest/v1/${this.tableName}`);
-    if (options.onConflict) {
-      url.searchParams.set('on_conflict', options.onConflict);
-    }
-
-    const payload = Array.isArray(data) ? data : [data];
-
-    try {
-      const res = await fetch(url.toString(), {
-        method: 'POST',
-        headers: {
-          ...this.headers,
-          'Prefer': 'resolution=merge-duplicates,return=representation',
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(options.timeout || 12000),
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text().catch(() => '');
-        return { data: null, error: { message: `HTTP ${res.status}: ${errorText}` } };
-      }
-
-      const resData = await res.json().catch(() => null);
-      return { data: resData, error: null };
-    } catch (err) {
-      return { data: null, error: { message: err.message || 'Erro de rede ao conectar ao Supabase' } };
-    }
+  _agendar(metodo, dados, options = {}) {
+    this._promessa = Promise.resolve().then(() => this._executarEscrita(metodo, dados, options));
+    return this;
   }
 
-  /**
-   * Inserção simples.
-   */
-  async insert(data, options = {}) {
-    const url = `${this.baseUrl}/rest/v1/${this.tableName}`;
-    const payload = Array.isArray(data) ? data : [data];
+  upsert(data, options = {}) {
+    if (options.onConflict) this.queryParams.set('on_conflict', options.onConflict);
+    return this._agendar('UPSERT', Array.isArray(data) ? data : [data], options);
+  }
 
+  insert(data, options = {}) {
+    return this._agendar('POST', Array.isArray(data) ? data : [data], options);
+  }
+
+  update(data, options = {}) {
+    return this._agendar('PATCH', data, options);
+  }
+
+  delete(options = {}) {
+    return this._agendar('DELETE', undefined, options);
+  }
+
+  _temFiltro() {
+    const naoSaoFiltro = new Set(['select', 'order', 'limit', 'offset', 'on_conflict']);
+    return [...this.queryParams.keys()].some((k) => !naoSaoFiltro.has(k));
+  }
+
+  async _executarEscrita(metodo, dados, options) {
+    if ((metodo === 'PATCH' || metodo === 'DELETE') && !this._temFiltro()) {
+      return { data: null, error: { message: `${metodo === 'PATCH' ? 'update' : 'delete'} sem filtro bloqueado em ${this.tableName}` } };
+    }
+    const params = new URLSearchParams(this.queryParams);
+    if (metodo === 'UPSERT' || metodo === 'POST') {
+      // Em inserção só fazem sentido on_conflict e select.
+      for (const k of [...params.keys()]) if (k !== 'on_conflict' && k !== 'select') params.delete(k);
+    }
+    const qs = params.toString();
+    const url = `${this.baseUrl}/rest/v1/${this.tableName}${qs ? `?${qs}` : ''}`;
     try {
       const res = await fetch(url, {
-        method: 'POST',
+        method: metodo === 'UPSERT' ? 'POST' : metodo,
         headers: {
           ...this.headers,
-          'Prefer': 'return=representation',
+          Prefer: metodo === 'UPSERT' ? 'resolution=merge-duplicates,return=representation' : 'return=representation',
         },
-        body: JSON.stringify(payload),
+        ...(dados !== undefined ? { body: JSON.stringify(dados) } : {}),
         signal: AbortSignal.timeout(options.timeout || 12000),
       });
 
@@ -76,66 +82,22 @@ class SupabaseTableQuery {
       }
 
       const resData = await res.json().catch(() => null);
+      if (this.isSingle || this.isMaybeSingle) {
+        const linha = Array.isArray(resData) ? (resData[0] || null) : resData;
+        return { data: linha, error: null };
+      }
       return { data: resData, error: null };
     } catch (err) {
       return { data: null, error: { message: err.message } };
     }
   }
 
-  /**
-   * Atualização parcial de registros existentes (PATCH).
-   * Ex: supabase.from('orders').eq('id', orderId).update({ audio_url: '...' })
-   */
-  async update(data, options = {}) {
-    const url = `${this.baseUrl}/rest/v1/${this.tableName}?${this.queryParams.toString()}`;
-    try {
-      const res = await fetch(url, {
-        method: 'PATCH',
-        headers: {
-          ...this.headers,
-          'Prefer': 'return=representation',
-        },
-        body: JSON.stringify(data),
-        signal: AbortSignal.timeout(options.timeout || 12000),
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text().catch(() => '');
-        return { data: null, error: { message: `HTTP ${res.status}: ${errorText}` } };
-      }
-
-      const resData = await res.json().catch(() => null);
-      return { data: resData, error: null };
-    } catch (err) {
-      return { data: null, error: { message: err.message } };
-    }
+  catch(onRejected) {
+    return this.then(undefined, onRejected);
   }
 
-  /**
-   * Remoção de registros (DELETE).
-   */
-  async delete(options = {}) {
-    const url = `${this.baseUrl}/rest/v1/${this.tableName}?${this.queryParams.toString()}`;
-    try {
-      const res = await fetch(url, {
-        method: 'DELETE',
-        headers: {
-          ...this.headers,
-          'Prefer': 'return=representation',
-        },
-        signal: AbortSignal.timeout(options.timeout || 12000),
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text().catch(() => '');
-        return { data: null, error: { message: `HTTP ${res.status}: ${errorText}` } };
-      }
-
-      const resData = await res.json().catch(() => null);
-      return { data: resData, error: null };
-    } catch (err) {
-      return { data: null, error: { message: err.message } };
-    }
+  finally(onFinally) {
+    return Promise.resolve(this).finally(onFinally);
   }
 
   /**
@@ -255,7 +217,16 @@ class SupabaseTableQuery {
     return this;
   }
 
-  async then(resolve, reject) {
+  then(resolve, reject) {
+    if (this._promessa) return this._promessa.then(resolve, reject);
+    return this._ler().then(resolve, reject);
+  }
+
+  async _ler() {
+    return new Promise((resolve) => this._lerCom(resolve));
+  }
+
+  async _lerCom(resolve) {
     const url = `${this.baseUrl}/rest/v1/${this.tableName}?${this.queryParams.toString()}`;
     try {
       const res = await fetch(url, {

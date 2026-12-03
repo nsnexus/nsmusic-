@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const store = new Map();
+let falhasUpsert = 0;
 
 vi.mock('@/lib/supabase-edge.js', () => ({
   getSupabaseEdge: vi.fn(() => ({
     from: vi.fn((table) => ({
       insert: vi.fn(async () => ({ error: null })),
       upsert: vi.fn(async ({ chave, valor }) => {
+        if (falhasUpsert > 0) { falhasUpsert -= 1; return { error: { message: 'HTTP 500: banco lento' } }; }
         store.set(chave, valor);
         return { error: null };
       }),
@@ -135,5 +137,43 @@ describe('voiceInvites library', () => {
     const res = await deleteVoiceInvite(token);
     expect(res.ok).toBe(true);
     expect(store.has(`voiceinvite_${token}`)).toBe(false);
+  });
+});
+
+describe('salvamento e recuperação dos links de voz', () => {
+  it('upsert que falha 3 vezes vira erro (antes a tela dizia sucesso e o painel ficava pendente)', async () => {
+    const { createVoiceInvite, updateVoiceInvite } = await import('@/lib/voiceInvites');
+    const { invite } = await createVoiceInvite({ customerName: 'Toni' }, {});
+    falhasUpsert = 3;
+    await expect(updateVoiceInvite(invite.token, { voiceId: 'v1', status: 'concluido' }, {})).rejects.toThrow(/salvar o link de voz/);
+    falhasUpsert = 0;
+  });
+
+  it('upsert que falha uma vez é repetido e salva', async () => {
+    const { createVoiceInvite, updateVoiceInvite, getVoiceInvite } = await import('@/lib/voiceInvites');
+    const { invite } = await createVoiceInvite({ customerName: 'Ana' }, {});
+    falhasUpsert = 1;
+    const r = await updateVoiceInvite(invite.token, { voiceId: 'v2', status: 'concluido' }, {});
+    expect(r.ok).toBe(true);
+    expect((await getVoiceInvite(invite.token, {})).status).toBe('concluido');
+  });
+
+  it('recupera link que gravou a voz mas não salvou o final', async () => {
+    const { createVoiceInvite, updateVoiceInvite, recuperarConvitesPendentes, getVoiceInvite } = await import('@/lib/voiceInvites');
+    const { invite } = await createVoiceInvite({ customerName: 'Sandra' }, {});
+    await updateVoiceInvite(invite.token, { voiceTaskId: 'tarefa123' }, {});
+    const lista = [await getVoiceInvite(invite.token, {})];
+    const consultar = vi.fn(async () => ({ state: 'success', voiceId: 'tarefa123', voiceRecordingId: 'rec9' }));
+    const rec = await recuperarConvitesPendentes(lista, {}, { consultar });
+    expect(consultar).toHaveBeenCalledWith('tarefa123');
+    expect(rec).toEqual([invite.token]);
+    expect(await getVoiceInvite(invite.token, {})).toMatchObject({ status: 'concluido', voiceId: 'tarefa123', voiceRecordingId: 'rec9' });
+  });
+
+  it('não consulta link sem tarefa nem link já concluído', async () => {
+    const { recuperarConvitesPendentes } = await import('@/lib/voiceInvites');
+    const consultar = vi.fn();
+    await recuperarConvitesPendentes([{ status: 'pendente' }, { status: 'concluido', voiceTaskId: 'x', voiceId: 'x' }], {}, { consultar });
+    expect(consultar).not.toHaveBeenCalled();
   });
 });

@@ -72,8 +72,23 @@ export async function POST(req, { params }) {
       return NextResponse.json({ ok: false, error: 'Este link foi desativado e não aceita mais gravações.' }, { status: 403 });
     }
 
-    const body = await req.json();
-    const { voiceId, voiceRecordingId, sampleAudioUrl, verifyAudioUrl, phone, customerName } = body;
+    const body = await req.json().catch(() => ({}));
+    const { voiceId, voiceRecordingId, sampleAudioUrl, verifyAudioUrl, phone, customerName, voiceTaskId } = body;
+
+    // Passo intermediário: a voz foi enviada à IA. Guarda a tarefa para o painel conseguir concluir
+    // o link sozinho se o salvamento final não chegar (cliente fechou a tela, rede caiu, banco lento).
+    if (!voiceId && voiceTaskId) {
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(String(voiceTaskId))) {
+        return NextResponse.json({ ok: false, error: 'Tarefa inválida.' }, { status: 400 });
+      }
+      await updateVoiceInvite(token, {
+        voiceTaskId: String(voiceTaskId),
+        sampleAudioUrl: sampleAudioUrl || invite.sampleAudioUrl || null,
+        verifyAudioUrl: verifyAudioUrl || invite.verifyAudioUrl || null,
+        gravadoEm: new Date().toISOString(),
+      }, env);
+      return NextResponse.json({ ok: true, registrado: true });
+    }
 
     if (!voiceId) {
       return NextResponse.json({ ok: false, error: 'voiceId é obrigatório para concluir o cadastro.' }, { status: 400 });
@@ -86,8 +101,12 @@ export async function POST(req, { params }) {
       verifyAudioUrl: verifyAudioUrl || null,
       phone: phone || invite.phone,
       customerName: customerName || invite.customerName,
-      status: 'concluido'
+      status: 'concluido',
+      voiceTaskId: null
     }, env);
+    if (!res?.ok) {
+      return NextResponse.json({ ok: false, error: res?.error || 'Não foi possível registrar a voz.' }, { status: 500 });
+    }
 
     // Vincula a voz clonada a qualquer pedido pendente associado ao telefone
     const effectivePhone = phone || invite.phone;
@@ -134,6 +153,6 @@ export async function POST(req, { params }) {
     });
   } catch (err) {
     console.error('[voice/invite/token] Erro ao registrar conclusão:', err?.message);
-    return NextResponse.json({ ok: false, error: err?.message || 'Erro ao registrar voz.' }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'Não foi possível registrar a voz agora. Tente de novo.' }, { status: 500 });
   }
 }

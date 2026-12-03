@@ -268,6 +268,13 @@ export default function GravarVozView({ token }) {
         throw new Error((cData.error || 'Falha ao iniciar síntese vocal.') + (cData.codigo ? ` (código ${cData.codigo})` : ''));
       }
 
+      // Guarda a tarefa no link já agora: se o salvamento final falhar, o painel conclui sozinho.
+      fetch(`/api/voice/invite/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voiceTaskId: cData.taskId, sampleAudioUrl: amostraPublicUrl, verifyAudioUrl: upData.url })
+      }).catch((e) => console.warn('[voz] Não registrou a tarefa no link:', e?.name));
+
       // 3. Polling da criação do Voice ID com detecção de falha
       setStatusMsg('Finalizando seu modelo de voz com a Inteligência Artificial...');
       let createdVoiceId = '';
@@ -309,22 +316,34 @@ export default function GravarVozView({ token }) {
 
       // 4. Salva a conclusão no convite e vincula ao contato
       setStatusMsg('Vinculando seu timbre ao seu cadastro...');
-      const postInviteRes = await fetch(`/api/voice/invite/${encodeURIComponent(token)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          voiceId: finalVoiceId,
-          voiceRecordingId: createdRecordId,
-          sampleAudioUrl: amostraPublicUrl,
-          verifyAudioUrl: upData.url,
-          phone: invite?.phone || '',
-          customerName: invite?.customerName || ''
-        })
-      });
-
-      const invData = await postInviteRes.json().catch(() => ({}));
-      if (!postInviteRes.ok) {
-        console.warn('Aviso ao sincronizar invite:', invData?.error);
+      // Só mostra "registrada" depois que o servidor confirmar. Tenta 3 vezes (banco às vezes lento).
+      let salvo = false;
+      let erroSalvar = '';
+      for (let tentativa = 0; tentativa < 3 && !salvo; tentativa++) {
+        if (tentativa > 0) await new Promise((r) => setTimeout(r, 1500 * tentativa));
+        try {
+          const postInviteRes = await fetch(`/api/voice/invite/${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              voiceId: finalVoiceId,
+              voiceRecordingId: createdRecordId,
+              sampleAudioUrl: amostraPublicUrl,
+              verifyAudioUrl: upData.url,
+              phone: invite?.phone || '',
+              customerName: invite?.customerName || ''
+            })
+          });
+          const invData = await postInviteRes.json().catch(() => ({}));
+          if (postInviteRes.ok && invData.ok !== false) salvo = true;
+          else erroSalvar = invData?.error || '';
+        } catch (e) {
+          erroSalvar = 'sem conexão';
+        }
+      }
+      if (!salvo) {
+        const detalhe = erroSalvar ? ` (${erroSalvar})` : '';
+        throw new Error('Sua voz foi gravada, mas não conseguimos salvar o cadastro' + detalhe + '. Não precisa gravar de novo: avise o atendimento que nós concluímos por aqui.');
       }
 
       setEtapa(3);

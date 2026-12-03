@@ -5,29 +5,13 @@ import { extractAudioTracks, saveTask, getTask, updateTaskResult } from '@/lib/d
 import { resolverSiteUrl } from '@/lib/siteUrl';
 import { updateOrder } from '@/lib/supabaseDb';
 import { readKieJob, readKieSongTracks, buildVoiceSongPayload } from '@/lib/kieVoice';
+import { kieRequest, getJob, consultarCriacaoDeVoz } from '@/lib/kieVoiceApi';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 function getEnv() {
   try { return getRequestContext()?.env || {}; } catch { return {}; }
-}
-
-async function kieRequest(path, apiKey, body) {
-  const response = await fetch(`https://api.kie.ai/api/v1/${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(15000),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || (data.code !== undefined && Number(data.code) !== 200)) {
-    const error = new Error(data.msg || data.message || 'Não foi possível consultar a IA de voz.');
-    error.status = response.status === 429 ? 429 : 502;
-    error.providerCode = Number(data.code || response.status);
-    throw error;
-  }
-  return data;
 }
 
 // A Cloudflare troca o corpo de respostas 502/503/504 da função por "error code: 502": o motivo
@@ -60,7 +44,6 @@ function respostaDeErro(error, acao) {
   return NextResponse.json({ error: mensagem, codigo: codigo || null }, { status });
 }
 
-const getJob = (taskId, key) => kieRequest(`jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, key);
 
 export async function POST(req) {
   const env = getEnv();
@@ -178,18 +161,6 @@ export async function GET(req) {
       } catch (e) {}
     }
 
-    if (type === 'job' && !['success', 'fail', 'failed'].includes(job.state)) {
-      try {
-        const ri = await kieRequest(`voice/record-info?taskId=${encodeURIComponent(taskId)}`, key);
-        if (ri?.data?.status === 'success') {
-          job.state = 'success';
-          if (ri.data.voiceId) job.linkedVoiceId = ri.data.voiceId;
-        } else if (ri?.data?.status === 'fail') {
-          job.state = 'fail';
-          job.failMsg = ri.data.errorMessage || ri.data.errorCode || 'Falha na validação de voz';
-        }
-      } catch (e) {}
-    }
     if (type === 'generate') {
       const tracks = extractAudioTracks({ data: readKieSongTracks(job) });
       const legacyTracks = tracks.length ? tracks : extractAudioTracks(data);
@@ -201,18 +172,12 @@ export async function GET(req) {
       }
       return NextResponse.json({ ok: true, status: failed ? 'FAILED' : completed && legacyTracks.length ? 'COMPLETED' : 'PROCESSING', tracks: completed ? legacyTracks : [], failMsg: job.failMsg });
     }
-    let voiceTaskId = taskId;
-    // Old clients may still poll the acknowledgement: follow its validation task.
-    if (job.model === 'ai-music-api/create-voice' && typeof job.linkedVoiceId === 'string') {
-      voiceTaskId = job.linkedVoiceId;
-      job = readKieJob(await getJob(voiceTaskId, key));
-    }
-    const ready = job.state === 'success';
+    const voz = await consultarCriacaoDeVoz(taskId, key, { jobInicial: job, conferirGravacao: type === 'job' });
     return NextResponse.json({
-      ok: true, state: job.state, progress: job.progress, failMsg: job.failMsg,
-      phrase: job.phrase, verifyPhraseId: job.verifyPhraseId,
-      voiceRecordingId: job.voiceRecordingId, accountId: job.accountId,
-      voiceId: ready ? voiceTaskId : null, personaId: ready ? voiceTaskId : null,
+      ok: true, state: voz.state, progress: voz.job.progress, failMsg: voz.failMsg,
+      phrase: job.phrase, verifyPhraseId: voz.job.verifyPhraseId,
+      voiceRecordingId: voz.job.voiceRecordingId, accountId: voz.job.accountId,
+      voiceId: voz.voiceId, personaId: voz.voiceId,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return respostaDeErro(error, 'consulta');
