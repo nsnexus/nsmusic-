@@ -261,3 +261,59 @@ export async function getRegisteredWebhook(env) {
 
   return res.json();
 }
+
+// Código e mensagem de erro que a Efí devolve no corpo (ex.: {"nome":"chave_invalida","mensagem":…}).
+// Não contém segredo; serve para o diagnóstico do admin dizer o motivo da recusa.
+function motivoDaEfi(texto) {
+  const bruto = String(texto || '');
+  try {
+    const j = JSON.parse(bruto.slice(bruto.indexOf('{')));
+    return [j.nome || j.error || j.title, j.mensagem || j.error_description || j.detail]
+      .filter(Boolean).join(': ').slice(0, 200);
+  } catch {
+    return bruto.replace(/\s+/g, ' ').slice(0, 120);
+  }
+}
+
+/**
+ * Diagnóstico do admin ("Testar Efí"): autentica e cria uma cobrança de teste de R$ 1,00 (ninguém
+ * paga; vence sozinha). Diz em qual etapa a Efí recusou e por quê. Nunca devolve credencial.
+ */
+export async function diagnosticarEfi(env) {
+  const chave = readEnvValue(env, 'EFI_PIX_KEY');
+  const etapas = [];
+  const resultado = {
+    ambiente: getEfiMode(env),
+    chave: chave ? `…${chave.replace(/\D/g, '').slice(-4) || chave.slice(-4)}` : 'não configurada',
+    etapas,
+  };
+  const medir = async (nome, fn) => {
+    const inicio = Date.now();
+    try {
+      const r = await fn();
+      etapas.push({ etapa: nome, ok: true, ms: Date.now() - inicio });
+      return r;
+    } catch (err) {
+      etapas.push({
+        etapa: nome,
+        ok: false,
+        ms: Date.now() - inicio,
+        http: err?.efiStatus || null,
+        motivo: err?.name === 'TimeoutError' || /timed? ?out|abort/i.test(String(err?.message))
+          ? 'A Efí não respondeu a tempo'
+          : motivoDaEfi(err?.message) || 'erro sem detalhe',
+      });
+      throw err;
+    }
+  };
+  try {
+    await medir('autenticação', () => getAccessToken(env));
+    const teste = await medir('criar cobrança de teste', () => createPixCharge({
+      orderId: 'diagnostico', amount: 1, description: 'Teste de diagnóstico NS Music (não pagar)',
+    }, env));
+    resultado.ok = Boolean(teste?.pixCopiaECola);
+  } catch {
+    resultado.ok = false;
+  }
+  return resultado;
+}
