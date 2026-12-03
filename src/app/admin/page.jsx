@@ -864,6 +864,7 @@ export default function AdminDashboard() {
       const nomes = {
         kie: 'Kie.ai',
         unifically: 'Unifically',
+        salpx: 'Salpx',
         suno_local: 'Suno Local (Robô PC)'
       };
       setMsgProvider(`✅ Salvo: Provedor principal alterado para ${nomes[data.sunoPrimaryProvider] || data.sunoPrimaryProvider}.`);
@@ -1504,6 +1505,24 @@ export default function AdminDashboard() {
                       }}
                     >
                       {sunoPrimaryProvider === 'kie' ? '⭐ Kie.ai (Principal)' : 'Kie.ai'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSalvarProvider('salpx')}
+                      disabled={salvandoProvider}
+                      title="Mais barata. Não faz voz do cliente nem remix: esses pedidos continuam na Kie."
+                      style={{
+                        padding: '7px 14px',
+                        borderRadius: '8px',
+                        border: '1.5px solid ' + (sunoPrimaryProvider === 'salpx' ? '#16a34a' : '#cbd5e1'),
+                        background: sunoPrimaryProvider === 'salpx' ? '#16a34a' : '#ffffff',
+                        color: sunoPrimaryProvider === 'salpx' ? '#ffffff' : '#334155',
+                        fontWeight: '700',
+                        fontSize: '0.82rem',
+                        cursor: salvandoProvider ? 'default' : 'pointer'
+                      }}
+                    >
+                      {sunoPrimaryProvider === 'salpx' ? '⭐ Salpx (Principal)' : 'Salpx'}
                     </button>
                     <button
                       type="button"
@@ -2195,6 +2214,7 @@ export default function AdminDashboard() {
                         <option value="suno_local">🖥️ Robô PC</option>
                         <option value="kie">🟣 Kie.ai</option>
                         <option value="unifically">🌐 Unifically</option>
+                        <option value="salpx">🟢 Salpx</option>
                       </select>
 
                       {/* Ordenação */}

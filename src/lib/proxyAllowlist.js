@@ -31,12 +31,16 @@ const ALLOWED_HOSTS = [
   'cdn.unifically.com',
   'api.unifically.com',
   'files.unifically.com',
+  // Salpx (gateway da Suno, 03/12/2026): a maioria das faixas vem do cdn1/cdn2.suno.ai (já na lista);
+  // o próprio domínio fica liberado caso ela sirva o arquivo por lá.
+  'www.salpx.com',
+  'salpx.com',
 ];
 
 export function isAllowedMediaHost(hostname) {
   if (!hostname) return false;
   const host = hostname.toLowerCase();
-  return ALLOWED_HOSTS.some((allowed) => host === allowed) || host.endsWith('.unifically.com') || host.endsWith('.r2.dev');
+  return ALLOWED_HOSTS.some((allowed) => host === allowed) || host.endsWith('.unifically.com') || host.endsWith('.r2.dev') || host.endsWith('.salpx.com');
 }
 
 export function isAllowedMediaUrl(rawUrl) {

@@ -1882,7 +1882,7 @@ export default function OrderDetailsAdmin() {
                     <span style={{ fontSize: '1.5rem', lineHeight: 1 }}>{order?.sunoProvider === 'suno_local' ? '🖥️' : order?.sunoProvider === 'kie' ? '🟣' : '🎵'}</span>
                     <div>
                       <div style={{ fontSize: '0.86rem', fontWeight: '800', color: order?.sunoProvider === 'suno_local' ? '#0369a1' : order?.sunoProvider === 'kie' ? '#6d28d9' : '#334155' }}>
-                        {order?.sunoProvider === 'suno_local' ? 'Gerado pelo Robô Local (Suno PC)' : order?.sunoProvider === 'kie' ? 'Gerado pela Kie.ai API' : order?.sunoProvider === 'unifically' ? 'Gerado pela Unifically' : 'Provedor de Música'}
+                        {order?.sunoProvider === 'suno_local' ? 'Gerado pelo Robô Local (Suno PC)' : order?.sunoProvider === 'kie' ? 'Gerado pela Kie.ai API' : order?.sunoProvider === 'unifically' ? 'Gerado pela Unifically' : order?.sunoProvider === 'salpx' ? 'Gerado pela Salpx' : 'Provedor de Música'}
                       </div>
                       <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>
                         {order?.sunoProvider === 'suno_local' ? 'Custo de API: R$ 0,00 (Assinatura própria do Suno no computador)' : order?.sunoProvider === 'kie' ? 'Custo de API: ~R$ 0,30 (Créditos consumidos na Kie.ai)' : 'Provedor registrado no pedido'}
@@ -2420,7 +2420,7 @@ export default function OrderDetailsAdmin() {
                                 )}
                                 {ver.provider && (
                                   <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '4px', background: '#f3e8ff', color: '#7e22ce', fontWeight: '600' }}>
-                                    {ver.provider === 'suno_local' ? '🖥️ Suno PC' : ver.provider === 'kie' ? '🟣 Kie.ai' : ver.provider}
+                                    {ver.provider === 'suno_local' ? '🖥️ Suno PC' : ver.provider === 'kie' ? '🟣 Kie.ai' : ver.provider === 'salpx' ? '🟢 Salpx' : ver.provider}
                                   </span>
                                 )}
                               </div>

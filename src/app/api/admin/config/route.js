@@ -58,12 +58,12 @@ export async function POST(req) {
 
     if (body?.sunoPrimaryProvider !== undefined) {
       const p = String(body.sunoPrimaryProvider).toLowerCase().trim();
-      if (p === 'kie' || p === 'unifically' || p === 'suno_local') {
+      if (p === 'kie' || p === 'unifically' || p === 'suno_local' || p === 'salpx') {
         updates.sunoPrimaryProvider = p;
         updates.sunoPrimaryProviderAtualizadoEm = new Date().toISOString();
       } else {
         return NextResponse.json(
-          { error: 'Provedor inválido. Escolha "unifically", "kie" ou "suno_local".' },
+          { error: 'Provedor inválido. Escolha "unifically", "kie", "salpx" ou "suno_local".' },
           { status: 400 }
         );
       }
