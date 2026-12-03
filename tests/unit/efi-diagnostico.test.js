@@ -39,3 +39,18 @@ describe('diagnosticarEfi', () => {
     expect(r.etapas).toEqual([expect.objectContaining({ etapa: 'autenticação', ok: false, http: 401, motivo: 'invalid_client: Invalid or inactive credentials' })]);
   });
 });
+
+describe('diagnosticarEfi com 5xx', () => {
+  it('mostra que a ponte de certificado não conseguiu falar com a Efí', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'falha ao chamar a Efí' }), { status: 502 })));
+    const r = await diagnosticarEfi(env);
+    expect(r.etapas[0]).toMatchObject({ etapa: 'autenticação', ok: false, http: 502 });
+    expect(r.etapas[0].motivo).toContain('Ponte de certificado');
+  }, 15000);
+
+  it('5xx da própria Efí aparece como resposta da Efí', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Service Unavailable</html>', { status: 503 })));
+    const r = await diagnosticarEfi(env);
+    expect(r.etapas[0].motivo).toContain('Efí respondeu 503');
+  }, 15000);
+});
