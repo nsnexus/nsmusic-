@@ -1,0 +1,41 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { diagnosticarEfi } from '../../src/lib/efi.js';
+
+const env = {
+  EFI_ENV: 'production', EFI_CLIENT_ID: 'id', EFI_CLIENT_SECRET: 'segredo-nao-pode-vazar',
+  EFI_PIX_KEY: '68471413000198', EFI_PROXY_URL: 'https://proxy.test', EFI_PROXY_SECRET: 's',
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+function stub(respostas) {
+  vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+    const { path } = JSON.parse(init.body);
+    const r = respostas[path.startsWith('/v2/cob/') ? 'cob' : 'token'];
+    return new Response(JSON.stringify(r.body), { status: r.status });
+  }));
+}
+
+describe('diagnosticarEfi', () => {
+  it('tudo certo: autentica e cria a cobrança de teste', async () => {
+    stub({ token: { status: 200, body: { access_token: 't', expires_in: 3600 } }, cob: { status: 201, body: { txid: 'x', pixCopiaECola: '000201…', status: 'ATIVA' } } });
+    const r = await diagnosticarEfi(env);
+    expect(r.ok).toBe(true);
+    expect(r.chave).toBe('…0198');
+    expect(r.etapas.map((e) => e.ok)).toEqual([true, true]);
+  });
+
+  it('cobrança recusada: mostra a etapa e o motivo da Efí, sem segredo', async () => {
+    stub({ token: { status: 200, body: { access_token: 't', expires_in: 3600 } }, cob: { status: 400, body: { nome: 'chave_invalida', mensagem: 'A chave não pertence ao titular' } } });
+    const r = await diagnosticarEfi(env);
+    expect(r.ok).toBe(false);
+    expect(r.etapas[1]).toMatchObject({ etapa: 'criar cobrança de teste', ok: false, http: 400, motivo: 'chave_invalida: A chave não pertence ao titular' });
+    expect(JSON.stringify(r)).not.toContain('segredo-nao-pode-vazar');
+  });
+
+  it('credencial recusada para na autenticação', async () => {
+    stub({ token: { status: 401, body: { error: 'invalid_client', error_description: 'Invalid or inactive credentials' } } });
+    const r = await diagnosticarEfi(env);
+    expect(r.etapas).toEqual([expect.objectContaining({ etapa: 'autenticação', ok: false, http: 401, motivo: 'invalid_client: Invalid or inactive credentials' })]);
+  });
+});

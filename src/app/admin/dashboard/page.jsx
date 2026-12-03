@@ -13,6 +13,7 @@ import UnificallyCreditsBadge from '@/components/admin/UnificallyCreditsBadge';
 import WhatsAppUsageBadge from '@/components/admin/WhatsAppUsageBadge';
 import VendasPainel from '@/components/admin/VendasPainel';
 import LimpezaArmazenamento from '@/components/admin/LimpezaArmazenamento';
+import TesteEfi from '@/components/admin/TesteEfi';
 import RoasCard from '@/components/admin/RoasCard';
 import { Package, BarChart3, Megaphone, Mail, LogOut } from 'lucide-react';
 
@@ -172,6 +173,7 @@ export default function AdminDashboard() {
           <h1 style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', margin: '0 0 16px' }}>Dashboard de vendas</h1>
           {/* Vendas de hoje e do mês: só pedidos pagos, rápido e sempre atualizado (30/11/2026). */}
           <div style={{ marginBottom: '32px' }}>
+            <TesteEfi />
             <VendasPainel />
           </div>
 
