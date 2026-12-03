@@ -160,7 +160,7 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             <button type="button" style={{ ...botao, opacity: pedido.letra ? 1 : 0.5 }} disabled={!pedido.letra} onClick={() => copiar(pedido.letra, 'Letra copiada.')}>
               <FileText size={16} /> Copiar letra
             </button>
-            <Link href={`/admin/pedidos/${encodeURIComponent(pedido.id)}`} style={botao}>
+            <Link href={`/admin/pedidos/${encodeURIComponent(pedido.id)}`} target="_blank" rel="noopener noreferrer" style={botao}>
               <ExternalLink size={16} /> Pedido completo
             </Link>
           </div>

@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase-edge', () => ({
         in: (col, v) => { c.filtros.push(['in', col, v]); return q; },
         or: (f) => { c.filtros.push(['or', f]); return q; },
         order: () => q,
+        gte: (col, v) => { c.filtros.push(['gte', col, v]); return q; },
         limit: () => q,
         then: (resolve) => resolve({ data: respostas.shift() || [], error: null }),
       };
@@ -67,6 +68,8 @@ describe('GET /api/admin/atendimento/buscar', () => {
     expect(json.resultados).toHaveLength(1);
     expect(json.resultados[0].faixas).toHaveLength(2);
     expect(json.resultados[0].bonus).toHaveLength(1);
+    // Bônus procurado só a partir da data do pedido mais antigo achado (não varre a tabela toda).
+    expect(consultas[1].filtros).toContainEqual(['gte', 'created_at', '2026-12-01T00:00:00Z']);
   });
 
   it('sem termo traz os últimos pagos', async () => {

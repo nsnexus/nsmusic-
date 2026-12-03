@@ -53,11 +53,19 @@ export default function AtendimentoPage() {
       setCarregando(true);
       setErro('');
       try {
-        const json = await chamarApi(`/api/admin/atendimento/buscar?q=${encodeURIComponent(termo.trim())}`, { signal: controle.signal });
+        const url = `/api/admin/atendimento/buscar?q=${encodeURIComponent(termo.trim())}`;
+        let json;
+        try {
+          json = await chamarApi(url, { signal: controle.signal });
+        } catch (primeiro) {
+          if (primeiro?.name === 'AbortError') throw primeiro;
+          json = await chamarApi(url, { signal: controle.signal }); // banco lento: uma segunda tentativa
+        }
         if (!json || controle.signal.aborted) return;
         setResultados(json.resultados || []);
         setCurto(json.tipo === 'curto');
-        setAberto((json.resultados || []).length === 1 ? json.resultados[0].id : '');
+        const lista = json.resultados || [];
+        setAberto((atual) => (lista.length === 1 ? lista[0].id : lista.some((p) => p.id === atual) ? atual : ''));
       } catch (err) {
         if (err?.name !== 'AbortError') setErro(err.message || 'A busca falhou.');
       } finally {
@@ -66,6 +74,21 @@ export default function AtendimentoPage() {
     }, termo ? ESPERA_DIGITACAO_MS : 0);
     return () => { clearTimeout(timer); controle.abort(); };
   }, [termo, recarga, chamarApi]);
+
+  // Sem nada digitado, a lista de últimos pagos se atualiza sozinha: ao voltar para o app e a cada
+  // 1 minuto com a tela aberta. Antes ela só mudava quando se digitava algo na busca.
+  useEffect(() => {
+    if (termo.trim()) return undefined;
+    const atualizar = () => { if (document.visibilityState === 'visible') setRecarga((n) => n + 1); };
+    const intervalo = setInterval(atualizar, 60000);
+    document.addEventListener('visibilitychange', atualizar);
+    window.addEventListener('focus', atualizar);
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', atualizar);
+      window.removeEventListener('focus', atualizar);
+    };
+  }, [termo]);
 
   // "Instalar app" do Android + service worker (exigido para a instalação).
   useEffect(() => {
