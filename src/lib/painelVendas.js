@@ -1,0 +1,105 @@
+// Painel "Hoje / Mês até agora" do Dashboard abrindo NA HORA.
+//
+// Antes, cada abertura (e cada atualização de 2 em 2 min) contava as vendas e buscava os anúncios
+// na Meta ali na frente do dono: com o banco lento, ficava em "Carregando vendas…" ou dava erro e
+// "não atualizava direito" (03/12/2026). Agora:
+//  - o último resultado fica guardado (config `painel_vendas`) e volta em milissegundos;
+//  - se tiver mais de 1 minuto, a conta nova roda em segundo plano e a tela pega na próxima busca;
+//  - o total de hoje e de ontem também vai para a tabela metricas_diarias (faturamento/vendas),
+//    a mesma que guarda os dias fechados — o widget e os relatórios leem os mesmos números.
+import { calcularVendas } from './vendasPeriodo';
+import { gastoAnunciosComManual } from './resumoDia';
+import { diaSp } from './relogioSp';
+
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const CHAVE = 'painel_vendas';
+export const IDADE_PARA_ATUALIZAR_MS = 60 * 1000;
+export const IDADE_MAXIMA_MS = 30 * 60 * 1000; // passou disso, a tela espera a conta nova
+const ANUNCIOS_TIMEOUT_MS = 8000;
+
+async function anunciosPorDia(env, supabase, since, until) {
+  const ads = await Promise.race([
+    gastoAnunciosComManual(env, supabase, since, until),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), ANUNCIOS_TIMEOUT_MS)),
+  ]);
+  return (d) => r2((Number(ads?.meta?.byDate?.[d]) || 0)
+    + (Number(ads?.meta?.byDateTaxable?.[d]) || 0) * 0.138
+    + (Number(ads?.tiktok?.byDate?.[d]) || 0)
+    + (Number(ads?.google?.byDate?.[d]) || 0));
+}
+
+/** Conta tudo de novo (vendas + anúncios + lucro). Lança se as vendas falharem. */
+export async function montarPainel(env, supabase, agora = new Date()) {
+  const vendas = await calcularVendas(supabase, agora);
+  let anuncios = null;
+  try {
+    const porDia = await anunciosPorDia(env, supabase, `${vendas.mes.mes}-01`, vendas.hoje.dia);
+    const hoje = porDia(vendas.hoje.dia);
+    const mes = r2(vendas.mes.dias.reduce((a, d) => a + porDia(d.dia), 0));
+    anuncios = { hoje, mes, lucroHoje: r2(vendas.hoje.faturamento - hoje), lucroMes: r2(vendas.mes.faturamento - mes) };
+    vendas.mes.dias = vendas.mes.dias.map((d) => ({ ...d, anuncios: porDia(d.dia) }));
+  } catch (e) {
+    console.warn('[painelVendas] Anúncios indisponíveis:', e?.message);
+  }
+  return { ...vendas, anuncios };
+}
+
+/** Guarda o painel e grava hoje/ontem na metricas_diarias. Falha de gravação não derruba nada. */
+export async function salvarPainel(supabase, painel) {
+  try {
+    const { error } = await supabase.from('config').upsert({ chave: CHAVE, valor: painel, updated_at: painel.atualizadoEm });
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    console.warn('[painelVendas] Não guardou o painel:', e?.message);
+  }
+  try {
+    const linhas = [painel.hoje, painel.ontem].filter((d) => d?.dia).map((d) => ({ dia: d.dia, faturamento: d.faturamento, vendas: d.vendas }));
+    const { error } = await supabase.from('metricas_diarias').upsert(linhas, { onConflict: 'dia' });
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    console.warn('[painelVendas] Não gravou hoje/ontem na metricas_diarias:', e?.message);
+  }
+}
+
+export async function lerPainelGuardado(supabase) {
+  try {
+    const { data, error } = await supabase.from('config').select('valor').eq('chave', CHAVE).limit(1);
+    if (error) return null;
+    const valor = data?.[0]?.valor;
+    return valor?.ok && valor?.atualizadoEm ? valor : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function atualizarPainel(env, supabase, agora = new Date()) {
+  const painel = await montarPainel(env, supabase, agora);
+  await salvarPainel(supabase, painel);
+  return painel;
+}
+
+/**
+ * O que a rota devolve: o guardado na hora (atualizando em segundo plano se tiver mais de 1 min) ou,
+ * sem nada guardado recente, a conta feita agora.
+ * @param {(p: Promise) => void} [emSegundoPlano] ctx.waitUntil da Cloudflare
+ */
+export async function obterPainel(env, supabase, { agora = new Date(), emSegundoPlano, forcar = false } = {}) {
+  const guardado = await lerPainelGuardado(supabase);
+  const idade = guardado ? agora.getTime() - Date.parse(guardado.atualizadoEm) : Infinity;
+  const mesmoDia = guardado?.hoje?.dia === diaSp(agora);
+
+  if (!forcar && guardado && mesmoDia && idade < IDADE_MAXIMA_MS) {
+    if (idade >= IDADE_PARA_ATUALIZAR_MS && emSegundoPlano) {
+      emSegundoPlano(atualizarPainel(env, supabase, agora).catch((e) => console.warn('[painelVendas] Atualização em segundo plano falhou:', e?.message)));
+      return { ...guardado, atualizando: true };
+    }
+    return { ...guardado, atualizando: false };
+  }
+  try {
+    return { ...(await atualizarPainel(env, supabase, agora)), atualizando: false };
+  } catch (e) {
+    // Banco lento: melhor mostrar o último guardado (com o horário) do que só um erro.
+    if (guardado && mesmoDia) return { ...guardado, atualizando: false, desatualizado: true };
+    throw e;
+  }
+}

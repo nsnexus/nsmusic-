@@ -1,19 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAdminAuthToken } from '@/lib/authClient';
 
-// Vendas do dia e acumulado do mês (src/lib/vendasPeriodo.js, rota /api/admin/vendas).
-// Lê só pedidos pagos, então responde rápido mesmo com o movimento alto, e atualiza sozinho.
+// Vendas do dia e acumulado do mês (src/lib/painelVendas.js, rota /api/admin/vendas).
+// A rota devolve o último resultado guardado na hora e recalcula em segundo plano; quando ela avisa
+// que está atualizando, a tela busca de novo em 15 s para pegar os números novos.
 
-const ATUALIZAR_MS = 2 * 60 * 1000;
+const ATUALIZAR_MS = 60 * 1000;
+const REBUSCAR_MS = 15 * 1000;
 const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataCurta = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 
-async function buscar(renovar = false) {
+async function buscar(renovar = false, forcar = false) {
   const token = await getAdminAuthToken(renovar);
-  return fetch('/api/admin/vendas', {
+  return fetch(`/api/admin/vendas${forcar ? '?forcar=1' : ''}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     cache: 'no-store',
     signal: AbortSignal.timeout(40000),
@@ -34,15 +36,19 @@ export default function VendasPainel() {
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(true);
 
-  const carregar = useCallback(async () => {
+  const rebuscar = useRef(null);
+  const carregar = useCallback(async (forcar = false, ehRebusca = false) => {
     setCarregando(true);
+    clearTimeout(rebuscar.current);
     try {
-      let res = await buscar();
-      if (res.status === 401) res = await buscar(true);
+      let res = await buscar(false, forcar);
+      if (res.status === 401) res = await buscar(true, forcar);
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error((json?.error || 'Não foi possível carregar as vendas.') + (json?.codigo ? ` (${json.codigo})` : ''));
       setDados(json);
-      setErro('');
+      setErro(json.desatualizado ? 'O banco está lento; mostrando a última conta guardada.' : '');
+      // Uma rebusca só: cada busca com o guardado velho dispara outra conta no servidor.
+      if (json.atualizando && !ehRebusca) rebuscar.current = setTimeout(() => carregar(false, true), REBUSCAR_MS);
     } catch (e) {
       setErro(e?.name === 'TimeoutError' ? 'As vendas demoraram para responder. Tente de novo.' : e.message);
     } finally {
@@ -52,8 +58,8 @@ export default function VendasPainel() {
 
   useEffect(() => {
     carregar();
-    const id = setInterval(carregar, ATUALIZAR_MS);
-    return () => clearInterval(id);
+    const id = setInterval(() => carregar(), ATUALIZAR_MS);
+    return () => { clearInterval(id); clearTimeout(rebuscar.current); };
   }, [carregar]);
 
   if (!dados) {
@@ -62,7 +68,7 @@ export default function VendasPainel() {
         {erro ? (
           <div role="alert" style={s.erro}>
             {erro}
-            <button type="button" onClick={carregar} style={s.botao}>Tentar de novo</button>
+            <button type="button" onClick={() => carregar(true)} style={s.botao}>Tentar de novo</button>
           </div>
         ) : <p style={s.carregando}>Carregando vendas…</p>}
       </section>
@@ -77,11 +83,11 @@ export default function VendasPainel() {
       <section style={s.card}>
         <div style={s.topo}>
           <h2 style={s.titulo}>Hoje</h2>
-          <button type="button" onClick={carregar} disabled={carregando} style={s.botao}>
-            {carregando ? 'Atualizando…' : `Atualizado às ${hora(dados.atualizadoEm)} · Atualizar`}
+          <button type="button" onClick={() => carregar(true)} disabled={carregando} style={s.botao}>
+            {carregando || dados.atualizando ? 'Atualizando…' : `Atualizado às ${hora(dados.atualizadoEm)} · Atualizar`}
           </button>
         </div>
-        {erro ? <p role="alert" style={s.erroPequeno}>{erro} Mostrando os últimos números carregados.</p> : null}
+        {erro ? <p role="alert" style={s.erroPequeno}>{erro}{dados.desatualizado ? '' : ' Mostrando os últimos números carregados.'}</p> : null}
         <div style={s.grade}>
           <Numero rotulo="Faturamento" valor={brl(hoje.faturamento)} destaque />
           <Numero rotulo="Vendas" valor={hoje.vendas} destaque />
