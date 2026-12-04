@@ -73,11 +73,15 @@ export async function GET(req, { params }) {
           // Uma consulta só, pelo id OU pelo número (antes eram duas em sequência).
           const refs = [order.id, order.orderNumber].filter((v) => v && /^[A-Za-z0-9_-]+$/.test(String(v)));
           if (refs.length > 0) {
-            const { data: rows } = await supabase
+            // O bônus nasce depois do principal: limitar pela data do pedido usa o índice de created_at
+            // e não lê a tabela inteira (essa consulta era a maior carga do banco em 03/12/2026 — ver
+            // supabase/migrations/20261203_indices_extras_orders.sql).
+            let q = supabase
               .from('orders')
               .select('id')
-              .or(refs.map((r) => `extras->>parentOrderId.eq.${r}`).join(','))
-              .limit(1);
+              .or(refs.map((r) => `extras->>parentOrderId.eq.${r}`).join(','));
+            if (order.createdAt) q = q.gte('created_at', order.createdAt);
+            const { data: rows } = await q.limit(1);
             if (rows && rows[0]?.id) relatedId = rows[0].id;
           }
         }
