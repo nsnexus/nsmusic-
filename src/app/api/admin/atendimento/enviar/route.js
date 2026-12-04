@@ -35,9 +35,10 @@ export async function POST(req) {
     const refs = [pedido.id, pedido.orderNumber].filter((r) => r && /^[A-Za-z0-9_-]+$/.test(String(r)));
     let filhos = [];
     if (supabase && refs.length > 0) {
-      const r = await supabase.from('orders').select('*').is('deleted_at', null)
-        .or(refs.map((ref) => `extras->>parentOrderId.eq.${ref}`).join(','))
-        .limit(10);
+      let qFilhos = supabase.from('orders').select('*').is('deleted_at', null)
+        .or(refs.map((ref) => `extras->>parentOrderId.eq.${ref}`).join(','));
+      if (pedido.createdAt) qFilhos = qFilhos.gte('created_at', pedido.createdAt);
+      const r = await qFilhos.limit(10);
       if (!r.error && Array.isArray(r.data)) filhos = r.data.map(mapSupabaseOrderToFirestore).filter(Boolean);
     }
     const pedidos = [pedido, ...filhos];
