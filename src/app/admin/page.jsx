@@ -226,7 +226,9 @@ export default function AdminDashboard() {
   const [salvandoNumero, setSalvandoNumero] = useState(false);
   const [msgNumero, setMsgNumero] = useState('');
 
-  const [sunoPrimaryProvider, setSunoPrimaryProvider] = useState('unifically');
+  // null = ainda não leu do banco. Antes começava em 'unifically': com o banco lento a leitura falhava
+  // e o painel mostrava Unifically como principal mesmo com a Kie salva (03/12/2026).
+  const [sunoPrimaryProvider, setSunoPrimaryProvider] = useState(null);
   const [salvandoProvider, setSalvandoProvider] = useState(false);
   const [msgProvider, setMsgProvider] = useState('');
   const [sunoWorkerHeartbeat, setSunoWorkerHeartbeat] = useState(null);
@@ -805,10 +807,22 @@ export default function AdminDashboard() {
   // Carrega o número salvo ao abrir o painel. Se nunca foi salvo, mostra o padrão do código, que
   // é o que as páginas do cliente estão usando de fato.
   useEffect(() => {
-    lerConfigSite().then((cfg) => {
+    let cancelado = false;
+    const lerComRetentativa = async () => {
+      for (let tentativa = 0; tentativa < 3; tentativa++) {
+        const cfg = await lerConfigSite();
+        if (cfg?.sunoPrimaryProvider || tentativa === 2) return cfg;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      return null;
+    };
+    lerComRetentativa().then((cfg) => {
+      if (cancelado) return;
       setNumeroSuporte(cfg?.whatsappSuporte || WHATSAPP_SUPORTE_PADRAO);
       if (cfg?.sunoPrimaryProvider) {
         setSunoPrimaryProvider(cfg.sunoPrimaryProvider);
+      } else {
+        setMsgProvider('Não consegui ler o provedor salvo agora (banco lento). Atualize a página em instantes.');
       }
       if (cfg?.contingencyMode !== undefined) {
         setContingencyMode(Boolean(cfg.contingencyMode));
@@ -817,6 +831,7 @@ export default function AdminDashboard() {
         setSunoWorkerHeartbeat(cfg.sunoWorkerHeartbeat);
       }
     });
+    return () => { cancelado = true; };
   }, []);
 
   const handleToggleContingencia = async () => {
@@ -857,7 +872,7 @@ export default function AdminDashboard() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMsgProvider(data.error || 'Não foi possível salvar.');
+        setMsgProvider(`${data.error || 'Não foi possível salvar.'} O banco pode estar lento: tente de novo em instantes.`);
         return;
       }
       setSunoPrimaryProvider(data.sunoPrimaryProvider);

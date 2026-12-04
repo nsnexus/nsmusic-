@@ -28,12 +28,11 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Supabase não configurado' }, { status: 500 });
     }
 
-    // Lê valor atual
-    const { data: currentRecord, error: readError } = await supabase
-      .from('config')
-      .select('valor')
-      .eq('chave', 'site')
-      .maybeSingle();
+    // Lê valor atual (banco lento: mais uma tentativa antes de desistir — sem a leitura não dá para
+    // salvar, senão apagaria o resto da configuração).
+    const lerAtual = () => supabase.from('config').select('valor').eq('chave', 'site').maybeSingle();
+    let { data: currentRecord, error: readError } = await lerAtual();
+    if (readError) ({ data: currentRecord, error: readError } = await lerAtual());
     if (readError) throw new Error(`Falha ao consultar configuração atual: ${readError.message}`);
 
     const currentValor = currentRecord?.valor || {};
