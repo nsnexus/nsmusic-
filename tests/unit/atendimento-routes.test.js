@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase-edge', () => ({
         is: () => q,
         neq: () => q,
         in: (col, v) => { c.filtros.push(['in', col, v]); return q; },
+        eq: (col, v) => { c.filtros.push(['eq', col, v]); return q; },
         or: (f) => { c.filtros.push(['or', f]); return q; },
         order: () => q,
         gte: (col, v) => { c.filtros.push(['gte', col, v]); return q; },
@@ -31,6 +32,13 @@ vi.mock('@/lib/supabase-edge', () => ({
   }),
 }));
 vi.mock('@/lib/supabaseDb', () => ({ getOrder: async () => pedidoMock }));
+let pixMock = null;
+let cobMock = null;
+vi.mock('@/lib/efi', () => ({
+  consultarPixPorE2e: async () => pixMock,
+  getChargeStatus: async () => cobMock,
+  pedidoDaDescricaoDaCobranca: (t) => (String(t || '').match(/Pedido NS Music\s+(\S+)/) || [])[1] || '',
+}));
 vi.mock('@/lib/whatsappAdm', async (orig) => ({
   ...(await orig()),
   carregarAdm: async () => ({ evolution: { tipo: 'evolution' }, config: {} }),
@@ -108,5 +116,37 @@ describe('POST /api/admin/atendimento/enviar', () => {
 
   it('valida o id', async () => {
     expect((await enviar({ orderId: 'a b' })).status).toBe(400);
+  });
+});
+
+describe('busca pelo ID do Pix (MED)', () => {
+  const e2e = 'E228964312026120400206IUef3617b6';
+  it('acha o pedido pela cobrança que recebeu o Pix', async () => {
+    pixMock = { e2e, txid: 'TXIDABCDEFGHIJKLMNOPQRSTUVWX', valor: 9.99, horario: '2026-12-04T00:20:00Z', pagadorNome: 'LARA', devolvido: 0 };
+    respostas = [
+      [{ order_id: 'ped-lara' }], // order_payment_intents
+      [{ id: 'ped-lara', order_number: 'NS-L', customer_name: 'Lara', payment_status: 'PAGO', audio_files: ['a'], created_at: '2026-12-04T00:10:00Z' }],
+      [],
+    ];
+    const json = await (await pedir(e2e)).json();
+    expect(json.tipo).toBe('pix');
+    expect(json.pix.valor).toBe(9.99);
+    expect(consultas[1].filtros).toContainEqual(['eq', 'id', 'ped-lara']);
+    expect(json.resultados[0].numero).toBe('NS-L');
+  });
+
+  it('Pix que a Efí não conhece', async () => {
+    pixMock = null;
+    const json = await (await pedir(e2e)).json();
+    expect(json.resultados).toEqual([]);
+    expect(json.aviso).toMatch(/não encontrou/);
+  });
+
+  it('sem registro da cobrança: usa a descrição da cobrança na Efí', async () => {
+    pixMock = { e2e, txid: 'TXIDABCDEFGHIJKLMNOPQRSTUVWX', valor: 16.9, horario: '', pagadorNome: '', devolvido: 0 };
+    cobMock = { solicitacaoPagador: 'Pedido NS Music ped-antigo' };
+    respostas = [[], [], [{ id: 'ped-antigo', payment_status: 'PAGO' }], []];
+    const json = await (await pedir(e2e)).json();
+    expect(json.resultados[0].id).toBe('ped-antigo');
   });
 });

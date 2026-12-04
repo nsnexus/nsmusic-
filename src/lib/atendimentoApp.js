@@ -18,6 +18,9 @@ export const COLUNAS_BUSCA = [
   'parent_order_id:extras->>parentOrderId', 'order_ref:extras->>orderRef',
   'is_second:extras->isSecondGeneration', 'origem:extras->>origem', 'paid_sku:extras->>paidSku',
   'paid_amount:extras->paidAmount', 'ajustes:extras->ajustesAplicados',
+  // Provas de entrega (pedido de devolução / MED): quando ouviu, abriu a entrega, recebeu os avisos.
+  'preview_listened_at', 'delivery_viewed_at:extras->>deliveryViewedAt',
+  'aviso_pagamento_em:extras->>paymentWhatsappSentAt', 'aviso_musica_em:extras->>whatsappSentAt',
 ].join(',');
 
 /**
@@ -28,6 +31,9 @@ export const COLUNAS_BUSCA = [
 export function classificarBusca(texto) {
   const q = String(texto || '').trim().slice(0, 80);
   if (!q) return { tipo: 'recentes' };
+  // ID do Pix (fim a fim), o que vem no comprovante e no pedido de devolução (MED) da Efí.
+  const e2e = q.replace(/\s+/g, '');
+  if (/^[Ee]\d{20}[A-Za-z0-9]{11}$/.test(e2e)) return { tipo: 'pix', valor: `E${e2e.slice(1)}` };
   const digitos = q.replace(/\D/g, '');
   const soNumero = /^[\d\s()+.-]+$/.test(q);
 
@@ -100,6 +106,10 @@ export function pedidoDaLinha(row) {
     paidSku: row.paid_sku || null,
     paidAmount: Number.isFinite(paidAmount) ? paidAmount : null,
     ajustesAplicados: Array.isArray(row.ajustes) ? row.ajustes : [],
+    previewListenedAt: row.preview_listened_at || null,
+    deliveryViewedAt: row.delivery_viewed_at || null,
+    avisoPagamentoEm: row.aviso_pagamento_em || null,
+    avisoMusicaEm: row.aviso_musica_em || null,
   };
 }
 
@@ -179,6 +189,13 @@ export function resumirPedido(p, { bonus = [], ajuste = null, pai = null } = {})
       }
       : null,
     letra: p.lyrics || '',
+    entrega: {
+      pagoEm: p.paidAt || null,
+      ouviuPreviaEm: p.previewListenedAt || null,
+      abriuEntregaEm: p.deliveryViewedAt || null,
+      avisoPagamentoEm: p.avisoPagamentoEm || null,
+      avisoMusicaEm: p.avisoMusicaEm || null,
+    },
   };
 }
 

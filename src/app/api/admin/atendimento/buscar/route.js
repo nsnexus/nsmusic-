@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { abrirRotaAdmin } from '@/lib/adminRoute';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { ajusteAindaGravando } from '@/lib/suporteChat';
+import { consultarPixPorE2e, getChargeStatus, pedidoDaDescricaoDaCobranca } from '@/lib/efi';
 import {
   COLUNAS_BUSCA, LIMITE_RESULTADOS, classificarBusca, filtroDaBusca, pedidoDaLinha, agruparResultados, resumirPedido,
 } from '@/lib/atendimentoApp';
@@ -23,12 +24,33 @@ export async function GET(req) {
     return NextResponse.json({ ok: true, tipo: busca.tipo, resultados: [] });
   }
 
+  // ID do Pix (comprovante / pedido de devolução MED): pergunta à Efí qual cobrança recebeu esse Pix
+  // e, pela cobrança, acha o pedido.
+  let pix = null;
+  let idDoPix = '';
+  if (busca.tipo === 'pix') {
+    try {
+      pix = await consultarPixPorE2e(busca.valor, env);
+    } catch (err) {
+      console.warn('[admin/atendimento/buscar] Efí não respondeu à consulta do Pix:', err?.efiStatus || err?.name);
+      return NextResponse.json({ error: 'A Efí não respondeu agora. Tente de novo em instantes.' }, { status: 502 });
+    }
+    if (!pix) {
+      return NextResponse.json({ ok: true, tipo: 'pix', resultados: [], aviso: 'A Efí não encontrou esse ID de Pix nesta conta.' });
+    }
+    idDoPix = await pedidoDoTxid(supabase, pix.txid, env);
+    if (!idDoPix) {
+      return NextResponse.json({ ok: true, tipo: 'pix', pix, resultados: [], aviso: 'O Pix existe na Efí, mas não achei o pedido ligado a ele.' });
+    }
+  }
+
   try {
     let q = supabase.from('orders').select(COLUNAS_BUSCA)
       .is('deleted_at', null)
       .neq('production_status', 'CONFIG');
     const filtro = filtroDaBusca(busca);
-    if (filtro) q = q.or(filtro);
+    if (idDoPix) q = q.eq('id', idDoPix);
+    else if (filtro) q = q.or(filtro);
     else q = q.in('payment_status', ['PAGO', 'PAGAMENTO_APROVADO']);
     const { data, error } = await q.order('created_at', { ascending: false }).limit(LIMITE_RESULTADOS);
     if (error) throw new Error(error.message || 'falha na busca');
@@ -61,9 +83,29 @@ export async function GET(req) {
       ajuste: ajusteAindaGravando(principal, agora),
     }));
 
-    return NextResponse.json({ ok: true, tipo: busca.tipo, resultados }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ ok: true, tipo: busca.tipo, ...(pix ? { pix } : {}), resultados }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('[admin/atendimento/buscar] Erro:', err?.message);
     return NextResponse.json({ error: 'A busca falhou. Tente de novo.' }, { status: 500 });
+  }
+}
+
+// txid da cobrança → pedido: tabela das cobranças, depois a cobrança atual do pedido e, por último,
+// a descrição que a própria cobrança guarda na Efí ("Pedido NS Music <id>").
+async function pedidoDoTxid(supabase, txid, env) {
+  if (!txid || !/^[A-Za-z0-9]{26,35}$/.test(txid)) return '';
+  try {
+    const r = await supabase.from('order_payment_intents').select('order_id').eq('txid', txid).limit(1);
+    if (r.data?.[0]?.order_id) return String(r.data[0].order_id);
+  } catch (e) { /* segue para a próxima forma */ }
+  try {
+    const r = await supabase.from('orders').select('id').eq('extras->>paymentIntentId', txid).limit(1);
+    if (r.data?.[0]?.id) return String(r.data[0].id);
+  } catch (e) { /* segue */ }
+  try {
+    const cob = await getChargeStatus(txid, env);
+    return pedidoDaDescricaoDaCobranca(cob?.solicitacaoPagador);
+  } catch (e) {
+    return '';
   }
 }

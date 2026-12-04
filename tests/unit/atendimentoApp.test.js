@@ -18,6 +18,11 @@ describe('classificarBusca', () => {
     expect(classificarBusca('a')).toEqual({ tipo: 'curto' });
   });
 
+  it('reconhece o ID do Pix do comprovante / pedido de devolução (MED)', () => {
+    expect(classificarBusca('E22896431202612040020 6IUef3617b6')).toEqual({ tipo: 'pix', valor: 'E228964312026120400206IUef3617b6' });
+    expect(classificarBusca('e228964312026120400206IUef3617b6').tipo).toBe('pix');
+  });
+
   it('nunca deixa passar caractere que quebra o filtro do banco', () => {
     const b = classificarBusca('ana),or(id.neq.0');
     expect(filtroDaBusca(b)).not.toMatch(/[()]/);
@@ -63,6 +68,11 @@ describe('resumirPedido', () => {
     const p = pedidoDaLinha(linha({ ajustes: [{ tipo: 'letra', ok: true, pagoEm: '2026-12-01T13:00:00Z' }] }));
     const r = resumirPedido(p, { ajuste: { atrasado: true } });
     expect(r.ajuste).toMatchObject({ tipo: 'letra', gravando: true, atrasado: true });
+  });
+
+  it('mostra as provas de entrega', () => {
+    const r = resumirPedido(pedidoDaLinha(linha({ paid_at: '2026-12-03T21:20:00Z', preview_listened_at: '2026-12-03T21:00:00Z', delivery_viewed_at: '2026-12-03T21:22:00Z' })));
+    expect(r.entrega).toMatchObject({ pagoEm: '2026-12-03T21:20:00Z', ouviuPreviaEm: '2026-12-03T21:00:00Z', abriuEntregaEm: '2026-12-03T21:22:00Z', avisoPagamentoEm: null });
   });
 
   it('telefone inválido não vira link de WhatsApp', () => {

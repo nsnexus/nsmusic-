@@ -18,6 +18,8 @@ export default function AtendimentoPage() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [curto, setCurto] = useState(false);
+  const [pix, setPix] = useState(null);
+  const [aviso2, setAviso2] = useState('');
   const [semLogin, setSemLogin] = useState(false);
   const [aberto, setAberto] = useState('');
   const [tocando, setTocando] = useState('');
@@ -64,6 +66,8 @@ export default function AtendimentoPage() {
         if (!json || controle.signal.aborted) return;
         setResultados(json.resultados || []);
         setCurto(json.tipo === 'curto');
+        setPix(json.pix || null);
+        setAviso2(json.aviso || '');
         const lista = json.resultados || [];
         setAberto((atual) => (lista.length === 1 ? lista[0].id : lista.some((p) => p.id === atual) ? atual : ''));
       } catch (err) {
@@ -157,7 +161,7 @@ export default function AtendimentoPage() {
         <div style={{ position: 'relative' }}>
           <Search size={18} color={fraco} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
           <input id="busca-atendimento" ref={buscaRef} type="search" enterKeyHint="search" autoComplete="off" autoFocus
-            value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Pedido, telefone ou nome"
+            value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Pedido, telefone, nome ou ID do Pix"
             style={{ width: '100%', boxSizing: 'border-box', height: '50px', padding: '0 44px', borderRadius: '14px', border: '1px solid #334155', background: '#111c33', color: texto, fontSize: '16px', outline: 'none' }} />
           {termo && (
             <button type="button" aria-label="Limpar busca" onClick={() => { setTermo(''); buscaRef.current?.focus(); }}
@@ -177,7 +181,18 @@ export default function AtendimentoPage() {
             {erro} <button type="button" onClick={() => setRecarga((n) => n + 1)} style={{ marginLeft: '6px', background: 'transparent', border: 'none', color: '#fff', fontWeight: 800, textDecoration: 'underline' }}>Tentar de novo</button>
           </div>
         )}
-        {!carregando && !erro && resultados.length === 0 && (
+        {!carregando && pix && (
+          <div style={{ padding: '12px', borderRadius: '12px', background: '#0f2a1d', border: '1px solid #166534', color: '#bbf7d0', fontSize: '0.88rem', lineHeight: 1.5 }}>
+            <strong>Pix encontrado na Efí</strong><br />
+            {`R$ ${Number(pix.valor || 0).toFixed(2).replace('.', ',')}`} · {pix.horario ? new Date(pix.horario).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''}
+            {pix.pagadorNome ? <><br />Pagador: {pix.pagadorNome}</> : null}
+            {pix.devolvido > 0 ? <><br /><span style={{ color: '#fca5a5' }}>Já devolvido: R$ {pix.devolvido.toFixed(2).replace('.', ',')}</span></> : null}
+          </div>
+        )}
+        {!carregando && aviso2 && (
+          <div role="status" style={{ padding: '12px', borderRadius: '12px', background: '#3b2f0b', color: '#fde68a', fontSize: '0.88rem' }}>{aviso2}</div>
+        )}
+        {!carregando && !erro && !aviso2 && resultados.length === 0 && (
           <p style={{ color: fraco, textAlign: 'center', padding: '30px 0' }}>
             {curto ? 'Digite pelo menos 2 letras ou 4 números.' : 'Nenhum pedido encontrado.'}
           </p>
