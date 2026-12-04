@@ -67,6 +67,28 @@ function LinhaFaixa({ faixa, tocando, onTocar, avisar }) {
   );
 }
 
+// O que mostra que o cliente recebeu: útil para responder pedido de devolução (MED) da Efí.
+function ProvasDeEntrega({ entrega, pago }) {
+  if (!entrega || !pago) return null;
+  const linhas = [
+    ['Pagou', entrega.pagoEm],
+    ['Ouviu a prévia', entrega.ouviuPreviaEm],
+    ['Abriu a página da música', entrega.abriuEntregaEm],
+    ['Aviso de pagamento no WhatsApp', entrega.avisoPagamentoEm],
+    ['Aviso de música pronta no WhatsApp', entrega.avisoMusicaEm],
+  ];
+  return (
+    <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '12px', background: '#0b1324', border: `1px solid ${cores.borda}`, fontSize: '0.8rem', lineHeight: 1.6 }}>
+      <div style={{ fontWeight: 800, color: cores.texto, marginBottom: '2px' }}>Entrega</div>
+      {linhas.map(([rotulo, quando]) => (
+        <div key={rotulo} style={{ color: quando ? '#bbf7d0' : cores.fraco }}>
+          {quando ? '✓' : '—'} {rotulo}{quando ? `: ${dataCurta(quando)}` : ''}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar, onMandar, avisar }) {
   const [confirmando, setConfirmando] = useState(false);
   const [mandando, setMandando] = useState(false);
@@ -134,6 +156,8 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
               }
             </p>
           )}
+
+          <ProvasDeEntrega entrega={pedido.entrega} pago={pedido.pago} />
 
           <div style={{ marginTop: '10px' }}>
             {faixas.length === 0 && <p style={{ color: cores.fraco, fontSize: '0.85rem', margin: '8px 0' }}>Nenhuma faixa gerada ainda.</p>}

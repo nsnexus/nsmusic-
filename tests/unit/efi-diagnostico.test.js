@@ -54,3 +54,25 @@ describe('diagnosticarEfi com 5xx', () => {
     expect(r.etapas[0].motivo).toContain('Efí respondeu 503');
   }, 15000);
 });
+
+describe('consultarPixPorE2e', () => {
+  it('lê txid, valor, pagador e devoluções do Pix', async () => {
+    const { consultarPixPorE2e } = await import('../../src/lib/efi.js');
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      const { path } = JSON.parse(init.body);
+      if (path === '/oauth/token') return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }), { status: 200 });
+      expect(path).toBe('/v2/pix/E228964312026120400206IUef3617b6');
+      return new Response(JSON.stringify({ endToEndId: 'E228964312026120400206IUef3617b6', txid: 'TX1234567890123456789012345', valor: '9.99', horario: '2026-12-04T00:20:00Z', pagador: { nome: 'LARA', cpf: '***' }, devolucoes: [{ valor: '9.99', status: 'EM_PROCESSAMENTO' }] }), { status: 200 });
+    }));
+    const r = await consultarPixPorE2e('E22896431202612040020 6IUef3617b6', env);
+    expect(r).toEqual({ e2e: 'E228964312026120400206IUef3617b6', txid: 'TX1234567890123456789012345', valor: 9.99, horario: '2026-12-04T00:20:00Z', pagadorNome: 'LARA', devolvido: 9.99 });
+  });
+
+  it('ID inválido não consulta nada', async () => {
+    const { consultarPixPorE2e } = await import('../../src/lib/efi.js');
+    const f = vi.fn();
+    vi.stubGlobal('fetch', f);
+    expect(await consultarPixPorE2e('abc', env)).toBeNull();
+    expect(f).not.toHaveBeenCalled();
+  });
+});

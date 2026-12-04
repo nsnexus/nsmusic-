@@ -225,6 +225,55 @@ export async function getChargeStatus(txid, env) {
   return res.json();
 }
 
+/** ID do Pix (fim a fim) no formato do Bacen: E + ISPB (8) + data/hora (12) + 11 caracteres. */
+export function normalizarE2e(texto) {
+  const limpo = String(texto || '').replace(/\s+/g, '');
+  return /^[Ee]\d{20}[A-Za-z0-9]{11}$/.test(limpo) ? `E${limpo.slice(1)}` : '';
+}
+
+/**
+ * Pix recebido, pelo ID fim a fim (o que aparece no comprovante do cliente e nos pedidos de
+ * devolução/MED da Efí). Somente leitura. Devolve null quando a Efí não conhece esse Pix.
+ * @returns {Promise<{e2e:string, txid:string, valor:number, horario:string, pagadorNome:string, devolvido:number} | null>}
+ */
+export async function consultarPixPorE2e(e2e, env) {
+  const id = normalizarE2e(e2e);
+  if (!id) return null;
+  const accessToken = await getAccessToken(env);
+  const res = await fetchWithRetry(
+    `${getBaseUrl(env)}/v2/pix/${id}`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10000) },
+    2,
+    getRelayFetch(env)
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const texto = await res.text().catch(() => '');
+    if (res.status === 400 && /nao_encontrad|não encontrad/i.test(texto)) return null;
+    const err = new Error(`Falha ao consultar Pix na Efí (HTTP ${res.status})`);
+    err.efiStatus = res.status;
+    throw err;
+  }
+  const d = await res.json();
+  const devolvido = (Array.isArray(d.devolucoes) ? d.devolucoes : [])
+    .filter((x) => x?.status !== 'NAO_REALIZADO')
+    .reduce((t, x) => t + (Number(x?.valor) || 0), 0);
+  return {
+    e2e: d.endToEndId || id,
+    txid: d.txid || '',
+    valor: Number(d.valor) || 0,
+    horario: d.horario || '',
+    pagadorNome: d.pagador?.nome || '',
+    devolvido: Math.round(devolvido * 100) / 100,
+  };
+}
+
+/** O pedido que aparece no "solicitacaoPagador" da cobrança ("Pedido NS Music <id>"). */
+export function pedidoDaDescricaoDaCobranca(texto) {
+  const m = String(texto || '').match(/Pedido NS Music\s+([A-Za-z0-9_-]{4,80})/);
+  return m ? m[1] : '';
+}
+
 /**
  * Consulta (somente leitura) o webhook registrado na chave Pix.
  *
