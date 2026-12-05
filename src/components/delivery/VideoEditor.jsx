@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
 import SortablePhotoGrid from './SortablePhotoGrid';
 import { AddonCheckout, EditorSection, ShareLinks, TrackPicker } from './EditorParts';
@@ -112,16 +112,29 @@ export default function VideoEditor({ order, orderId, access, existingPhotos, fi
   const prevFilesLength = useRef(total);
   // "Refazer meu vídeo": abre o editor de novo SEM apagar o vídeo atual do pedido. O novo só
   // substitui o antigo quando terminar de gerar; se o cliente desistir, o atual continua lá.
-  const [refazendo, setRefazendo] = useState(false);
+  // A escolha fica guardada no aparelho (com o vídeo que estava pronto): antes, ao atualizar a página
+  // o cliente caía de volta no vídeo antigo e achava que o "Refazer" não tinha funcionado (04/12/2026).
+  // Some sozinha quando o vídeo novo fica pronto (outro endereço) ou em "Voltar ao meu vídeo".
   const [confirmando, setConfirmando] = useState(null); // 'refazer' | 'cancelar' | null
   const videoAtual = order?.videoUrl || '';
-  const ultimoVideo = useRef(videoAtual);
+  const chaveRefazer = `nsm_refazer_video_${orderId || ''}`;
+  const [marcaRefazer, setMarcaRefazer] = useState('');
   useEffect(() => {
-    if (videoAtual !== ultimoVideo.current) {
-      ultimoVideo.current = videoAtual;
-      setRefazendo(false);
-    }
-  }, [videoAtual]);
+    try { setMarcaRefazer(window.localStorage.getItem(chaveRefazer) || ''); } catch (e) { /* sem armazenamento */ }
+  }, [chaveRefazer]);
+  const setRefazendo = useCallback((ligar) => {
+    const valor = ligar ? (videoAtual || '1') : '';
+    setMarcaRefazer(valor);
+    try {
+      if (valor) window.localStorage.setItem(chaveRefazer, valor);
+      else window.localStorage.removeItem(chaveRefazer);
+    } catch (e) { /* sem armazenamento: vale só nesta visita */ }
+  }, [chaveRefazer, videoAtual]);
+  useEffect(() => {
+    // Vídeo novo pronto (endereço diferente do que estava quando pediu para refazer): volta ao normal.
+    if (marcaRefazer && videoAtual && marcaRefazer !== '1' && marcaRefazer !== videoAtual) setRefazendo(false);
+  }, [marcaRefazer, videoAtual, setRefazendo]);
+  const refazendo = Boolean(marcaRefazer);
   const mostrarVideoPronto = Boolean(videoAtual) && !refazendo;
 
   // Auto-scroll suave após selecionar novas fotos para orientar o cliente
