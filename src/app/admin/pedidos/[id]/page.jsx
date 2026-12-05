@@ -967,9 +967,11 @@ export default function OrderDetailsAdmin() {
     }
 
     try {
+      // O token marca a versão como pedida pelo painel (histórico: você x bot).
+      const tokenAdmin = await getAdminAuthToken().catch(() => null);
       const response = await fetch('/api/suno/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(tokenAdmin ? { Authorization: `Bearer ${tokenAdmin}` } : {}) },
         body: JSON.stringify({
           prompt: lyrics,
           tags: tagsFinal,

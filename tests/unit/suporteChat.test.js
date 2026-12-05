@@ -325,3 +325,28 @@ describe('enviar_musicas com ajuste pago ainda gravando', () => {
     expect(r.aguardar).toBeUndefined();
   });
 });
+
+describe('nova versão de ajuste pago que não chegou sozinha', () => {
+  it('enquanto grava, puxa o resultado do provedor e mostra a versão nova quando entrar', async () => {
+    const { getOrder } = await import('@/lib/supabaseDb');
+    const { acaoNovaVersao, assinaturaAudio } = await import('@/lib/suporteChat');
+    const antes = { ...pago, audioFiles: ['https://x/antiga.mp3'], productionStatus: 'GERANDO_AUDIO', sunoTaskId: 'tarefa-ajuste', sunoRequestedAt: new Date(Date.now() - 5 * 60000).toISOString(), ajustesAplicados: [] };
+    const assinatura = assinaturaAudio(antes);
+    antes.ajustesAplicados = [{ ok: true, taskId: 'tarefa-ajuste', assinaturaAntes: assinatura, pagoEm: new Date().toISOString() }];
+    const depois = { ...antes, audioFiles: ['https://x/nova.mp3'], productionStatus: 'AUDIO_GERADO' };
+    getOrder.mockResolvedValueOnce(antes).mockResolvedValueOnce(depois);
+    const puxarResultado = vi.fn(async () => true);
+    const r = await acaoNovaVersao(antes.id, assinatura, {}, { puxarResultado });
+    expect(puxarResultado).toHaveBeenCalledWith(antes, {});
+    expect(r.pronto).toBe(true);
+  });
+
+  it('ainda gravando: não está pronta e devolve a tarefa', async () => {
+    const { getOrder } = await import('@/lib/supabaseDb');
+    const { acaoNovaVersao, assinaturaAudio } = await import('@/lib/suporteChat');
+    const antes = { ...pago, productionStatus: 'GERANDO_AUDIO', sunoTaskId: 't2' };
+    getOrder.mockResolvedValueOnce(antes);
+    const r = await acaoNovaVersao(antes.id, assinaturaAudio(antes), {}, { puxarResultado: async () => false });
+    expect(r).toEqual({ pronto: false, taskId: 't2' });
+  });
+});

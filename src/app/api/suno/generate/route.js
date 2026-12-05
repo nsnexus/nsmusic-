@@ -107,6 +107,25 @@ export async function POST(req) {
       return NextResponse.json({ error: result.error }, { status: result.status || 502 });
     }
 
+    // Quem pediu esta versão: o painel manda o token do admin. Fica no pedido para o atendimento
+    // saber se a versão nova foi pedida pelo dono ou pelo bot (05/12/2026). Nunca derruba a geração.
+    if (orderId && req.headers.get('authorization')) {
+      try {
+        const { requireAdmin } = await import('@/lib/auth');
+        const admin = await requireAdmin(req, env);
+        if (admin?.ok) {
+          const { getOrder, updateOrder } = await import('@/lib/supabaseDb');
+          const atual = await getOrder(orderId, env);
+          const lista = Array.isArray(atual?.geracoesPeloPainel) ? atual.geracoesPeloPainel : [];
+          await updateOrder(orderId, {
+            geracoesPeloPainel: [...lista, { taskId: result.taskId, em: new Date().toISOString() }].slice(-20),
+          }, env);
+        }
+      } catch (e) {
+        console.warn('[suno/generate] Não registrou a origem (painel):', e?.message);
+      }
+    }
+
     return NextResponse.json({
       taskId: result.taskId,
       status: 'PROCESSING',

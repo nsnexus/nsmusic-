@@ -68,7 +68,12 @@ export async function GET(req) {
             try {
               const { getOrder } = await import('@/lib/supabaseDb');
               const orderData = await getOrder(targetOrderId, env);
-              if (orderData && (!orderData.audioUrl || !orderData.whatsappSent)) {
+              // Também quando o pedido ainda espera ESTA gravação (ajuste pago / regeração de um
+              // pedido que já tinha música e aviso enviado): antes só sincronizava pedido sem áudio,
+              // e a versão nova de um ajuste ficava só na tarefa (05/12/2026).
+              const esperandoEstaTarefa = String(orderData?.productionStatus || '').toUpperCase().includes('GERANDO')
+                && (!orderData?.sunoTaskId || orderData.sunoTaskId === effectiveTaskId || orderData.sunoTaskId === taskId);
+              if (orderData && (!orderData.audioUrl || !orderData.whatsappSent || esperandoEstaTarefa)) {
                 const updatePromise = updateTaskResult(effectiveTaskId, task.result, targetOrderId, env);
                 let ctx = null;
                 try {

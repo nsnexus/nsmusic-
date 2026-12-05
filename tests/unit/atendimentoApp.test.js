@@ -116,3 +116,16 @@ describe('compartilharFaixa', () => {
     expect(r).toBe('toque_de_novo');
   });
 });
+
+describe('historicoDeVersoes', () => {
+  it('diz se a versão atual foi pedida pelo bot ou pelo painel', async () => {
+    const { historicoDeVersoes } = await import('../../src/lib/atendimentoApp.js');
+    const base = { sunoRequestedAt: '2026-12-05T08:00:00Z', productionStatus: 'AUDIO_GERADO', sunoProvider: 'kie' };
+    const bot = historicoDeVersoes({ ...base, sunoTaskId: 't-bot', ajustesAplicados: [{ taskId: 't-bot', tipo: 'letra', pagoEm: '2026-12-05T13:49:00Z', ok: true }] });
+    expect(bot.atual).toMatchObject({ por: 'bot', tipo: 'letra', em: '2026-12-05T13:49:00Z', provedor: 'kie' });
+    const painel = historicoDeVersoes({ ...base, sunoTaskId: 't-p', geracoesPeloPainel: [{ taskId: 't-p', em: '2026-12-05T15:00:00Z' }], ajustesAplicados: [{ taskId: 't-bot', tipo: 'letra', pagoEm: '2026-12-05T13:49:00Z', ok: true }] });
+    expect(painel.atual.por).toBe('painel');
+    expect(painel.pedidos.map((v) => v.por)).toEqual(['painel', 'bot']);
+    expect(historicoDeVersoes({ ...base, sunoTaskId: 'outra' }).atual.por).toBe('cliente');
+  });
+});

@@ -330,3 +330,26 @@ describe('GET /api/suno/status com tarefa da Salpx', () => {
     }
   });
 });
+
+describe('GET /api/suno/status com a gravação de um ajuste já concluída na tarefa', () => {
+  it('grava a versão nova no pedido mesmo ele já tendo música e aviso enviado', async () => {
+    store = {};
+    const { updateTaskResult } = await import('@/lib/db');
+    updateTaskResult.mockClear();
+    store['t-ajuste'] = { status: 'COMPLETED', orderId: 'ped-aj', provider: 'kie', result: { tracks: [{ audio_url: 'https://cdn1.suno.ai/nova.mp3' }] } };
+    store['ped-aj'] = { audioUrl: 'https://r2/antiga.mp3', whatsappSent: true, productionStatus: 'GERANDO_AUDIO', sunoTaskId: 't-ajuste' };
+    const res = await GET(new Request('https://nsmusic.com.br/api/suno/status?taskId=t-ajuste&orderId=ped-aj'));
+    expect((await res.json()).status).toBe('COMPLETED');
+    expect(updateTaskResult).toHaveBeenCalledWith('t-ajuste', expect.anything(), 'ped-aj', expect.anything());
+  });
+
+  it('pedido já com a música desta tarefa: não regrava', async () => {
+    store = {};
+    const { updateTaskResult } = await import('@/lib/db');
+    updateTaskResult.mockClear();
+    store['t-ok'] = { status: 'COMPLETED', orderId: 'ped-ok', result: { tracks: [{ audio_url: 'https://x/a.mp3' }] } };
+    store['ped-ok'] = { audioUrl: 'https://r2/a.mp3', whatsappSent: true, productionStatus: 'AUDIO_GERADO', sunoTaskId: 't-ok' };
+    await GET(new Request('https://nsmusic.com.br/api/suno/status?taskId=t-ok&orderId=ped-ok'));
+    expect(updateTaskResult).not.toHaveBeenCalled();
+  });
+});
