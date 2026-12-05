@@ -21,6 +21,8 @@ export const COLUNAS_BUSCA = [
   // Provas de entrega (pedido de devolução / MED): quando ouviu, abriu a entrega, recebeu os avisos.
   'preview_listened_at', 'delivery_viewed_at:extras->>deliveryViewedAt',
   'aviso_pagamento_em:extras->>paymentWhatsappSentAt', 'aviso_musica_em:extras->>whatsappSentAt',
+  // Quem pediu cada versão (bot por ajuste pago × dono pelo painel × cliente no site).
+  'suno_task_id', 'suno_requested_at', 'suno_provider', 'painel:extras->geracoesPeloPainel',
 ].join(',');
 
 /**
@@ -110,6 +112,34 @@ export function pedidoDaLinha(row) {
     deliveryViewedAt: row.delivery_viewed_at || null,
     avisoPagamentoEm: row.aviso_pagamento_em || null,
     avisoMusicaEm: row.aviso_musica_em || null,
+    sunoTaskId: row.suno_task_id || null,
+    sunoRequestedAt: row.suno_requested_at || null,
+    sunoProvider: row.suno_provider || null,
+    geracoesPeloPainel: Array.isArray(row.painel) ? row.painel : [],
+  };
+}
+
+/**
+ * Quem pediu as versões: o bot (ajuste pago no chat) ou o dono (painel). A atual vem primeiro.
+ * @returns {{ atual: {por:string, tipo:string, em:string|null, gerando:boolean, provedor:string|null}, pedidos: Array }}
+ */
+export function historicoDeVersoes(p) {
+  const bot = (p.ajustesAplicados || []).filter(Boolean).map((a) => ({
+    por: 'bot', tipo: a.tipo || 'ajuste', em: a.pagoEm || null, taskId: a.taskId || null, ok: a.ok !== false, motivo: a.motivo || null,
+  }));
+  const painel = (p.geracoesPeloPainel || []).filter(Boolean).map((g) => ({ por: 'painel', tipo: 'nova versão', em: g.em || null, taskId: g.taskId || null, ok: true }));
+  const pedidos = [...bot, ...painel].sort((a, b) => String(b.em || '').localeCompare(String(a.em || ''))).slice(0, 6);
+  const daAtual = pedidos.find((x) => x.taskId && x.taskId === p.sunoTaskId);
+  const gerando = /GERANDO/.test(String(p.productionStatus || '').toUpperCase());
+  return {
+    atual: {
+      por: daAtual?.por || 'cliente',
+      tipo: daAtual?.tipo || 'criação no site',
+      em: daAtual?.em || p.sunoRequestedAt || null,
+      gerando,
+      provedor: p.sunoProvider || null,
+    },
+    pedidos,
   };
 }
 
@@ -189,6 +219,7 @@ export function resumirPedido(p, { bonus = [], ajuste = null, pai = null } = {})
       }
       : null,
     letra: p.lyrics || '',
+    versoes: historicoDeVersoes(p),
     entrega: {
       pagoEm: p.paidAt || null,
       ouviuPreviaEm: p.previewListenedAt || null,

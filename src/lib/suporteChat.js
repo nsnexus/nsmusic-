@@ -9,6 +9,7 @@
 //   - ajuste pago: ajustePago.js, aplicado por applyPaymentApproval quando a Efí confirma.
 
 import { runGeminiWithFailover } from './gemini.js';
+import { readEnvValue } from './envValue.js';
 import { classificarIntencao } from './agentSuporte.js';
 import { conferirPagamento } from './agentTools.js';
 import { criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, assinaturaAudio } from './ajustePago.js';
@@ -502,19 +503,55 @@ export async function acaoAjustePago(orderId, txid, env) {
   };
 }
 
+// Pergunta ao provedor pela gravação em andamento (mesma rota que o painel consulta ao gerar).
+// Só a cada ~1 min por pedido e só depois de 1 min de gravação. Nunca lança.
+const ultimaConsultaPorPedido = new Map();
+async function puxarResultadoDaGeracao(pedido, env) {
+  try {
+    const desde = Date.parse(pedido.sunoRequestedAt || 0) || 0;
+    if (Date.now() - desde < 60 * 1000) return false;
+    const ultima = ultimaConsultaPorPedido.get(pedido.id) || 0;
+    if (Date.now() - ultima < 50 * 1000) return false;
+    ultimaConsultaPorPedido.set(pedido.id, Date.now());
+    const { resolverSiteUrl } = await import('./siteUrl.js');
+    const base = resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'));
+    const qs = new URLSearchParams({ taskId: pedido.sunoTaskId, orderId: pedido.id });
+    const res = await fetch(`${base}/api/suno/status?${qs}`, { signal: AbortSignal.timeout(20000) });
+    const r = await res.json().catch(() => ({}));
+    return r?.status === 'COMPLETED';
+  } catch (err) {
+    console.warn('[suporteChat] Não consegui consultar a gravação do ajuste:', err?.name);
+    return false;
+  }
+}
+
 /** Polling da nova versão depois de um ajuste pago. */
-export async function acaoNovaVersao(orderId, assinatura, env) {
-  const pedido = await getOrder(orderId, env);
+export async function acaoNovaVersao(orderId, assinatura, env, deps = {}) {
+  let pedido = await getOrder(orderId, env);
   if (!pedido) return { pronto: false };
+  let gerando = String(pedido.productionStatus || '').toUpperCase().includes('GERANDO');
+  // Enquanto grava, puxa o resultado direto do provedor, como o painel faz ao gerar (05/12/2026:
+  // ajuste pago às 10:49 continuava "gravando" 2 h depois — o aviso da Kie não chegou e ninguém
+  // perguntava por ele). A rota de status grava a música no pedido quando ela estiver pronta.
+  if (gerando && pedido.sunoTaskId) {
+    const puxar = deps.puxarResultado || puxarResultadoDaGeracao;
+    if (await puxar(pedido, env)) {
+      pedido = (await getOrder(orderId, env)) || pedido;
+      gerando = String(pedido.productionStatus || '').toUpperCase().includes('GERANDO');
+    }
+  }
   const atual = assinaturaAudio(pedido);
-  const gerando = String(pedido.productionStatus || '').toUpperCase().includes('GERANDO');
-  if (!atual || atual === assinatura || gerando) return { pronto: false };
-  // Só é "nova versão" se o áudio do pedido veio da gravação que ESTE ajuste pediu. Áudio que mudou
-  // por outro motivo (arquivamento, outra tarefa) não pode ser mostrado como a versão ajustada
-  // (26/11/2026: o cliente ouviu a música antiga como se fosse a nova).
+  if (!atual || atual === assinatura || gerando) return { pronto: false, taskId: pedido.sunoTaskId || null };
+  // Só é "nova versão" se o áudio do pedido veio da gravação que ESTE ajuste pediu (ou da nova
+  // tentativa automática dela). Áudio que mudou por outro motivo (arquivamento, outra tarefa) não
+  // pode ser mostrado como a versão ajustada (26/11/2026: o cliente ouviu a antiga como nova).
   const ajuste = (Array.isArray(pedido.ajustesAplicados) ? pedido.ajustesAplicados : [])
     .slice().reverse().find((a) => a?.ok && a.assinaturaAntes === assinatura);
-  if (ajuste?.taskId && pedido.sunoTaskId && pedido.sunoTaskId !== ajuste.taskId) return { pronto: false };
+  if (ajuste?.taskId && pedido.sunoTaskId && pedido.sunoTaskId !== ajuste.taskId) {
+    const { resolveLatestTaskId } = await import('./suno.js');
+    const ultima = await resolveLatestTaskId(ajuste.taskId, env).catch(() => ajuste.taskId);
+    if (ultima !== pedido.sunoTaskId) return { pronto: false };
+  }
   return {
     pronto: true,
     mensagens: [

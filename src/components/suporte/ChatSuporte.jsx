@@ -9,6 +9,7 @@ import { useNovaMusica } from './useNovaMusica';
 import { FUNDO_CHAT } from './papelDeParede';
 import { useHistorico } from './useHistorico';
 import { useAguardar } from './useAguardar';
+import AguardandoGravacao from './AguardandoGravacao';
 import { isInAppBrowser } from '@/lib/inAppBrowser';
 
 // Chat de suporte do site (/suporte), com cara de WhatsApp. Toda decisão fica no servidor
@@ -44,6 +45,7 @@ export default function ChatSuporte({ pedidoInicial }) {
   const [modo, setModo] = useState(null);
   const [digitando, setDigitando] = useState(false);
   const [aguardar, setAguardar] = useState(null);
+  const [avisoGravandoFechado, setAvisoGravandoFechado] = useState(false);
   const [opcoesDe, setOpcoesDe] = useState(null);
   const contador = useRef(0);
   const pedidosDoNumero = useRef([]);
@@ -150,6 +152,7 @@ export default function ChatSuporte({ pedidoInicial }) {
       if (data.aguardar) {
         if (data.aguardar.tipo === 'pagamento' && data.aguardar.kind === 'ajuste') historico.marcar('ajuste_pix');
         setAguardar(data.aguardar);
+        if (data.aguardar.tipo === 'musica') setAvisoGravandoFechado(false);
       }
       return data;
     } catch (_) {
@@ -322,7 +325,8 @@ export default function ChatSuporte({ pedidoInicial }) {
   return (
     <div style={{ position: 'fixed', inset: 0, display: 'flex', justifyContent: 'center', background: '#D1D7DB', fontFamily: 'var(--font-family-body, system-ui, sans-serif)', color: CORES.texto }}>
       <style>{'@keyframes supPisca{0%,80%,100%{opacity:.25}40%{opacity:1}}.sup-dot{animation:supPisca 1.2s infinite}.sup-dot:nth-child(2){animation-delay:.2s}.sup-dot:nth-child(3){animation-delay:.4s}@keyframes supPulso{50%{opacity:.3}}.sup-rec{animation:supPulso 1s infinite}'}</style>
-      <div style={{ width: '100%', maxWidth: 560, height: '100%', display: 'flex', flexDirection: 'column', background: CORES.fundo }}>
+      <div style={{ position: 'relative', width: '100%', maxWidth: 560, height: '100%', display: 'flex', flexDirection: 'column', background: CORES.fundo }}>
+        {aguardar?.tipo === 'musica' && !avisoGravandoFechado ? <AguardandoGravacao onFechar={() => setAvisoGravandoFechado(true)} /> : null}
         <header style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 'calc(8px + env(safe-area-inset-top)) 12px 8px 4px', background: CORES.topo, color: '#fff', flexShrink: 0, minHeight: 60, boxSizing: 'border-box' }}>
           <a href="/" aria-label="Voltar para o site" style={{ width: 36, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>

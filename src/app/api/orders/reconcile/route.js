@@ -12,7 +12,7 @@ import { consultarSalpx } from '@/lib/salpx';
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
-const MAX_AUDIO_ORDERS = 10;
+const MAX_AUDIO_ORDERS = 20;
 const MAX_PAYMENT_ORDERS = 10;
 const MIN_AGE_MINUTES = 3;
 const STUCK_RETRY_MINUTES = 3;
@@ -80,6 +80,10 @@ async function reconcileStuckAudio(env) {
       .select('*')
       .eq('production_status', 'GERANDO_AUDIO')
       .is('deleted_at', null)
+      // Mais recentes primeiro e só as últimas 48 h: sem ordem, os mesmos pedidos velhos presos em
+      // "gerando" ocupavam as vagas e os ajustes pagos de hoje nunca eram conferidos (05/12/2026).
+      .gte('suno_requested_at', new Date(Date.now() - 48 * 3600 * 1000).toISOString())
+      .order('suno_requested_at', { ascending: false })
       .limit(MAX_AUDIO_ORDERS);
 
     if (error) throw error;

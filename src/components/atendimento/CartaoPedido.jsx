@@ -67,6 +67,36 @@ function LinhaFaixa({ faixa, tocando, onTocar, avisar }) {
   );
 }
 
+const QUEM = { bot: '🤖 Bot (ajuste pago no chat)', painel: '🧑 Você (painel)', cliente: '🌐 Cliente (site)' };
+const PROVEDOR = { kie: 'Kie', salpx: 'Salpx', unifically: 'Unifically', suno_local: 'Robô PC' };
+
+// Quem pediu a versão que está no pedido e os últimos pedidos de versão nova (05/12/2026: saber se
+// a 2ª versão foi feita pelo bot ou pelo dono).
+function Versoes({ versoes }) {
+  if (!versoes) return null;
+  const { atual, pedidos } = versoes;
+  return (
+    <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '12px', background: '#0b1324', border: `1px solid ${cores.borda}`, fontSize: '0.8rem', lineHeight: 1.6 }}>
+      <div style={{ fontWeight: 800, color: cores.texto, marginBottom: '2px' }}>
+        {atual.gerando ? 'Versão sendo gravada agora' : 'Versão atual'}
+      </div>
+      <div style={{ color: atual.gerando ? cores.ambar : '#bbf7d0' }}>
+        {QUEM[atual.por] || atual.por} · {atual.tipo}{atual.em ? ` · ${dataCurta(atual.em)}` : ''}{atual.provedor ? ` · ${PROVEDOR[atual.provedor] || atual.provedor}` : ''}
+      </div>
+      {pedidos.length > 0 && (
+        <>
+          <div style={{ fontWeight: 800, color: cores.texto, margin: '8px 0 2px' }}>Pedidos de versão nova</div>
+          {pedidos.map((v, i) => (
+            <div key={`${v.taskId || ''}-${i}`} style={{ color: v.ok ? cores.fraco : cores.vermelho }}>
+              {dataCurta(v.em)} · {QUEM[v.por] || v.por} · {v.tipo}{v.ok ? '' : ` · falhou${v.motivo ? ` (${v.motivo})` : ''}`}
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
 // O que mostra que o cliente recebeu: útil para responder pedido de devolução (MED) da Efí.
 function ProvasDeEntrega({ entrega, pago }) {
   if (!entrega || !pago) return null;
@@ -157,6 +187,7 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             </p>
           )}
 
+          <Versoes versoes={pedido.versoes} />
           <ProvasDeEntrega entrega={pedido.entrega} pago={pedido.pago} />
 
           <div style={{ marginTop: '10px' }}>
