@@ -24,6 +24,7 @@ vi.mock('@/lib/supabase-edge', () => ({
         or: (f) => { c.filtros.push(['or', f]); return q; },
         order: () => q,
         gte: (col, v) => { c.filtros.push(['gte', col, v]); return q; },
+        lte: (col, v) => { c.filtros.push(['lte', col, v]); return q; },
         limit: () => q,
         then: (resolve) => resolve({ data: respostas.shift() || [], error: null }),
       };
@@ -35,7 +36,7 @@ vi.mock('@/lib/supabaseDb', () => ({ getOrder: async () => pedidoMock }));
 let pixMock = null;
 let cobMock = null;
 vi.mock('@/lib/efi', () => ({
-  consultarPixPorE2e: async () => pixMock,
+  consultarPixPorE2e: async () => { if (pixMock instanceof Error) throw pixMock; return pixMock; },
   getChargeStatus: async () => cobMock,
   pedidoDaDescricaoDaCobranca: (t) => (String(t || '').match(/Pedido NS Music\s+(\S+)/) || [])[1] || '',
 }));
@@ -135,11 +136,34 @@ describe('busca pelo ID do Pix (MED)', () => {
     expect(json.resultados[0].numero).toBe('NS-L');
   });
 
-  it('Pix que a Efí não conhece', async () => {
+  it('Pix que a Efí não conhece: mostra os pedidos pagos na hora do Pix', async () => {
     pixMock = null;
+    respostas = [[{ id: 'ped-lara', order_number: 'NS-L', customer_name: 'Lara', payment_status: 'PAGO', paid_at: '2026-12-04T00:21:00Z' }], []];
     const json = await (await pedir(e2e)).json();
+    expect(consultas[0].filtros).toContainEqual(['gte', 'paid_at', '2026-12-04T00:15:00.000Z']);
+    expect(consultas[0].filtros).toContainEqual(['lte', 'paid_at', '2026-12-04T01:00:00.000Z']);
+    expect(json.resultados[0].numero).toBe('NS-L');
+    expect(json.aviso).toMatch(/não achou/);
+    expect(json.aviso).toMatch(/03\/12.*21:20/);
+  });
+
+  it('Efí fora do ar: não falha, cai na busca pela hora do Pix', async () => {
+    pixMock = Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+    respostas = [[], []];
+    const res = await pedir(e2e);
+    expect(res.status).toBe(200);
+    const json = await res.json();
     expect(json.resultados).toEqual([]);
-    expect(json.aviso).toMatch(/não encontrou/);
+    expect(json.aviso).toMatch(/não respondeu/);
+  });
+
+  it('erro inesperado vira { error } em JSON, nunca página de erro', async () => {
+    pixMock = null;
+    respostas = [];
+    consultas = null; // derruba o mock do banco
+    const res = await pedir(e2e);
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBeTruthy();
   });
 
   it('sem registro da cobrança: usa a descrição da cobrança na Efí', async () => {
