@@ -78,6 +78,28 @@ export function filtroDaBusca(busca) {
   }
 }
 
+/**
+ * O ID do Pix (E2E) carrega a hora do pagamento: E + ISPB (8) + AAAAMMDDHHMM em UTC + 11 caracteres.
+ * Serve de plano B quando a Efí não responde ou não liga o Pix a um pedido: a busca mostra os pedidos
+ * pagos naquele intervalo e o atendente confere pelo nome do pagador (vem no pedido de devolução).
+ * A aprovação pode chegar alguns minutos depois do Pix (consulta periódica), por isso a janela é
+ * maior para frente.
+ * @returns {{ de: string, ate: string, horario: string } | null}
+ */
+export function janelaDoE2e(e2e, antesMin = 5, depoisMin = 40) {
+  const m = String(e2e || '').match(/^E\d{8}(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/);
+  if (!m) return null;
+  const [, ano, mes, dia, hora, min] = m.map(Number);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23 || min > 59) return null;
+  const t = Date.UTC(ano, mes - 1, dia, hora, min);
+  if (!Number.isFinite(t)) return null;
+  return {
+    de: new Date(t - antesMin * 60000).toISOString(),
+    ate: new Date(t + depoisMin * 60000).toISOString(),
+    horario: new Date(t).toISOString(),
+  };
+}
+
 /** Linha do banco (colunas de COLUNAS_BUSCA) → o formato de pedido que o resto do código entende. */
 export function pedidoDaLinha(row) {
   if (!row?.id) return null;

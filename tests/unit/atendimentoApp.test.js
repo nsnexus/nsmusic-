@@ -129,3 +129,20 @@ describe('historicoDeVersoes', () => {
     expect(historicoDeVersoes({ ...base, sunoTaskId: 'outra' }).atual.por).toBe('cliente');
   });
 });
+
+describe('janelaDoE2e (plano B da busca por ID de Pix)', () => {
+  it('tira a hora do Pix do próprio ID (UTC) e monta a janela para procurar pedidos pagos', async () => {
+    const { janelaDoE2e } = await import('@/lib/atendimentoApp');
+    // Pedido de devolução real: Pix de 03/12/2026 21:20 (Brasília) = 04/12 00:20 UTC.
+    const j = janelaDoE2e('E228964312026120400206IUef3617b6');
+    expect(j.horario).toBe('2026-12-04T00:20:00.000Z');
+    expect(j.de).toBe('2026-12-04T00:15:00.000Z');
+    expect(j.ate).toBe('2026-12-04T01:00:00.000Z');
+  });
+
+  it('ID sem data válida não monta janela', async () => {
+    const { janelaDoE2e } = await import('@/lib/atendimentoApp');
+    expect(janelaDoE2e('E22896431202613990099abcdefghijk')).toBeNull();
+    expect(janelaDoE2e('pedido')).toBeNull();
+  });
+});

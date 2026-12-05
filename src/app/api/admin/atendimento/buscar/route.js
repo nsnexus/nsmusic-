@@ -4,7 +4,7 @@ import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { ajusteAindaGravando } from '@/lib/suporteChat';
 import { consultarPixPorE2e, getChargeStatus, pedidoDaDescricaoDaCobranca } from '@/lib/efi';
 import {
-  COLUNAS_BUSCA, LIMITE_RESULTADOS, classificarBusca, filtroDaBusca, pedidoDaLinha, agruparResultados, resumirPedido,
+  COLUNAS_BUSCA, LIMITE_RESULTADOS, classificarBusca, filtroDaBusca, pedidoDaLinha, agruparResultados, resumirPedido, janelaDoE2e,
 } from '@/lib/atendimentoApp';
 
 export const runtime = 'edge';
@@ -13,6 +13,17 @@ export const dynamic = 'force-dynamic';
 // Busca do app de atendimento: número do pedido, telefone ou nome → cartões prontos para a tela.
 // Sem termo: os últimos pedidos pagos.
 export async function GET(req) {
+  // Nenhuma falha pode virar uma página de erro da Cloudflare: o app só entende `{ error }`
+  // (sem isso aparecia "Falha na comunicação." sem dizer o quê, como na busca por ID de Pix).
+  try {
+    return await buscar(req);
+  } catch (err) {
+    console.error('[admin/atendimento/buscar] Erro inesperado:', err?.name, err?.message);
+    return NextResponse.json({ error: 'A busca falhou. Tente de novo.' }, { status: 500 });
+  }
+}
+
+async function buscar(req) {
   const { env, resposta } = await abrirRotaAdmin(req);
   if (resposta) return resposta;
 
@@ -25,22 +36,30 @@ export async function GET(req) {
   }
 
   // ID do Pix (comprovante / pedido de devolução MED): pergunta à Efí qual cobrança recebeu esse Pix
-  // e, pela cobrança, acha o pedido.
+  // e, pela cobrança, acha o pedido. Se a Efí falhar ou não ligar o Pix a um pedido, plano B: os
+  // pedidos pagos na hora que o próprio ID carrega (janelaDoE2e), para conferir pelo nome.
   let pix = null;
   let idDoPix = '';
+  let janela = null;
+  let aviso = '';
   if (busca.tipo === 'pix') {
+    let motivo = '';
     try {
       pix = await consultarPixPorE2e(busca.valor, env);
+      if (!pix) motivo = 'A Efí não achou esse ID de Pix nesta conta.';
     } catch (err) {
       console.warn('[admin/atendimento/buscar] Efí não respondeu à consulta do Pix:', err?.efiStatus || err?.name);
-      return NextResponse.json({ error: 'A Efí não respondeu agora. Tente de novo em instantes.' }, { status: 502 });
+      motivo = 'A Efí não respondeu agora.';
     }
-    if (!pix) {
-      return NextResponse.json({ ok: true, tipo: 'pix', resultados: [], aviso: 'A Efí não encontrou esse ID de Pix nesta conta.' });
+    if (pix) {
+      idDoPix = await pedidoDoTxid(supabase, pix.txid, env).catch(() => '');
+      if (!idDoPix) motivo = 'O Pix existe na Efí, mas não achei o pedido ligado a ele.';
     }
-    idDoPix = await pedidoDoTxid(supabase, pix.txid, env);
     if (!idDoPix) {
-      return NextResponse.json({ ok: true, tipo: 'pix', pix, resultados: [], aviso: 'O Pix existe na Efí, mas não achei o pedido ligado a ele.' });
+      janela = janelaDoE2e(busca.valor);
+      if (!janela) return NextResponse.json({ ok: true, tipo: 'pix', ...(pix ? { pix } : {}), resultados: [], aviso: motivo });
+      const hora = new Date(janela.horario).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      aviso = `${motivo} Abaixo, os pedidos pagos por volta de ${hora} (hora do Pix): confira pelo nome de quem pagou.`;
     }
   }
 
@@ -50,9 +69,12 @@ export async function GET(req) {
       .neq('production_status', 'CONFIG');
     const filtro = filtroDaBusca(busca);
     if (idDoPix) q = q.eq('id', idDoPix);
+    else if (janela) q = q.gte('paid_at', janela.de).lte('paid_at', janela.ate);
     else if (filtro) q = q.or(filtro);
     else q = q.in('payment_status', ['PAGO', 'PAGAMENTO_APROVADO']);
-    const { data, error } = await q.order('created_at', { ascending: false }).limit(LIMITE_RESULTADOS);
+    const { data, error } = await (janela
+      ? q.order('paid_at', { ascending: true })
+      : q.order('created_at', { ascending: false })).limit(LIMITE_RESULTADOS);
     if (error) throw new Error(error.message || 'falha na busca');
 
     const pedidos = (Array.isArray(data) ? data : [])
@@ -83,7 +105,7 @@ export async function GET(req) {
       ajuste: ajusteAindaGravando(principal, agora),
     }));
 
-    return NextResponse.json({ ok: true, tipo: busca.tipo, ...(pix ? { pix } : {}), resultados }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ ok: true, tipo: busca.tipo, ...(pix ? { pix } : {}), ...(aviso ? { aviso } : {}), resultados }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('[admin/atendimento/buscar] Erro:', err?.message);
     return NextResponse.json({ error: 'A busca falhou. Tente de novo.' }, { status: 500 });

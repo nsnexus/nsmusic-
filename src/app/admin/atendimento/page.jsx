@@ -43,7 +43,7 @@ export default function AtendimentoPage() {
     const res = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
     if (res.status === 401 || res.status === 403) { setSemLogin(true); return null; }
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || 'Falha na comunicação.');
+    if (!res.ok) throw new Error(json.error || `Falha na comunicação (erro ${res.status}).`);
     return json;
   }, []);
 
