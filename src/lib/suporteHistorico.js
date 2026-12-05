@@ -10,7 +10,7 @@ import { generatePhoneVariants } from './orderLookup.js';
 
 export const MARCAS = new Set([
   'ritmo', 'letra', 'baixar', 'pagamento', 'criar', 'humano', 'ajuste_pix', 'ajuste_pago',
-  'pedido_pago', 'musica_nova', 'pedido_criado', 'ja_paguei',
+  'pedido_pago', 'musica_nova', 'pedido_criado', 'ja_paguei', 'video_chat', 'video_pronto',
 ]);
 const TIPOS = new Set(['texto', 'letra', 'audio', 'arquivo', 'link', 'pix', 'imagem', 'whatsapp']);
 const MAX_LOTE = 40;
