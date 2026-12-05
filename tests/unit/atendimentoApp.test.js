@@ -146,3 +146,14 @@ describe('janelaDoE2e (plano B da busca por ID de Pix)', () => {
     expect(janelaDoE2e('pedido')).toBeNull();
   });
 });
+
+describe('faixa nova não vem do cache (ajuste de 05/12/2026)', () => {
+  it('a URL da faixa muda quando o pedido ganha uma versão nova', async () => {
+    const { faixasDoPedido } = await import('@/lib/atendimentoApp');
+    const antes = faixasDoPedido({ id: 'p1', honoreeName: 'Ana', audioFiles: ['https://cdn/antiga-1.mp3', 'https://cdn/antiga-2.mp3'] });
+    const depois = faixasDoPedido({ id: 'p1', honoreeName: 'Ana', audioFiles: ['https://cdn/pagode-1.mp3', 'https://cdn/pagode-2.mp3'] });
+    expect(antes[0].versao).toBeTruthy();
+    expect(urlDaFaixa(antes[0])).not.toBe(urlDaFaixa(depois[0]));
+    expect(urlDaFaixa(depois[1], { baixar: true })).toMatch(/faixa=1&v=2-[a-z0-9]+&download=/);
+  });
+});

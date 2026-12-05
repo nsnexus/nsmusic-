@@ -56,9 +56,9 @@ describe('GET /api/orders/[id] - Sanitização de Pedido Não Pago', () => {
     const data = await res.json();
     const order = data.order;
 
-    expect(order.audioUrl).toBe('/api/audio/proxy?orderId=ord-123&faixa=0');
-    expect(order.audioFiles[0]).toBe('/api/audio/proxy?orderId=ord-123&faixa=0');
-    expect(order.audioFiles[1]).toBe('/api/audio/proxy?orderId=ord-123&faixa=1');
+    expect(order.audioUrl).toMatch(/^\/api\/audio\/proxy\?orderId=ord-123&faixa=0&v=[a-z0-9]+$/);
+    expect(order.audioFiles[0]).toBe(order.audioUrl);
+    expect(order.audioFiles[1]).toBe(order.audioUrl.replace('faixa=0', 'faixa=1'));
     expect(order.audioHistory[0].tracks[0].url).not.toContain('suno.ai');
     expect(order.extras.rawSunoPayload).toBeUndefined();
     expect(order.extras.normalExtra).toBe('ok');

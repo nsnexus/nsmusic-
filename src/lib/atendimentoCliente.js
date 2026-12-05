@@ -5,13 +5,15 @@ import { AUDIO_CACHE_VERSION } from './audioCacheVersion.js';
 
 /** Endereço da faixa pelo proxy de áudio. `baixar` faz o servidor mandar como arquivo. */
 export function urlDaFaixa(f, { baixar = false } = {}) {
-  const base = `/api/audio/proxy?orderId=${encodeURIComponent(f.orderId)}&faixa=${Number(f.faixa) || 0}&v=${AUDIO_CACHE_VERSION}`;
+  // `versao` muda a cada música nova: sem ela o celular entregava a versão antiga do próprio cache.
+  const v = f.versao ? `${AUDIO_CACHE_VERSION}-${encodeURIComponent(f.versao)}` : AUDIO_CACHE_VERSION;
+  const base = `/api/audio/proxy?orderId=${encodeURIComponent(f.orderId)}&faixa=${Number(f.faixa) || 0}&v=${v}`;
   return baixar ? `${base}&download=${encodeURIComponent(f.nomeArquivo)}` : base;
 }
 
 // MP3 já baixado nesta sessão: o 2º toque compartilha na hora.
 const arquivos = new Map();
-const chave = (f) => `${f.orderId}:${f.faixa}`;
+const chave = (f) => `${f.orderId}:${f.faixa}:${f.versao || ''}`;
 
 export function faixaJaBaixada(f) {
   return arquivos.has(chave(f));

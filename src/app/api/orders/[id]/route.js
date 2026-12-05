@@ -4,6 +4,7 @@ import { findOrderByIdOrNumber } from '@/lib/orderLookup';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { buildOrderAudioHistory } from '@/lib/audioHistory';
 import { requireAdmin } from '@/lib/auth';
+import { assinaturaAudio } from '@/lib/assinaturaAudio';
 
 export const runtime = 'edge';
 
@@ -195,23 +196,25 @@ export function sanitizeOrderForResponse(order) {
 
   const sanitized = { ...order };
   const targetId = sanitized.id || sanitized.orderNumber;
+  // &v=: a URL da prévia muda quando sai versão nova (senão o navegador toca a antiga do cache).
+  const v = assinaturaAudio(order);
 
   if (Array.isArray(sanitized.audioFiles) && sanitized.audioFiles.length > 0) {
-    sanitized.audioFiles = sanitized.audioFiles.map((_, idx) => `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${idx}`);
+    sanitized.audioFiles = sanitized.audioFiles.map((_, idx) => `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${idx}&v=${v}`);
     sanitized.audioUrl = sanitized.audioFiles[0];
   } else if (sanitized.audioUrl) {
-    sanitized.audioUrl = `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=0`;
+    sanitized.audioUrl = `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=0&v=${v}`;
   }
 
   if (Array.isArray(sanitized.audioHistory)) {
     sanitized.audioHistory = sanitized.audioHistory.map((item, idx) => ({
       ...item,
-      audioUrl: `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${idx}`,
+      audioUrl: `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${idx}&v=${v}`,
       tracks: Array.isArray(item.tracks)
         ? item.tracks.map((t, tIdx) => ({
             ...t,
-            url: `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${tIdx}`,
-            audio_url: `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${tIdx}`,
+            url: `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${tIdx}&v=${v}`,
+            audio_url: `/api/audio/proxy?orderId=${encodeURIComponent(targetId)}&faixa=${tIdx}&v=${v}`,
           }))
         : item.tracks,
     }));

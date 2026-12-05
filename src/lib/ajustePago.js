@@ -18,6 +18,7 @@
 
 import { getPriceForSku } from './pricing.js';
 import { createPixCharge, generateTxid } from './efi.js';
+import { assinaturaAudio } from './assinaturaAudio.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
 import { regerarMusica } from './agentTools.js';
@@ -42,13 +43,7 @@ function lerLista(p, campo) {
   return Array.isArray(v) ? v : [];
 }
 
-/** Impressão digital do áudio atual: muda quando uma versão nova é gravada. */
-export function assinaturaAudio(p) {
-  const faixas = (Array.isArray(p?.audioFiles) ? p.audioFiles.filter(Boolean) : []).concat(p?.audioUrl ? [p.audioUrl] : []);
-  let h = 5381;
-  for (const c of faixas.join('|')) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
-  return faixas.length ? h.toString(36) : '';
-}
+export { assinaturaAudio };
 
 // A barra fica: os nomes do catálogo usam ("Samba / Pagode", "Forró / Baião").
 export function limparEstilo(texto) {

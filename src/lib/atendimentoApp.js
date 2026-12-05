@@ -4,6 +4,7 @@
 // Funções puras: a rota /api/admin/atendimento/buscar e os testes usam. Nada aqui fala com o banco.
 
 import { isBonusOrder } from './trafficSource.js';
+import { assinaturaAudio } from './assinaturaAudio.js';
 import { normalizeBrazilPhoneDigits, formatarTelefoneBr } from './telefoneBr.js';
 
 export const LIMITE_RESULTADOS = 20;
@@ -179,9 +180,11 @@ function base(nome) {
 export function faixasDoPedido(p, { bonus = false } = {}) {
   const total = totalDeFaixas(p);
   const nome = base(p?.honoreeName);
+  const versao = assinaturaAudio(p);
   return Array.from({ length: total }, (_, i) => ({
     orderId: p.id,
     faixa: i,
+    versao,
     rotulo: `${bonus ? 'Bônus' : 'Versão'} ${i + 1}`,
     nomeArquivo: `Musica-${nome}-${bonus ? 'bonus' : 'versao'}-${i + 1}.mp3`,
   }));
