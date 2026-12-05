@@ -10,6 +10,8 @@ import { FUNDO_CHAT } from './papelDeParede';
 import { useHistorico } from './useHistorico';
 import { useAguardar } from './useAguardar';
 import AguardandoGravacao from './AguardandoGravacao';
+import GerandoVideo from './GerandoVideo';
+import { useVideoNoChat } from './useVideoNoChat';
 import { isInAppBrowser } from '@/lib/inAppBrowser';
 
 // Chat de suporte do site (/suporte), com cara de WhatsApp. Toda decisão fica no servidor
@@ -103,6 +105,9 @@ export default function ChatSuporte({ pedidoInicial }) {
   // Ref para o `chamar` usar o hook sem se recriar a cada render (o acompanhamento depende dele).
   const novaRef = useRef(nova);
   novaRef.current = nova;
+  const video = useVideoNoChat({ adicionar, mostrarRespostas, historico });
+  const videoRef = useRef(video);
+  videoRef.current = video;
 
   const gerarPixDoPedido = useCallback(async (id, sku) => {
     try {
@@ -148,6 +153,7 @@ export default function ChatSuporte({ pedidoInicial }) {
       }
       await mostrarRespostas(lista);
       if (data.rascunho) novaRef.current?.receberRascunho(data.rascunho, { telefone: telefoneInformado.current });
+      if (data.video) videoRef.current?.iniciar(data.video);
       if (data.gerarPix?.sku) await gerarPixDoPedido(data.orderId || id, data.gerarPix.sku);
       if (data.aguardar) {
         if (data.aguardar.tipo === 'pagamento' && data.aguardar.kind === 'ajuste') historico.marcar('ajuste_pix');
@@ -181,6 +187,7 @@ export default function ChatSuporte({ pedidoInicial }) {
 
   const abrirPedido = (id) => {
     setAguardar(null);
+    video.encerrar();
     setOrderId(id);
     salvarPedido(id);
     setModo(null);
@@ -234,6 +241,9 @@ export default function ChatSuporte({ pedidoInicial }) {
       return;
     }
     if (opcao.id.startsWith('txt:')) { chamarIA(opcao.label); return; }
+    if (video.responderOpcao(opcao)) return;
+    // Escolheu outro assunto: as próximas imagens voltam a ser tratadas como antes (ex.: comprovante).
+    if (video.ativa && !/^(video_|alvo:[^:]+:video_)/.test(opcao.id)) video.encerrar();
     if (opcao.id === 'criar_nova') { mandarParaOSite(); return; }
     if (opcao.id.startsWith('pedido:')) { abrirPedido(opcao.id.slice(7)); return; }
     // Pedido com música bônus: o cliente escolheu em qual música fazer a ação.
@@ -286,7 +296,13 @@ export default function ChatSuporte({ pedidoInicial }) {
     chamarIA(t);
   };
 
+  const enviarArquivos = (lista) => {
+    if (video.ativa) { video.receberFotos(lista); return; }
+    enviarArquivo(lista[0]);
+  };
+
   const enviarArquivo = (arquivo) => {
+    if (video.ativa) { video.receberFotos([arquivo]); return; }
     const imagem = arquivo.type.startsWith('image/');
     adicionar([imagem ? { tipo: 'imagem', url: URL.createObjectURL(arquivo), nome: arquivo.name } : { tipo: 'arquivo', url: '#', nome: arquivo.name, extensao: (arquivo.name.split('.').pop() || 'ARQ').slice(0, 4).toUpperCase() }], 'eu');
     if (nova.ativa) {
@@ -326,7 +342,8 @@ export default function ChatSuporte({ pedidoInicial }) {
     <div style={{ position: 'fixed', inset: 0, display: 'flex', justifyContent: 'center', background: '#D1D7DB', fontFamily: 'var(--font-family-body, system-ui, sans-serif)', color: CORES.texto }}>
       <style>{'@keyframes supPisca{0%,80%,100%{opacity:.25}40%{opacity:1}}.sup-dot{animation:supPisca 1.2s infinite}.sup-dot:nth-child(2){animation-delay:.2s}.sup-dot:nth-child(3){animation-delay:.4s}@keyframes supPulso{50%{opacity:.3}}.sup-rec{animation:supPulso 1s infinite}'}</style>
       <div style={{ position: 'relative', width: '100%', maxWidth: 560, height: '100%', display: 'flex', flexDirection: 'column', background: CORES.fundo }}>
-        {aguardar?.tipo === 'musica' && !avisoGravandoFechado ? <AguardandoGravacao onFechar={() => setAvisoGravandoFechado(true)} /> : null}
+        {aguardar?.tipo === 'musica' && !avisoGravandoFechado && !video.gerando ? <AguardandoGravacao onFechar={() => setAvisoGravandoFechado(true)} /> : null}
+        {video.gerando ? <GerandoVideo {...video.gerando} /> : null}
         <header style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 'calc(8px + env(safe-area-inset-top)) 12px 8px 4px', background: CORES.topo, color: '#fff', flexShrink: 0, minHeight: 60, boxSizing: 'border-box' }}>
           <a href="/" aria-label="Voltar para o site" style={{ width: 36, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
@@ -355,9 +372,9 @@ export default function ChatSuporte({ pedidoInicial }) {
         </main>
 
         <BarraEnvio
-          onTexto={enviarTexto} onArquivo={enviarArquivo} onAudio={enviarAudio}
+          onTexto={enviarTexto} onArquivo={enviarArquivo} onArquivos={enviarArquivos} multiplo={video.ativa} onAudio={enviarAudio}
           teclado={nova.ativa ? nova.teclado : modo === 'telefone' ? 'tel' : 'text'}
-          placeholder={nova.ativa ? nova.placeholder : modo === 'telefone' ? 'Seu WhatsApp com DDD' : modo === 'inicio' ? 'Seu WhatsApp ou sua dúvida' : modo === 'letra' ? 'O que mudar na letra?' : modo === 'ritmo' ? 'Qual ritmo?' : 'Mensagem'}
+          placeholder={nova.ativa ? nova.placeholder : modo === 'telefone' ? 'Seu WhatsApp com DDD' : modo === 'inicio' ? 'Seu WhatsApp ou sua dúvida' : modo === 'letra' ? 'O que mudar na letra?' : modo === 'ritmo' ? 'Qual ritmo?' : video.ativa ? 'Toque no 📎 para mandar as fotos' : 'Mensagem'}
         />
       </div>
     </div>

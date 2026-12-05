@@ -18,6 +18,7 @@ export { assinaturaAudio };
 import { findOrdersByPhone } from './orderLookup.js';
 import { pedidoLiberado, pedidosPagosComAudio, agruparComBonus, dataHoraBr } from './whatsappAdm.js';
 import { isBonusOrder } from './trafficSource.js';
+import { temAcessoVideo } from './acessoVideo.js';
 import { bonusDisponivel } from './bonusAutomatico.js';
 import { getPriceForSku, skuApprovesMusic } from './pricing.js';
 import { CLIMAS, climaDoCatalogo, estiloDoCatalogo } from './sunoPayload.js';
@@ -323,18 +324,76 @@ export async function acaoPago(orderId, env) {
   return { mensagens: [texto('Pagamento confirmado! 🎉 Seu pedido está liberado.'), ...b.mensagens, ...bonus] };
 }
 
+const LINK_VIDEO = (pedido) => ({ tipo: 'link', url: `/entrega?orderId=${encodeURIComponent(pedido.id)}`, titulo: 'Acessar meu pedido e fazer o vídeo' });
+export const FOTOS_VIDEO = { minimo: 3, maximo: 20 };
+
+/** Pedido original de uma 2ª música (o acesso ao vídeo pode vir dele, como em /api/video/upload). */
+async function paiDoPedido(pedido, ctx, env) {
+  const idPai = pedido.parentOrderId || pedido.extras?.parentOrderId || pedido.originalOrderId || pedido.extras?.originalOrderId;
+  if (!idPai || idPai === pedido.id) return null;
+  const noGrupo = (ctx?.lista || []).find((p) => p.id === idPai);
+  if (noGrupo) return noGrupo;
+  return getOrder(idPai, env).catch(() => null);
+}
+
 /**
- * Vídeo da homenagem: é gerado pelo próprio cliente, na página do pedido (escolhe as fotos e o vídeo
- * sai lá, com a música). O bot só manda o link certo, como o dono do estúdio faz no WhatsApp
- * (pedido de 25/11/2026). Se o vídeo ainda não estiver liberado, a própria página mostra como liberar.
+ * Dá para montar o vídeo dentro do chat? Só com música pronta, pedido liberado e vídeo pago — os
+ * mesmos caminhos que /api/video/upload aceita (src/lib/acessoVideo.js). Quem decide de verdade
+ * continua sendo aquela rota, na hora de salvar o vídeo; aqui é só para não oferecer à toa.
  */
-export function acaoVideo(pedido) {
+export async function podeFazerVideoNoChat(pedido, ctx, env = {}) {
+  if (!pedido || !temAudio(pedido)) return false;
+  if (!(ctx ? ctx.liberado : pedidoEstaPago(pedido))) return false;
+  return temAcessoVideo(pedido, await paiDoPedido(pedido, ctx, env));
+}
+
+/**
+ * Vídeo da homenagem. É gerado no aparelho do próprio cliente: na página do pedido ou, desde
+ * 05/12/2026, aqui mesmo no chat (o cliente manda as fotos na conversa e o vídeo sai na tela, para
+ * quem travou na página do pedido). Sem vídeo liberado, só o link: a página mostra como liberar.
+ */
+export async function acaoVideo(pedido, ctx = null, env = {}) {
+  if (await podeFazerVideoNoChat(pedido, ctx, env)) {
+    return {
+      mensagens: [
+        texto('O vídeo da homenagem eu consigo fazer aqui mesmo, com você! 🎬 Você me manda as fotos nesta conversa e o vídeo sai na hora, já com a sua música. Se preferir, também dá pra fazer na página do seu pedido, na plataforma.', [
+          { id: 'video_chat', label: 'Fazer meu vídeo por aqui' },
+          MENU[5],
+          { id: 'menu', label: 'Voltar ao menu' },
+        ]),
+        LINK_VIDEO(pedido),
+      ],
+    };
+  }
   return {
     mensagens: [
       texto('O vídeo você faz direto na plataforma, na página do seu pedido. Lá você escolhe as fotos e o vídeo é gerado na hora, já com a sua música. 🎬 Pra trocar uma foto é o mesmo caminho: escolhe de novo e gera outra vez.'),
-      { tipo: 'link', url: `/entrega?orderId=${encodeURIComponent(pedido.id)}`, titulo: 'Acessar meu pedido e fazer o vídeo' },
+      LINK_VIDEO(pedido),
       texto('Se abrir dentro do WhatsApp e não deixar escolher as fotos, toque nos três pontinhos (⋮) e em *Abrir no navegador*.', [MENU[5], { id: 'menu', label: 'Voltar ao menu' }]),
     ],
+  };
+}
+
+/**
+ * Cliente escolheu fazer o vídeo pelo chat: a página passa a receber as fotos e gera o vídeo no
+ * aparelho (src/lib/videoNoChat.js). O servidor só confere o acesso e diz quais músicas existem.
+ */
+export async function acaoVideoNoChat(pedido, ctx, env = {}, escolhido = false) {
+  if (!escolhido && ctx) {
+    const qual = escolherMusica(ctx, 'video_chat', 'Esse pedido tem duas músicas, e cada uma tem o seu vídeo. Pra qual delas é o vídeo?');
+    if (qual) return qual;
+  }
+  if (!(await podeFazerVideoNoChat(pedido, ctx, env))) return acaoVideo(pedido, ctx, env);
+  const faixas = Array.isArray(pedido.audioFiles) && pedido.audioFiles.some(Boolean) ? pedido.audioFiles.filter(Boolean) : [pedido.audioUrl].filter(Boolean);
+  const versao = assinaturaAudio(pedido);
+  return {
+    mensagens: [texto(`Bora! Me manda de ${FOTOS_VIDEO.minimo} a ${FOTOS_VIDEO.maximo} fotos aqui na conversa. 📸 Toca no clipe 📎 aqui embaixo e escolhe as fotos (dá pra marcar várias de uma vez). Elas entram no vídeo na ordem em que você mandar.`)],
+    video: {
+      orderId: pedido.id,
+      ...FOTOS_VIDEO,
+      nome: pedido.honoreeName ? String(pedido.honoreeName).slice(0, 60) : '',
+      faixas: faixas.slice(0, 2).map((_, i) => `/api/audio/proxy?orderId=${encodeURIComponent(pedido.id)}&faixa=${i}&v=${versao}`),
+    },
   };
 }
 
@@ -664,7 +723,7 @@ async function interpretarTexto(pedido, mensagem, modo, env, aguardando, ctx) {
 
   // Vídeo e fotos: quem faz é o próprio cliente, na página do pedido (achado 25/11/2026:
   // "só quero tirar uma foto que ficou errado" virava pedido de música nova).
-  if (/\b(foto|fotos|v[ií]deo|v[ií]deos|capa|imagem|imagens|slide|slideshow)\b/i.test(msg)) return acaoVideo(pedido);
+  if (/\b(foto|fotos|v[ií]deo|v[ií]deos|capa|imagem|imagens|slide|slideshow)\b/i.test(msg)) return acaoVideo(pedido, ctx, env);
 
   const { intencao, detalhe } = await classificarIntencao(msg, {
     numero: pedido.orderNumber, orderId: pedido.id, pago: pedidoEstaPago(pedido), temMusica: temAudio(pedido), estilo: pedido.musicStyle, clima: pedido.musicMood,
@@ -709,9 +768,14 @@ export async function responderChat(pedido, entrada, env = {}) {
     return { mensagens: saudacao(pedido, ctx) };
   }
   if (acao === 'texto') return interpretarTexto(pedido, entrada.texto, entrada.modo, env, entrada.aguardando || null, ctx);
-  if (acao === 'comprovante') return ctx.liberado
-    ? { mensagens: [texto('Recebi a imagem! Se ela é pra o vídeo da homenagem, as fotos são enviadas na página da sua música:'), { tipo: 'link', url: `/entrega?orderId=${encodeURIComponent(pedido.id)}`, titulo: 'Abrir a página da minha música' }, MAIS_ALGO] }
-    : acaoJaPaguei(pedido, env, ctx);
+  if (acao === 'comprovante') {
+    if (!ctx.liberado) return acaoJaPaguei(pedido, env, ctx);
+    // Foto mandada solta, fora do modo vídeo: se o vídeo está liberado, oferece montar aqui.
+    if (await podeFazerVideoNoChat(pedido, ctx, env)) {
+      return { mensagens: [texto('Recebi a imagem! Se é pro vídeo da homenagem, eu monto ele aqui com você. É só tocar abaixo e me mandar as fotos de novo, todas juntas.', [{ id: 'video_chat', label: 'Fazer meu vídeo por aqui' }, { id: 'menu', label: 'Era outra coisa' }])] };
+    }
+    return { mensagens: [texto('Recebi a imagem! Se ela é pra o vídeo da homenagem, as fotos são enviadas na página da sua música:'), { tipo: 'link', url: `/entrega?orderId=${encodeURIComponent(pedido.id)}`, titulo: 'Abrir a página da minha música' }, MAIS_ALGO] };
+  }
   if (acao !== 'opcao') return { mensagens: [texto('Não entendi. Escolhe uma opção:', MENU)] };
 
   if (typeof opcao === 'string' && opcao.startsWith('estilo:')) return acaoEstilo(pedido, opcao.slice(7), env, ctx);
@@ -734,6 +798,7 @@ export async function responderChat(pedido, entrada, env = {}) {
     case 'humano': return acaoHumano(pedido, env);
     case 'gostei': return { mensagens: [texto('Que bom que ficou do jeito que você queria! 💚'), ...agradecimento()] };
     case 'deu_certo': return { mensagens: [texto('Que bom que deu tudo certo! 💚'), ...agradecimento()] };
+    case 'video_chat': return acaoVideoNoChat(pedido, ctx, env, escolhido);
     case 'menu': return { mensagens: [MAIS_ALGO] };
     default: return { mensagens: [texto('Não entendi. Escolhe uma opção:', MENU)] };
   }
@@ -788,7 +853,7 @@ export async function executarFerramenta(nome, args = {}, { pedido = null, ctx =
     case 'conferir_pagamento': return acaoJaPaguei(pedido, env, ctx);
     case 'pagar_pedido': return acaoPagamento(pedido, env, ctx);
     case 'fazer_video':
-    case 'link_fotos': return acaoVideo(pedido);
+    case 'link_fotos': return acaoVideo(pedido, ctx, env);
     case 'oferecer_bonus': return acaoCriar(pedido);
     case 'trocar_ritmo':
     case 'ajustar_letra':

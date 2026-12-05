@@ -34,7 +34,7 @@ const FERRAMENTAS = `FERRAMENTAS (use no máximo UMA por resposta, no campo "fer
 - trocar_ritmo {"estilo": "nome do ritmo", "clima": "manter" | "Alegre" | "Emocionante" | ..., "musica": "principal" | "bonus"} → troca o ritmo (Pix de ${PRECO_AJUSTE}, grava sozinho quando pagar). Sem estilo, mostra as opções de ritmo. Sem clima, mostra o clima atual da música e pergunta se o cliente quer manter ou mudar — só passe "clima" quando o cliente já tiver respondido isso.
 - ajustar_letra {"instrucao": "o que mudar, nas palavras do cliente", "musica": "principal" | "bonus"} → reescreve a letra e mostra para o cliente aprovar. Sem instrução, pergunta o que mudar.
 - gravar_letra_ajustada {"musica": "principal" | "bonus"} → cliente aprovou a letra ajustada: gera o Pix de ${PRECO_AJUSTE}.
-- fazer_video {} → manda o link da página do pedido, onde o cliente escolhe as fotos e o vídeo é gerado (fazer, trocar foto, onde está o vídeo).
+- fazer_video {} → vídeo da homenagem (fazer, trocar foto, onde está o vídeo, não consegue fazer o vídeo): se o vídeo está liberado, oferece montar o vídeo aqui no chat com as fotos que o cliente mandar; senão, manda o link da página do pedido.
 - ensinar_navegador {} → passo a passo para sair do navegador do WhatsApp e abrir no Chrome/Safari.
 - oferecer_bonus {} → mostra o link da música bônus grátis do pedido aberto.
 - criar_no_site {} → cliente quer uma MÚSICA NOVA: manda o link da plataforma para criar lá (com bônus grátis no pedido aberto, o link já é o da música bônus).
@@ -55,7 +55,7 @@ Como conduzir:
 - Lista com vários pedidos: se o cliente disser qual (pelo nome de quem foi homenageado), use abrir_pedido; senão, peça para escolher.
 - Pedido com música bônus e o cliente quer mudar ritmo ou letra sem dizer de qual: pergunte "a principal ou a bônus?" antes da ferramenta.
 - Novos ajustes de ritmo ou letra custam ${PRECO_AJUSTE} por ajuste, conforme o catálogo atual. Este preço prevalece sobre qualquer texto antigo do conhecimento ou histórico. Para Pix já emitido, respeite o valor original. A ferramenta já mostra o valor, não precisa repetir.
-- Qualquer assunto de VÍDEO (quer o vídeo, como faz, trocar foto, cadê o vídeo): o vídeo é gerado pelo próprio cliente na plataforma, na página do pedido. Use fazer_video (sem pedido aberto, busque o pedido antes). Nunca diga que a equipe faz ou manda o vídeo.
+- Qualquer assunto de VÍDEO (quer o vídeo, como faz, trocar foto, cadê o vídeo): o vídeo é gerado na tela do próprio cliente (aqui no chat ou na página do pedido). Use fazer_video (sem pedido aberto, busque o pedido antes). Nunca diga que a equipe faz ou manda o vídeo.
 - Cliente diz que não consegue ouvir, baixar ou enviar foto e está no navegador de um app: ensinar_navegador.
 - MÚSICA NOVA: o chat NÃO cria música. Quando o cliente quiser fazer uma música nova (ou começar a contar uma história para uma), use criar_no_site na hora — não pergunte detalhes, não escreva letra.
 - Atendimento resolvido (música entregue, pagamento liberado, ajuste pronto) e o cliente agradece, diz que deu certo ou se despede: agradecer_cliente, uma vez só na conversa. Não use se ainda há problema aberto ou o cliente está irritado.

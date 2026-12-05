@@ -176,6 +176,27 @@ function Conteudo({ m }) {
     case 'imagem':
       // eslint-disable-next-line @next/next/no-img-element
       return <img src={m.url} alt={m.nome || 'Imagem enviada'} style={{ width: 230, maxHeight: 300, objectFit: 'cover', borderRadius: 7, display: 'block' }} />;
+    case 'fotos': {
+      // Várias fotos de uma vez (vídeo feito no chat): uma bolha só, em grade.
+      const urls = Array.isArray(m.urls) ? m.urls : [];
+      return (
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, urls.length) || 1}, 74px)`, gap: 3 }}>
+          {urls.map((u, i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={u} src={u} alt={`Foto ${i + 1} do vídeo`} style={{ width: 74, height: 74, objectFit: 'cover', borderRadius: 5, display: 'block' }} />
+          ))}
+        </div>
+      );
+    }
+    case 'video':
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: 250 }}>
+          <video src={m.url} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: 420, borderRadius: 7, background: '#000', display: 'block' }}>
+            <track kind="captions" />
+          </video>
+          {m.titulo ? <span style={{ fontSize: 13, color: CORES.suave, padding: '0 2px' }}>{m.titulo}</span> : null}
+        </div>
+      );
     default:
       return null;
   }

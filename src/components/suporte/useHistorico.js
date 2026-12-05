@@ -27,6 +27,9 @@ function resumir(m) {
     case 'link': case 'whatsapp': return { ...base, titulo: m.titulo, texto: m.url };
     case 'pix': return { ...base, titulo: m.titulo || 'Pix', texto: m.valor ? `R$ ${Number(m.valor).toFixed(2).replace('.', ',')}` : 'Pix gerado' };
     case 'imagem': return { ...base, nome: m.nome || 'imagem' };
+    // Fotos e vídeo do vídeo feito no chat: o histórico guarda como imagem/link (tipos já aceitos).
+    case 'fotos': return { ...base, tipo: 'imagem', nome: `${(m.urls || []).length} fotos para o vídeo` };
+    case 'video': return { ...base, tipo: 'link', titulo: m.titulo || 'Vídeo da homenagem', texto: m.url };
     default: return null;
   }
 }

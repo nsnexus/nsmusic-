@@ -10,7 +10,7 @@ const traco = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLine
 const botaoRedondo = { width: 48, height: 48, borderRadius: '50%', border: 0, background: CORES.acao, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 };
 const iconeAnexo = { width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#54656F', cursor: 'pointer' };
 
-export default function BarraEnvio({ onTexto, onArquivo, onAudio, placeholder = 'Mensagem', teclado = 'text' }) {
+export default function BarraEnvio({ onTexto, onArquivo, onArquivos = null, multiplo = false, onAudio, placeholder = 'Mensagem', teclado = 'text' }) {
   const [rascunho, setRascunho] = useState('');
   const [gravando, setGravando] = useState(false);
   const [segundos, setSegundos] = useState(0);
@@ -74,9 +74,12 @@ export default function BarraEnvio({ onTexto, onArquivo, onAudio, placeholder = 
   };
 
   const escolherArquivo = (e) => {
-    const f = e.target.files?.[0];
+    const lista = Array.from(e.target.files || []);
     e.target.value = '';
-    if (f) onArquivo(f);
+    if (!lista.length) return;
+    // Modo vídeo do chat: várias fotos de uma vez.
+    if (multiplo && onArquivos) onArquivos(lista);
+    else onArquivo(lista[0]);
   };
 
   return (
@@ -110,7 +113,7 @@ export default function BarraEnvio({ onTexto, onArquivo, onAudio, placeholder = 
               />
               <label style={iconeAnexo} aria-label="Anexar arquivo">
                 <svg viewBox="0 0 24 24" width="21" height="21" {...traco}><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9" /></svg>
-                <input type="file" accept="image/*,application/pdf" onChange={escolherArquivo} style={{ display: 'none' }} />
+                <input type="file" accept={multiplo ? 'image/*' : 'image/*,application/pdf'} multiple={multiplo} onChange={escolherArquivo} style={{ display: 'none' }} />
               </label>
               <label style={iconeAnexo} aria-label="Enviar foto">
                 <svg viewBox="0 0 24 24" width="21" height="21" {...traco}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>

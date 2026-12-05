@@ -15,6 +15,8 @@ const MARCAS = {
   pedido_criado: { texto: 'Criou música', cor: '#1D4ED8', fundo: '#DBEAFE' },
   musica_nova: { texto: 'Quer música nova', cor: '#1D4ED8', fundo: '#DBEAFE' },
   humano: { texto: 'Chamou atendente', cor: '#B91C1C', fundo: '#FEE2E2' },
+  video_pronto: { texto: 'Vídeo feito no chat', cor: '#047857', fundo: '#D1FAE5' },
+  video_chat: { texto: 'Vídeo pelo chat', cor: '#374151', fundo: '#F3F4F6' },
   ja_paguei: { texto: 'Disse que pagou', cor: '#92400E', fundo: '#FEF3C7' },
   pagamento: { texto: 'Pagamento', cor: '#374151', fundo: '#F3F4F6' },
   ritmo: { texto: 'Ritmo', cor: '#374151', fundo: '#F3F4F6' },

@@ -178,6 +178,49 @@ describe('início com vários pedidos no número', () => {
   });
 });
 
+describe('vídeo feito dentro do chat', () => {
+  const comVideo = { ...pago, hasVideoAccess: true, audioFiles: ['https://x/1.mp3', 'https://x/2.mp3'] };
+
+  it('com vídeo liberado, oferece fazer o vídeo por aqui e mantém o link do pedido', async () => {
+    const r = await responderChat(comVideo, { acao: 'texto', texto: 'não consigo fazer o vídeo' });
+    expect(r.mensagens[0].opcoes.map((o) => o.id)).toContain('video_chat');
+    expect(r.mensagens.some((m) => m.tipo === 'link' && m.url === `/entrega?orderId=${comVideo.id}`)).toBe(true);
+  });
+
+  it('"Fazer meu vídeo por aqui" liga o modo vídeo com as músicas do pedido pelo proxy', async () => {
+    const r = await responderChat(comVideo, { acao: 'opcao', opcao: 'video_chat' });
+    expect(r.video.orderId).toBe(comVideo.id);
+    expect(r.video.minimo).toBe(3);
+    expect(r.video.maximo).toBe(20);
+    expect(r.video.faixas).toHaveLength(2);
+    expect(r.video.faixas[0]).toMatch(new RegExp(`^/api/audio/proxy\\?orderId=${comVideo.id}&faixa=0&v=`));
+    expect(r.video.faixas.join(' ')).not.toContain('https://x/');
+  });
+
+  it('sem vídeo liberado não liga o modo vídeo, só manda o link', async () => {
+    const r = await responderChat(pago, { acao: 'opcao', opcao: 'video_chat' });
+    expect(r.video).toBeUndefined();
+    expect(r.mensagens.find((m) => m.tipo === 'link').url).toBe(`/entrega?orderId=${pago.id}`);
+  });
+
+  it('pedido não pago não faz vídeo pelo chat, mesmo com o vídeo marcado', async () => {
+    const naoPago = { ...comVideo, paymentStatus: 'AGUARDANDO_PAGAMENTO' };
+    const r = await responderChat(naoPago, { acao: 'opcao', opcao: 'video_chat' });
+    expect(r.video).toBeUndefined();
+  });
+
+  it('foto mandada solta em pedido com vídeo oferece montar o vídeo', async () => {
+    const r = await responderChat(comVideo, { acao: 'comprovante' });
+    expect(r.mensagens[0].opcoes.map((o) => o.id)).toContain('video_chat');
+  });
+
+  it('a IA (fazer_video) recebe a mesma oferta', async () => {
+    const { executarFerramenta } = await import('@/lib/suporteChat');
+    const r = await executarFerramenta('fazer_video', {}, { pedido: comVideo });
+    expect(r.mensagens[0].opcoes.map((o) => o.id)).toContain('video_chat');
+  });
+});
+
 describe('foto ou vídeo', () => {
   it('manda para a página da música trocar as fotos', async () => {
     const r = await responderChat(pago, { acao: 'texto', texto: 'só quero tirar uma foto que ficou errado' });
