@@ -21,6 +21,7 @@ import { getEvolutionConfig } from './whatsapp.js';
 import { resolveCriarUrl } from './whatsappTemplates.js';
 import { findOrdersByPhone } from './orderLookup.js';
 import { isBonusOrder } from './trafficSource.js';
+import { assinaturaAudio } from './assinaturaAudio.js';
 import { DOMINIO_CANONICO } from './siteUrl.js';
 import { configCloudAdm, enviarTextoCloud, enviarAudioCloud, estadoCloud } from './whatsappAdmCloud.js';
 import { dormir, tempoDigitando, tempoGravando, tempoAnexo, pausaEntreArquivos, tempoLendo, variar } from './humanizar.js';
@@ -255,13 +256,14 @@ export function selecionarMusicasPagas(pedidos, max = MAX_ARQUIVOS, todos = pedi
     const faixas = Array.isArray(p.audioFiles) ? p.audioFiles.filter(Boolean) : [];
     const total = faixas.length || (p.audioUrl ? 1 : 0);
     const base = nomeDeArquivo(p.honoreeName) || 'NS-Music';
+    const versao = assinaturaAudio(p);
     for (let i = 0; i < total && arquivos.length < max; i++) {
       const fileName = `Musica-${base}-versao-${i + 1}.mp3`;
       arquivos.push({
         orderId: p.id,
         faixa: i,
         fileName,
-        url: `${DOMINIO_CANONICO}/api/audio/proxy?orderId=${encodeURIComponent(p.id)}&faixa=${i}&download=${encodeURIComponent(fileName)}`,
+        url: `${DOMINIO_CANONICO}/api/audio/proxy?orderId=${encodeURIComponent(p.id)}&faixa=${i}&v=${versao}&download=${encodeURIComponent(fileName)}`,
       });
     }
     if (arquivos.length >= max) break;
