@@ -31,6 +31,7 @@ import PacotesCompactos from '@/components/delivery/PacotesCompactos';
 import { deliveryPackages, formatBrl } from '@/lib/deliveryPackages';
 import { Zap, Copy, CheckCircle2, CreditCard, Loader2, RefreshCw, ChevronDown, Lock } from 'lucide-react';
 import { copiarTexto, selecionarCampo } from '@/lib/copiarTexto';
+import ConfirmarAcao from '@/components/creation/ConfirmarAcao';
 
 // Tempo na tela de produção depois do qual o cliente sempre ganha uma saída (conferir de novo,
 // recomeçar ou chamar no WhatsApp). Maior que o corte de 6 min do polling de propósito: só entra
@@ -624,13 +625,22 @@ export default function CriarMusica() {
     }
   };
 
+  // Pop-up de confirmação da própria página: o confirm() do navegador não devolve a resposta em
+  // navegadores de app (TikTok/Instagram) — ver src/components/creation/ConfirmarAcao.jsx.
+  const [confirmacao, setConfirmacao] = useState(null);
+
   const handleResetForm = () => {
-    if (confirm("Deseja realmente reiniciar o formulário e apagar o rascunho atual?")) {
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('nsmusic_order_draft');
-      }
-      window.location.reload();
-    }
+    setConfirmacao({
+      titulo: 'Recomeçar do início?',
+      texto: 'O rascunho atual será apagado.',
+      confirmar: 'Sim, recomeçar',
+      acao: () => {
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('nsmusic_order_draft');
+        }
+        window.location.reload();
+      },
+    });
   };
 
   // Extrai a URL bruta do áudio (para salvar no Firestore e uso interno)
@@ -1070,55 +1080,64 @@ export default function CriarMusica() {
   };
 
   // Função para reiniciar o formulário e criar uma nova música do zero
-  const handleCreateNewSongFromScratch = async () => {
-    if (confirm("Deseja criar uma nova música do zero? O progresso da composição atual será limpo.")) {
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('nsmusic_order_draft');
-      }
-      setOrderId('');
-      setTaskId('');
-      setIsSelfTribute(false);
-      setFormData({
-        recipientType: '',
-        honoreeName: '',
-        relationship: '',
-        customRelationship: '',
-        occasion: '',
-        story: '',
-        importantMoments: '',
-        musicStyle: '',
-        musicMood: '',
-        requiredNames: '',
-        requiredPhrase: '',
-        voiceType: '',
-        coverUrl: '',
-        customerName: formData.customerName || '',
-        customerPhone: formData.customerPhone || '',
-        customerEmail: formData.customerEmail || '',
-        termsAccepted: true,
-        lyrics: '',
-        lyricsVersion: 1,
-        lyricsStatus: 'idle',
-        lyricsComment: '',
-        sunoStatus: 'idle',
-        sunoProgress: '',
-        sunoTracks: [],
-        addVersion2: false,
-        selectedPackage: 'combo',
-        addons: {
-          extraSongs2: false,
-          photoVideo: false,
-          spotifyDistribution: false,
-          premiumCover: false,
-          qrCode: false,
-          instrumentalVersion: false,
-          wavFormat: false,
-          priorityDelivery: false,
-        }
-      });
-      setStep(1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleCreateNewSongFromScratch = () => {
+    setConfirmacao({
+      titulo: 'Fazer outra música do zero?',
+      texto: 'Você volta ao começo e conta a história de novo. A música atual será deixada de lado.',
+      confirmar: 'Sim, fazer outra música',
+      acao: recomecarMusicaDoZero,
+    });
+  };
+
+  const recomecarMusicaDoZero = () => {
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('nsmusic_order_draft');
     }
+    setPixInfo(null);
+    setOrderId('');
+    setTaskId('');
+    setIsSelfTribute(false);
+    setFormData({
+      recipientType: '',
+      honoreeName: '',
+      relationship: '',
+      customRelationship: '',
+      occasion: '',
+      story: '',
+      importantMoments: '',
+      musicStyle: '',
+      musicMood: '',
+      requiredNames: '',
+      requiredPhrase: '',
+      voiceType: '',
+      coverUrl: '',
+      customerName: formData.customerName || '',
+      customerPhone: formData.customerPhone || '',
+      customerEmail: formData.customerEmail || '',
+      termsAccepted: true,
+      lyrics: '',
+      lyricsVersion: 1,
+      lyricsStatus: 'idle',
+      lyricsComment: '',
+      sunoStatus: 'idle',
+      sunoProgress: '',
+      sunoTracks: [],
+      addVersion2: false,
+      selectedPackage: 'combo',
+      addons: {
+        extraSongs2: false,
+        photoVideo: false,
+        spotifyDistribution: false,
+        premiumCover: false,
+        qrCode: false,
+        instrumentalVersion: false,
+        wavFormat: false,
+        priorityDelivery: false,
+      }
+    });
+    setStep(1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Step 4 -> 5: Save Order to Firestore first, then trigger lyrics generation
@@ -2765,6 +2784,14 @@ export default function CriarMusica() {
 
   return (
     <div className="nx-experience nx-creation" style={{ ...styles.wrapper, backgroundColor: '#faf8f5' }}>
+      <ConfirmarAcao
+        aberto={Boolean(confirmacao)}
+        titulo={confirmacao?.titulo}
+        texto={confirmacao?.texto}
+        confirmar={confirmacao?.confirmar}
+        onCancelar={() => setConfirmacao(null)}
+        onConfirmar={() => { const acao = confirmacao?.acao; setConfirmacao(null); acao?.(); }}
+      />
       <header className="nx-header"><div className="nx-header-inner">
         <Link href="/" className="nx-brand"><Image src="/logo.png" alt="NS Music" width={44} height={44} priority /><span>Histórias que viram música.</span></Link>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
