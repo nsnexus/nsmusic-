@@ -149,6 +149,9 @@ export function pedidoDaLinha(row) {
 export function historicoDeVersoes(p) {
   const bot = (p.ajustesAplicados || []).filter(Boolean).map((a) => ({
     por: 'bot', tipo: a.tipo || 'ajuste', em: a.pagoEm || null, taskId: a.taskId || null, ok: a.ok !== false, motivo: a.motivo || null,
+    // O que o cliente pediu (botão ⓘ do app). `instrucao` só existe nos ajustes de letra pagos a
+    // partir de 06/12/2026; nos anteriores o app procura na conversa do chat (rota .../ajuste).
+    txid: a.txid || null, estilo: a.estilo || null, clima: a.clima || null, instrucao: a.instrucao || null,
   }));
   const painel = (p.geracoesPeloPainel || []).filter(Boolean).map((g) => ({ por: 'painel', tipo: 'nova versão', em: g.em || null, taskId: g.taskId || null, ok: true }));
   const pedidos = [...bot, ...painel].sort((a, b) => String(b.em || '').localeCompare(String(a.em || ''))).slice(0, 6);
@@ -278,4 +281,23 @@ export function agruparResultados(pedidos, filhosExtras = []) {
   }
   const ordem = (pedidos || []).filter((p) => p && (!isBonusOrder(p) || soltos.includes(p)));
   return ordem.map((p) => ({ principal: p, bonus: bonusDe.get(p.id) || [] }));
+}
+
+/**
+ * Para ajustes antigos (sem `instrucao` gravada): as mensagens que o cliente escreveu no chat de
+ * suporte nas horas antes de pagar o ajuste. `conversas` = linhas de suporte_conversas.
+ * @returns {Array<{ texto: string, em: string }>}
+ */
+export function pedidoDoClienteNaConversa(conversas, pagoEm, { horasAntes = 6, max = 8 } = {}) {
+  const fim = Date.parse(pagoEm || '');
+  if (!Number.isFinite(fim)) return [];
+  const inicio = fim - horasAntes * 3600000;
+  return (Array.isArray(conversas) ? conversas : [])
+    .flatMap((c) => (Array.isArray(c?.mensagens) ? c.mensagens : []))
+    .filter((m) => m?.de === 'eu' && m.tipo === 'texto' && typeof m.texto === 'string' && m.texto.trim())
+    .map((m) => ({ texto: m.texto.trim().slice(0, 600), em: String(m.em || ''), t: Date.parse(m.em || '') }))
+    .filter((m) => Number.isFinite(m.t) && m.t >= inicio && m.t <= fim + 60000)
+    .sort((a, b) => a.t - b.t)
+    .slice(-max)
+    .map(({ texto, em }) => ({ texto, em }));
 }

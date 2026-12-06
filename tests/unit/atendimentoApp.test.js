@@ -157,3 +157,34 @@ describe('faixa nova não vem do cache (ajuste de 05/12/2026)', () => {
     expect(urlDaFaixa(depois[1], { baixar: true })).toMatch(/faixa=1&v=2-[a-z0-9]+&download=/);
   });
 });
+
+describe('o que o cliente pediu no ajuste (botão ⓘ, 06/12/2026)', () => {
+  it('o histórico de versões leva o ritmo e o texto do pedido de letra', async () => {
+    const { historicoDeVersoes } = await import('@/lib/atendimentoApp');
+    const h = historicoDeVersoes({
+      ajustesAplicados: [
+        { txid: 'T1', tipo: 'ritmo', estilo: 'pagode', clima: 'animado', pagoEm: '2026-12-05T19:20:00Z', ok: true },
+        { txid: 'T2', tipo: 'letra', instrucao: 'trocar o nome do neto para Davi', pagoEm: '2026-12-06T19:38:00Z', ok: true },
+      ],
+    });
+    expect(h.pedidos[0]).toMatchObject({ txid: 'T2', tipo: 'letra', instrucao: 'trocar o nome do neto para Davi' });
+    expect(h.pedidos[1]).toMatchObject({ txid: 'T1', estilo: 'pagode', clima: 'animado', instrucao: null });
+  });
+
+  it('ajuste antigo: pega só o que o cliente escreveu nas horas antes de pagar', async () => {
+    const { pedidoDoClienteNaConversa } = await import('@/lib/atendimentoApp');
+    const conversas = [{
+      mensagens: [
+        { de: 'eu', tipo: 'texto', texto: 'conversa de ontem', em: '2026-12-05T10:00:00Z' },
+        { de: 'bot', tipo: 'texto', texto: 'O que quer mudar na letra?', em: '2026-12-06T19:30:00Z' },
+        { de: 'eu', tipo: 'texto', texto: 'colocar o nome da vó Reni no refrão', em: '2026-12-06T19:31:00Z' },
+        { de: 'eu', tipo: 'imagem', nome: 'comprovante', em: '2026-12-06T19:37:00Z' },
+        { de: 'eu', tipo: 'texto', texto: 'depois de pagar', em: '2026-12-06T20:30:00Z' },
+      ],
+    }];
+    expect(pedidoDoClienteNaConversa(conversas, '2026-12-06T19:38:00Z')).toEqual([
+      { texto: 'colocar o nome da vó Reni no refrão', em: '2026-12-06T19:31:00Z' },
+    ]);
+    expect(pedidoDoClienteNaConversa(conversas, null)).toEqual([]);
+  });
+});

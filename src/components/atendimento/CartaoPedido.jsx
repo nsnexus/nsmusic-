@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Play, Pause, Share2, Download, Send, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift } from 'lucide-react';
+import { Play, Pause, Share2, Download, Send, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift, Info } from 'lucide-react';
 import { copiarTexto } from '@/lib/copiarTexto';
 import { urlDaFaixa, compartilharFaixa, faixaJaBaixada } from '@/lib/atendimentoCliente';
 
@@ -72,7 +72,63 @@ const PROVEDOR = { kie: 'Kie', salpx: 'Salpx', unifically: 'Unifically', suno_lo
 
 // Quem pediu a versão que está no pedido e os últimos pedidos de versão nova (05/12/2026: saber se
 // a 2ª versão foi feita pelo bot ou pelo dono).
-function Versoes({ versoes }) {
+// Botão ⓘ de um ajuste pago no chat: o que o cliente pediu (06/12/2026). Ritmo e o texto do pedido
+// de letra já vêm na busca; para ajustes de letra antigos, pergunta ao servidor, que procura o que o
+// cliente escreveu no chat antes de pagar.
+function InfoDoAjuste({ pedido, ajuste, chamarApi }) {
+  const [estado, setEstado] = useState({ carregando: false, dados: null, erro: '' });
+  const local = ajuste.tipo === 'ritmo' || ajuste.instrucao;
+
+  React.useEffect(() => {
+    if (local || !chamarApi) return undefined;
+    let vivo = true;
+    setEstado({ carregando: true, dados: null, erro: '' });
+    const qs = new URLSearchParams({ orderId: pedido.id, ...(ajuste.txid ? { txid: ajuste.txid } : {}) });
+    chamarApi(`/api/admin/atendimento/ajuste?${qs}`)
+      .then((d) => { if (vivo) setEstado({ carregando: false, dados: d, erro: '' }); })
+      .catch((err) => { if (vivo) setEstado({ carregando: false, dados: null, erro: err?.message || 'Não consegui carregar.' }); });
+    return () => { vivo = false; };
+  }, [local, chamarApi, pedido.id, ajuste.txid]);
+
+  const caixa = { margin: '4px 0 8px', padding: '8px 10px', borderRadius: '10px', background: '#111c33', border: `1px solid ${cores.borda}`, color: cores.texto, whiteSpace: 'pre-wrap' };
+  const rotulo = { fontWeight: 800, color: cores.azul, display: 'block' };
+
+  if (ajuste.tipo === 'ritmo') {
+    return (
+      <div style={caixa}>
+        <span style={rotulo}>Ritmo que o cliente pediu</span>
+        {ajuste.estilo || '—'}{ajuste.clima ? `\nClima: ${ajuste.clima}` : ''}
+      </div>
+    );
+  }
+  if (ajuste.instrucao) {
+    return (
+      <div style={caixa}>
+        <span style={rotulo}>O que o cliente pediu na letra</span>
+        {ajuste.instrucao}
+      </div>
+    );
+  }
+  if (estado.carregando) return <div style={{ ...caixa, color: cores.fraco }}>Procurando o pedido na conversa…</div>;
+  if (estado.erro) return <div style={{ ...caixa, color: cores.vermelho }}>{estado.erro}</div>;
+  const conversa = estado.dados?.instrucao ? [{ texto: estado.dados.instrucao }] : (estado.dados?.conversa || []);
+  if (!conversa.length) {
+    return <div style={{ ...caixa, color: cores.fraco }}>Não achei o pedido escrito. Veja em &quot;Abrir conversa&quot;.</div>;
+  }
+  return (
+    <div style={caixa}>
+      <span style={rotulo}>O que o cliente escreveu no chat antes de pagar</span>
+      {conversa.map((m, i) => (
+        <div key={i} style={{ marginTop: i ? '6px' : '2px' }}>
+          {m.em ? <span style={{ color: cores.fraco }}>{dataCurta(m.em)} · </span> : null}{m.texto}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Versoes({ versoes, pedido, chamarApi }) {
+  const [info, setInfo] = useState(-1);
   if (!versoes) return null;
   const { atual, pedidos } = versoes;
   return (
@@ -87,9 +143,21 @@ function Versoes({ versoes }) {
         <>
           <div style={{ fontWeight: 800, color: cores.texto, margin: '8px 0 2px' }}>Pedidos de versão nova</div>
           {pedidos.map((v, i) => (
-            <div key={`${v.taskId || ''}-${i}`} style={{ color: v.ok ? cores.fraco : cores.vermelho }}>
-              {dataCurta(v.em)} · {QUEM[v.por] || v.por} · {v.tipo}{v.ok ? '' : ` · falhou${v.motivo ? ` (${v.motivo})` : ''}`}
-            </div>
+            <React.Fragment key={`${v.taskId || ''}-${i}`}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: v.ok ? cores.fraco : cores.vermelho }}>
+                <span style={{ flex: 1 }}>
+                  {dataCurta(v.em)} · {QUEM[v.por] || v.por} · {v.tipo}{v.ok ? '' : ` · falhou${v.motivo ? ` (${v.motivo})` : ''}`}
+                </span>
+                {v.por === 'bot' && (
+                  <button type="button" onClick={() => setInfo(info === i ? -1 : i)} aria-expanded={info === i}
+                    aria-label={`O que o cliente pediu no ajuste de ${v.tipo}`}
+                    style={{ ...botao, minHeight: '34px', padding: '0 10px', fontSize: '0.78rem', color: info === i ? '#04130a' : cores.azul, background: info === i ? cores.azul : '#0b1324', borderColor: `${cores.azul}66` }}>
+                    <Info size={15} /> O que pediu
+                  </button>
+                )}
+              </div>
+              {info === i && <InfoDoAjuste pedido={pedido} ajuste={v} chamarApi={chamarApi} />}
+            </React.Fragment>
           ))}
         </>
       )}
@@ -119,7 +187,7 @@ function ProvasDeEntrega({ entrega, pago }) {
   );
 }
 
-export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar, onMandar, avisar }) {
+export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar, onMandar, avisar, chamarApi }) {
   const [confirmando, setConfirmando] = useState(false);
   const [mandando, setMandando] = useState(false);
   const faixas = [...pedido.faixas, ...pedido.bonus];
@@ -187,7 +255,7 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             </p>
           )}
 
-          <Versoes versoes={pedido.versoes} />
+          <Versoes versoes={pedido.versoes} pedido={pedido} chamarApi={chamarApi} />
           <ProvasDeEntrega entrega={pedido.entrega} pago={pedido.pago} />
 
           <div style={{ marginTop: '10px' }}>

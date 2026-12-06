@@ -49,7 +49,7 @@ describe('aplicarAjustePago', () => {
 
   it('letra paga: grava a letra aprovada antes de regerar', async () => {
     const letra = '[Verse]\n'.padEnd(80, 'la ');
-    store.p2 = { paymentStatus: 'PAGO', lyrics: 'antiga', ajustesPendentes: { TX2: { tipo: 'letra', letra } } };
+    store.p2 = { paymentStatus: 'PAGO', lyrics: 'antiga', ajustesPendentes: { TX2: { tipo: 'letra', letra, instrucao: 'trocar o nome do neto' } } };
     const d = deps();
 
     await aplicarAjustePago({ id: 'p2', ...store.p2 }, 'TX2', { transaction_amount: 1 }, {}, d);
@@ -57,6 +57,8 @@ describe('aplicarAjustePago', () => {
     expect(store.p2.lyrics).toBe(letra);
     expect(d.regerarMusica.mock.calls[0][0].lyrics).toBe(letra);
     expect(d.regerarMusica.mock.calls[0][1]).toEqual({ novoEstilo: null, novoClima: null, pago: true, manterBatida: true });
+    // O app de atendimento mostra o que o cliente pediu (botão ⓘ).
+    expect(store.p2.ajustesAplicados.at(-1).instrucao).toBe('trocar o nome do neto');
   });
 
   it('não executa duas vezes o mesmo txid', async () => {

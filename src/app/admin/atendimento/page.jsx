@@ -199,7 +199,7 @@ export default function AtendimentoPage() {
         )}
         {resultados.map((p) => (
           <CartaoPedido key={p.id} pedido={p} aberto={aberto === p.id} onAbrir={() => setAberto(aberto === p.id ? '' : p.id)}
-            tocando={tocando} onTocar={tocar} onMandar={mandar} avisar={avisar} />
+            tocando={tocando} onTocar={tocar} onMandar={mandar} avisar={avisar} chamarApi={chamarApi} />
         ))}
       </section>
 
