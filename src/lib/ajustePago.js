@@ -216,6 +216,8 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
       tipo: pendente?.tipo || null,
       estilo: pendente?.estilo || null,
       clima: pendente?.clima || null,
+      // O que o cliente escreveu ao pedir a letra nova (app de atendimento, botão ⓘ — 06/12/2026).
+      instrucao: pendente?.instrucao ? String(pendente.instrucao).slice(0, 500) : null,
       valor: valorPago,
       pagoEm: agora,
       ok: Boolean(resultado.ok),
