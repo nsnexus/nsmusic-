@@ -33,6 +33,8 @@ import { Zap, Copy, CheckCircle2, CreditCard, Loader2, RefreshCw, ChevronDown, L
 import { copiarTexto, selecionarCampo } from '@/lib/copiarTexto';
 import ConfirmarAcao from '@/components/creation/ConfirmarAcao';
 
+const MSG_SEM_PEDIDO = 'Não encontramos o seu pedido nesta tela. O suporte acha a sua música pelo WhatsApp e libera o pagamento.';
+
 // Tempo na tela de produção depois do qual o cliente sempre ganha uma saída (conferir de novo,
 // recomeçar ou chamar no WhatsApp). Maior que o corte de 6 min do polling de propósito: só entra
 // em cena quando o polling não está dando conta, não em vez dele.
@@ -309,6 +311,10 @@ export default function CriarMusica() {
   const voiceDictationErrorHandledRef = useRef(false);
   const baseStoryRef = useRef('');
   const pollIntervalRef = useRef(null);
+  // Muda a cada "Fazer outra música do zero". Resposta atrasada da música antiga (consulta de status
+  // ainda em voo, conferência do pedido) é descartada se a geração mudou: antes ela devolvia a tela
+  // para a prévia já sem o número do pedido, e o pagamento dava "orderId é obrigatório" (06/12/2026).
+  const geracaoRef = useRef(0);
 
   // Garante que o polling do Suno pare ao desmontar o componente — antes sobrevivia à navegação por
   // até 6 minutos, continuando a fazer fetch/gravações em segundo plano (ver M-10 no AUDIT_REPORT.md).
@@ -322,7 +328,7 @@ export default function CriarMusica() {
 
   const handlePayWithCard = async (origem = 'o1') => {
     if (isPayingCard || isGeneratingPix) return;
-    if (!orderId) { setPaymentErrorMessage('Pedido ainda não disponível. Atualize a página e tente novamente.'); return; }
+    if (!orderId) { setPaymentErrorMessage(MSG_SEM_PEDIDO); return; }
     if (!formData.customerPhone || !isPhoneValid(formData.customerPhone)) {
       setPaymentErrorMessage('Por favor, informe um WhatsApp válido com DDD antes de pagar.');
       return;
@@ -584,10 +590,13 @@ export default function CriarMusica() {
   }, [step, orderId, taskId, selectedPackageSku, pixInfo, formData, isRestored]);
 
   const checkOrderStatusInFirestore = async (targetOrderId, activeTaskId) => {
+    const geracao = geracaoRef.current;
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(targetOrderId)}`, { cache: 'no-store' });
+      if (geracao !== geracaoRef.current) return;
       if (res.ok) {
         const json = await res.json();
+        if (geracao !== geracaoRef.current) return;
         const data = json?.order;
         if (data?.isSecondGeneration || data?.origem === 'segunda_geracao' || data?.paidSku === 'segunda_geracao_bonus' || data?.parentOrderId) {
           setFormData(prev => ({
@@ -1090,6 +1099,7 @@ export default function CriarMusica() {
   };
 
   const recomecarMusicaDoZero = () => {
+    geracaoRef.current += 1;
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('nsmusic_order_draft');
@@ -1593,13 +1603,18 @@ export default function CriarMusica() {
     // Só um polling ativo por vez — cancela qualquer intervalo anterior antes de iniciar outro.
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
 
+    const geracao = geracaoRef.current;
+    const valida = () => geracao === geracaoRef.current;
     pollIntervalRef.current = setInterval(async () => {
+      if (!valida()) { clearInterval(pollIntervalRef.current); return; }
       attempts++;
       try {
         const targetOrder = activeOrderId || orderId;
         const res = await fetch(`/api/suno/status?taskId=${activeTaskId}&orderId=${targetOrder || ''}`);
+        if (!valida()) return;
         if (res.ok) {
           const statusData = await res.json();
+          if (!valida()) return;
 
           if (statusData.newTaskId && statusData.newTaskId !== activeTaskId) {
             activeTaskId = statusData.newTaskId;
@@ -1640,6 +1655,7 @@ export default function CriarMusica() {
               // há orderId, com os players tocando pelo proxy e o card de WhatsApp logo abaixo).
               updateField('sunoProgress', 'Finalizando e conferindo o áudio...');
               await waitForAudioReady(primaryAudio);
+              if (!valida()) return;
               updateField('sunoStatus', 'generated');
               setStep(6);
             } else {
@@ -1959,6 +1975,8 @@ export default function CriarMusica() {
   // `skuEscolhido`: tocar no pacote já gera o PIX; nesse toque o estado do pacote ainda não mudou.
   const gerarPixCriar = async (skuEscolhido) => {
     const skuDoPix = typeof skuEscolhido === 'string' ? skuEscolhido : (selectedPackageSku || 'combo');
+    // Sem pedido não há o que cobrar: antes ia para o servidor e voltava "orderId é obrigatório.".
+    if (!orderId) { setPaymentErrorMessage(MSG_SEM_PEDIDO); return; }
     setIsGeneratingPix(true);
     setPaymentErrorMessage('');
     if (!formData.customerPhone || !isPhoneValid(formData.customerPhone)) {
@@ -2572,6 +2590,9 @@ export default function CriarMusica() {
             {paymentErrorMessage && (
               <div style={{ padding: '10px 14px', background: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: '14px', marginBottom: '12px', color: '#dc2626', fontWeight: 'bold', fontSize: '0.86rem', textAlign: 'center' }}>
                 {paymentErrorMessage}
+                {paymentErrorMessage === MSG_SEM_PEDIDO && (
+                  <a href="/suporte" style={{ display: 'block', marginTop: '8px', color: '#4f46e5', textDecoration: 'underline' }}>Falar com o suporte e pagar minha música</a>
+                )}
               </div>
             )}
 
