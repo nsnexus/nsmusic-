@@ -750,7 +750,7 @@ export default function CreationSteps({
         {/* Campo WhatsApp */}
         <div data-missing={isPhoneMissing ? "true" : undefined} style={{ marginBottom: '14px' }}>
           <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 700, color: '#1E1418', marginBottom: '4px' }}>
-            Seu WhatsApp *
+            {data.familiaRef ? 'WhatsApp usado na compra do Pacote Família' : 'Seu WhatsApp'} *
           </label>
           <span style={{ display: 'block', fontSize: '0.78rem', color: '#857D80', marginBottom: '8px' }}>
             É com ele que você acha sua música depois em Minha conta, para ouvir e baixar quando quiser.
