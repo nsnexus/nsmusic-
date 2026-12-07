@@ -9,6 +9,7 @@ import { formatToWhatsAppNumber } from '@/lib/whatsappTemplates';
 import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
+import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
 import { buildAudioProxySrc } from '@/lib/audioProxy';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
@@ -750,30 +751,12 @@ export default function OrderDetailsAdmin() {
   };
 
   const getSunoStylePrompt = () => buildSunoPayload(order || {}).tags;
+  const vozAtualTags = vozDasTags(sunoPrompt);
 
+  // Troca completa da voz nas tags (src/lib/vozTags.js). A versão antiga tirava só "female lead
+  // vocal" e deixava "woman singing" — e a música continuava saindo feminina (07/12/2026).
   const setVoiceTag = (type) => {
-    let current = sunoPrompt || getSunoStylePrompt();
-    current = current
-      .replace(/duet male and female vocalists, alternating verses, harmonized chorus/gi, '')
-      .replace(/duet male and female vocalists/gi, '')
-      .replace(/male lead vocal/gi, '')
-      .replace(/female lead vocal/gi, '')
-      .trim();
-
-    let tagToAdd = '';
-    if (type === 'masculina') tagToAdd = 'male lead vocal';
-    else if (type === 'feminina') tagToAdd = 'female lead vocal';
-    else if (type === 'dueto') tagToAdd = 'duet male and female vocalists';
-
-    if (tagToAdd) {
-      if (current.includes('brazilian portuguese lyrics')) {
-        current = current.replace(/,?\s*brazilian portuguese lyrics/i, `, ${tagToAdd}, brazilian portuguese lyrics`);
-      } else {
-        current = `${current}, ${tagToAdd}`;
-      }
-    }
-    current = current.replace(/,\s*,/g, ',').replace(/^\s*,\s*/, '').replace(/,\s*$/, '').trim();
-    setSunoPrompt(current);
+    setSunoPrompt(trocarVozNasTags(sunoPrompt || getSunoStylePrompt(), type));
   };
 
   const pedidoTemVoz = Boolean(order?.customVoiceId || order?.isCustomVoice || order?.extras?.customVoiceId || order?.extras?.isCustomVoice);
@@ -939,6 +922,10 @@ export default function OrderDetailsAdmin() {
   const handleGenerateSuno = async () => {
     if (!lyrics.trim()) {
       alert('Por favor, informe a letra da música antes de gerar no Suno AI.');
+      return;
+    }
+    const vozTags = vozDasTags(sunoPrompt || getSunoStylePrompt());
+    if (vozTags.conflito && !window.confirm('As tags estão pedindo voz MASCULINA e FEMININA ao mesmo tempo, e a Suno pode escolher qualquer uma.\n\nClique em Cancelar e use o botão Masculina ou Feminina para corrigir. Gerar mesmo assim?')) {
       return;
     }
     setGeneratingSuno(true);
@@ -2094,11 +2081,14 @@ export default function OrderDetailsAdmin() {
                 
                 <div style={{ marginBottom: '16px', minWidth: 0, maxWidth: '100%' }}>
                   <label style={styles.label}>Prompt de Estilo (Tags)</label>
-                  <input
-                    type="text"
+                  {/* textarea (antes era input de uma linha): o fim das tags ficava escondido e foi lá
+                      que o "female lead vocal" passou despercebido em 07/12/2026. */}
+                  <textarea
                     value={sunoPrompt}
                     onChange={(e) => setSunoPrompt(e.target.value)}
-                    style={{ ...styles.input, maxWidth: '100%', boxSizing: 'border-box' }}
+                    rows={3}
+                    aria-label="Prompt de estilo (tags)"
+                    style={{ ...styles.input, maxWidth: '100%', boxSizing: 'border-box', resize: 'vertical', lineHeight: 1.45, fontFamily: 'inherit' }}
                   />
                 </div>
 
@@ -2115,9 +2105,9 @@ export default function OrderDetailsAdmin() {
                         fontSize: '0.75rem',
                         padding: '5px 10px',
                         borderRadius: '6px',
-                        border: sunoPrompt.includes('male lead vocal') && !sunoPrompt.includes('female') ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                        background: sunoPrompt.includes('male lead vocal') && !sunoPrompt.includes('female') ? '#eff6ff' : '#ffffff',
-                        color: sunoPrompt.includes('male lead vocal') && !sunoPrompt.includes('female') ? '#1d4ed8' : '#334155',
+                        border: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                        background: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '#eff6ff' : '#ffffff',
+                        color: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '#1d4ed8' : '#334155',
                         fontWeight: '700',
                         cursor: 'pointer'
                       }}
@@ -2132,9 +2122,9 @@ export default function OrderDetailsAdmin() {
                         fontSize: '0.75rem',
                         padding: '5px 10px',
                         borderRadius: '6px',
-                        border: sunoPrompt.includes('female lead vocal') ? '1.5px solid #db2777' : '1px solid #cbd5e1',
-                        background: sunoPrompt.includes('female lead vocal') ? '#fdf2f8' : '#ffffff',
-                        color: sunoPrompt.includes('female lead vocal') ? '#be185d' : '#334155',
+                        border: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '1.5px solid #db2777' : '1px solid #cbd5e1',
+                        background: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '#fdf2f8' : '#ffffff',
+                        color: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '#be185d' : '#334155',
                         fontWeight: '700',
                         cursor: 'pointer'
                       }}
@@ -2149,9 +2139,9 @@ export default function OrderDetailsAdmin() {
                         fontSize: '0.75rem',
                         padding: '5px 10px',
                         borderRadius: '6px',
-                        border: sunoPrompt.includes('duet') ? '1.5px solid #7c3aed' : '1px solid #cbd5e1',
-                        background: sunoPrompt.includes('duet') ? '#f5f3ff' : '#ffffff',
-                        color: sunoPrompt.includes('duet') ? '#6d28d9' : '#334155',
+                        border: vozAtualTags.dueto ? '1.5px solid #7c3aed' : '1px solid #cbd5e1',
+                        background: vozAtualTags.dueto ? '#f5f3ff' : '#ffffff',
+                        color: vozAtualTags.dueto ? '#6d28d9' : '#334155',
                         fontWeight: '700',
                         cursor: 'pointer'
                       }}
@@ -2177,6 +2167,11 @@ export default function OrderDetailsAdmin() {
                       🚫 Sem preferência
                     </button>
                   </div>
+                  {vozAtualTags.conflito && (
+                    <p role="alert" style={{ margin: '8px 0 0', padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1.5px solid #fca5a5', color: '#b91c1c', fontSize: '0.8rem', fontWeight: '700' }}>
+                      ⚠️ As tags pedem voz masculina E feminina ao mesmo tempo. Clique em Masculina ou Feminina para deixar só uma.
+                    </p>
+                  )}
                 </div>
 
                 {/* Cliente tem voz clonada em outro pedido/cadastro, mas este pedido não: oferecer vincular */}

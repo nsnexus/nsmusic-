@@ -65,7 +65,7 @@ const MOOD_TAGS = {
   'Melancólica': 'melancholic, bittersweet, mournful, tribute',
 };
 
-const VOICE_TAGS = {
+export const VOICE_TAGS = {
   dueto: 'duet male and female vocalists, alternating verses, harmonized chorus',
   masculina: 'male lead vocal, man singing',
   masculino: 'male lead vocal, man singing',
