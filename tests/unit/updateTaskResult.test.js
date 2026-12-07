@@ -253,3 +253,41 @@ describe('updateTaskResult — gravação de ajuste pago (26/11/2026)', () => {
     expect(store['order_ajuste'].sunoTaskId).toBe('task_ajuste');
   });
 });
+
+describe('updateTaskResult — regeração com o status mascarado na leitura (07/12/2026)', () => {
+  it('a versão nova troca a música mesmo quando a leitura diz AUDIO_GERADO (gerandoNovaVersao)', async () => {
+    store['task_funk'] = { orderId: 'order_mascarado' };
+    store['order_mascarado'] = {
+      customerPhone: '5511999999999',
+      productionStatus: 'AUDIO_GERADO',
+      gerandoNovaVersao: true,
+      sunoTaskId: 'task_funk',
+      audioUrl: 'https://pub-r2.dev/audios/order_mascarado/task_sertanejo-v1.mp3',
+      audioFiles: ['https://pub-r2.dev/audios/order_mascarado/task_sertanejo-v1.mp3'],
+      audioHistory: [{ id: 'task_sertanejo', taskId: 'task_sertanejo', createdAt: '2026-12-07T22:00:00.000Z',
+        audioUrl: 'https://tempfile.aiquickdraw.com/r/sertanejo.mp3', audioFiles: ['https://tempfile.aiquickdraw.com/r/sertanejo.mp3'] }],
+    };
+
+    await updateTaskResult('task_funk', { data: [{ audio_url: 'https://tempfile.aiquickdraw.com/r/funk.mp3' }] });
+
+    expect(store['order_mascarado'].audioUrl).toBe('https://tempfile.aiquickdraw.com/r/funk.mp3');
+    const ativas = store['order_mascarado'].audioHistory.filter((v) => v.active);
+    expect(ativas).toHaveLength(1);
+    expect(ativas[0].taskId).toBe('task_funk');
+  });
+
+  it('tarefa substituída chega depois e fica só no histórico', async () => {
+    store['task_velha'] = { orderId: 'order_subst' };
+    store['order_subst'] = {
+      customerPhone: '5511999999999',
+      productionStatus: 'GERANDO_AUDIO',
+      sunoTaskId: 'task_atual',
+      tarefasSubstituidas: ['task_velha'],
+    };
+
+    await updateTaskResult('task_velha', { data: [{ audio_url: 'https://tempfile.aiquickdraw.com/r/velha.mp3' }] });
+
+    expect(store['order_subst'].sunoTaskId).toBe('task_atual');
+    expect(store['order_subst'].audioUrl).toBeUndefined();
+  });
+});

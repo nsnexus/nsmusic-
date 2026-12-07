@@ -244,6 +244,25 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
 }
 
 /**
+ * Tarefas que deixam de valer quando uma nova geração começa: se o pedido ainda estava gerando
+ * outra (ex.: cliente gerou em sertanejo e, antes de terminar, pediu funk pelo chat), a antiga fica
+ * marcada como substituída. Quando o resultado dela chegar, vai só para o histórico e NUNCA troca a
+ * música do pedido (db.js:updateTaskResult). Caso real 07/12/2026: as duas terminaram no mesmo
+ * minuto e a "Versão 2" (funk) ficou ativa tocando o sertanejo da versão anterior.
+ */
+export function tarefasSubstituidasAoIniciar(pedido, novaTaskId) {
+  const anteriores = Array.isArray(pedido?.tarefasSubstituidas) ? pedido.tarefasSubstituidas : [];
+  const gerando = pedido?.productionStatus === 'GERANDO_AUDIO' || Boolean(pedido?.gerandoNovaVersao);
+  // A tarefa anterior que já entregou música (está no histórico) não é "substituída": ela terminou.
+  // O painel marca GERANDO_AUDIO antes de chamar a geração, então o status sozinho não basta.
+  const jaEntregou = Array.isArray(pedido?.audioHistory)
+    && pedido.audioHistory.some((h) => h?.taskId && h.taskId === pedido?.sunoTaskId);
+  const emAndamento = gerando && pedido?.sunoTaskId && pedido.sunoTaskId !== novaTaskId && !jaEntregou;
+  if (!emAndamento) return null;
+  return [...new Set([...anteriores, pedido.sunoTaskId])].slice(-10);
+}
+
+/**
  * Grava o vínculo tarefa->pedido das duas pontas (suno_tasks e orders) — o resto do sistema
  * (webhook, polling, reconciliação, arquivamento) lê sempre daqui, nunca do provedor.
  */
@@ -259,7 +278,9 @@ async function persistirGeracao({ orderId, taskId, provider, kieJobsApi = false 
     try {
       const existing = await getOrder(orderId, env);
       const sunoGenerationCount = (Number(existing?.sunoGenerationCount) || 0) + 1;
+      const substituidas = tarefasSubstituidasAoIniciar(existing, taskId);
       await updateOrder(orderId, {
+        ...(substituidas ? { tarefasSubstituidas: substituidas } : {}),
         productionStatus: 'GERANDO_AUDIO',
         sunoRequestedAt: nowIso,
         sunoError: null,

@@ -147,7 +147,9 @@ export default function OrderDetailsAdmin() {
         setOrderUserId(data.userId || data.user_id || null);
         setCustomerName(data.customerName || data.customer_name || '');
         setHonoreeName(data.honoreeName || data.honoree_name || '');
-        setProductionStatus(data.productionStatus || 'LETRA_APROVADA');
+        // Regeração em andamento aparece como AUDIO_GERADO na leitura; o formulário precisa do status
+        // real para "Salvar" não marcar como pronta uma versão que ainda não chegou.
+        setProductionStatus(data.gerandoNovaVersao ? 'GERANDO_AUDIO' : (data.productionStatus || 'LETRA_APROVADA'));
         setPaymentStatus(data.paymentStatus || 'PENDENTE');
         setHasVideoAccess(Boolean(data.hasVideoAccess || data.videoAddonPaid));
         setHasPlaybackAccess(Boolean(data.hasPlaybackAccess || data.playbackAddonPaid));
@@ -1893,6 +1895,7 @@ export default function OrderDetailsAdmin() {
                       <option value="LETRA_GERADA">1. Letra Gerada (Rascunho)</option>
                       <option value="LETRA_APROVADA">2. Letra Aprovada (Aguardando Áudio)</option>
                       <option value="EM_PRODUCAO">3. Em Produção no Suno AI</option>
+                      <option value="GERANDO_AUDIO">3. Gerando Áudio no Suno AI</option>
                       <option value="AUDIO_GERADO">4. Áudio Gerado (Pronto para Entrega)</option>
                       <option value="FINALIZADO">5. Finalizado / Entregue</option>
                     </select>
@@ -2352,6 +2355,17 @@ export default function OrderDetailsAdmin() {
                     </span>
                   </div>
                 </div>
+
+                {order?.gerandoNovaVersao && (
+                  <div role="status" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '12px 14px', marginBottom: '14px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '0.82rem', lineHeight: '1.45' }}>
+                    <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>⏳</span>
+                    <span>
+                      <strong>Nova versão sendo gerada</strong>
+                      {order?.sunoRequestedAt ? ` (pedida às ${new Date(order.sunoRequestedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })})` : ''}.
+                      {' '}Ela entra nesta lista quando a música chegar. Até lá o cliente continua ouvindo a versão ativa.
+                    </span>
+                  </div>
+                )}
 
                 <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '16px', lineHeight: '1.4' }}>
                   Todas as versões geradas pelo Suno AI ficam salvas aqui. Você pode ouvir qualquer faixa gerada anteriormente e restaurá-la com 1 clique caso o cliente prefira a versão anterior.

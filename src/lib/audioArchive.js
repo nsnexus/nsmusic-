@@ -339,3 +339,68 @@ export async function arquivarAudioDoPedido({ orderRef, orderId: explicitOrderId
     return { arquivou: false, motivo: 'erro' };
   }
 }
+
+/**
+ * Arquiva as faixas de UMA tarefa de geração (as que acabaram de chegar no callback) e só troca o
+ * áudio do pedido se essa tarefa ainda for a vigente (orders.sunoTaskId === taskId).
+ *
+ * Diferente de arquivarAudioDoPedido, não lê "o áudio que estiver no pedido agora": com duas
+ * gerações terminando juntas, isso copiava a música da outra tarefa e a gravava como se fosse esta
+ * (07/12/2026 — "Versão 2" em funk tocando o sertanejo da Versão 1).
+ *
+ * @returns {Promise<{arquivou: boolean, vigente?: boolean, files?: string[], motivo?: string}>}
+ */
+export async function arquivarFaixasDaTarefa({ orderId, taskId, files = [], env = {}, forceOverwrite = false }) {
+  if (!orderId || !taskId) return { arquivou: false, motivo: 'sem_ids' };
+  const fontes = (Array.isArray(files) ? files : []).filter(Boolean);
+  if (!fontes.length) return { arquivou: false, motivo: 'sem_faixas' };
+  if (!forceOverwrite && fontes.every((u) => isOurStorage(u))) return { arquivou: false, motivo: 'nada_a_fazer' };
+
+  const r2Bucket = env?.nsmusic_media;
+  const r2PublicUrl = env?.R2_PUBLIC_URL || process.env.R2_PUBLIC_URL;
+  if (!(r2Bucket && r2PublicUrl)) {
+    console.warn('[audioArchive] R2 não configurado — áudio não arquivado.');
+    return { arquivou: false, motivo: 'sem_destino' };
+  }
+
+  try {
+    // Reserva por tarefa: webhook e polling da MESMA tarefa não copiam duas vezes; tarefas
+    // diferentes não se bloqueiam (antes a reserva era do pedido inteiro).
+    const antes = await getOrder(orderId, env);
+    if (antes?.audioArchiving && antes.audioArchiving === taskId) return { arquivou: false, motivo: 'em_andamento' };
+    await updateOrder(orderId, { audioArchiving: taskId }, env);
+
+    const { files: archived, anyFailure, anyFromStream } = await archiveAudioFiles(orderId, fontes, {
+      r2Bucket,
+      r2PublicUrl,
+      taskId,
+      forceOverwrite,
+    });
+
+    const agora = (await getOrder(orderId, env)) || {};
+    const vigente = agora.sunoTaskId === taskId;
+    const liberar = agora.audioArchiving === taskId ? { audioArchiving: false } : {};
+
+    if (archived.length < fontes.length) {
+      await updateOrder(orderId, { ...liberar, audioArchiveFailedAt: new Date().toISOString() }, env).catch(() => {});
+      return { arquivou: false, motivo: 'copia_parcial' };
+    }
+
+    const nowIso = new Date().toISOString();
+    await updateOrder(orderId, {
+      ...liberar,
+      ...(vigente ? {
+        audioFiles: archived,
+        audioUrl: archived[0],
+        audioArchivedFromStream: Boolean(anyFromStream),
+        ...(anyFailure ? { audioArchiveFailedAt: nowIso } : { audioArchivedAt: nowIso, audioArchiveFailedAt: null }),
+      } : {}),
+    }, env);
+
+    return { arquivou: !anyFailure, vigente, files: archived };
+  } catch (err) {
+    console.warn('[audioArchive] Falha ao arquivar as faixas da tarefa:', err.message);
+    try { await updateOrder(orderId, { audioArchiving: false }, env); } catch (e) { /* segue */ }
+    return { arquivou: false, motivo: 'erro' };
+  }
+}
