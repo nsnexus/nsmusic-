@@ -355,13 +355,10 @@ export default function KaraokeAddonCard({ orderId, order }) {
                 Assim que você pagar, a equipe inicia a produção manual do seu vídeo karaokê.
               </p>
 
-              <PixQrCode
-                qrCodeText={pixInfo.qrCode}
-                size={200}
-                onCopied={() => setPixCopied(true)}
-                copied={pixCopied}
-                style={{ marginBottom: '16px' }}
-              />
+              {/* O componente recebe `payload` — com `qrCodeText` o QR nunca aparecia (07/12/2026). */}
+              <div style={{ marginBottom: '16px' }}>
+                <PixQrCode payload={pixInfo.qrCode} size={200} label="QR Code para pagamento do Karaokê via PIX" />
+              </div>
 
               <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                 <button
