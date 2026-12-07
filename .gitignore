@@ -59,3 +59,9 @@ prototype/
 .swarm/
 .claude/security-scans/
 *.bak-ruflo-*
+
+# Certificado digital A1 da NFS-e: nunca versionar
+*.pfx
+workers/nfse-emissor/certificado/
+workers/nfse-emissor/.env
+workers/nfse-emissor/node_modules/

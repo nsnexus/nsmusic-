@@ -52,6 +52,7 @@ PIX (R$ 9,99) para liberar os MP3 completos. Add-on de vídeo slideshow por + R$
 | `tests/unit/` | Testes Vitest — utilitários puros e módulos com Firestore/fetch mockados |
 | `scripts/` | Scripts operacionais manuais (migração de dados, custom claim de admin) — nunca rodam automaticamente |
 | `workers/efi-proxy-fly/` | Relay de mTLS até a Efí, no Fly.io (app `efi-proxy-fly`) — Cloudflare Pages não suporta binding de certificado mTLS, e o WAF da Efí bloqueia a faixa de IP dos Workers (ver `docs/EFI_SETUP.md`) |
+| `workers/nfse-emissor/` | Emissor automático de NFS-e (Padrão Nacional) na VPS: lê `payments`, assina a DPS com o certificado A1 e envia à Sefin Nacional por mTLS. Fila em `notas_fiscais` (migração `20261207_notas_fiscais.sql`), painel em `/admin/notas`, CPF opcional do cliente via `/api/nfse/tomador`. Guia: `workers/nfse-emissor/README.md` |
 | `local-worker/` | Robô desktop local (Playwright + Suno.com) para geração direta com conta Pro/Premier, extração da CDN e upload para Cloudflare R2 |
 | `.agents/` | Rulebook legado do projeto (`AGENTS.md`) — ainda é fonte de intenção original |
 | `.claude/rules/` | Regras por área (tem precedência sobre `.agents/` em caso de conflito) |
@@ -238,6 +239,8 @@ aberta, ou o próprio cron) acaba vendo o resultado da nova sem precisar saber q
 `src/app/admin/page.jsx` (lista paginada — `limit(pageSize+1)` + botão "Carregar mais", M-09) e
 `src/app/admin/pedidos/[id]/page.jsx` (detalhe). Ações administrativas (`orders/delete`,
 `whatsapp/send`) enviam `Authorization: Bearer <idToken>`.
+
+`src/app/admin/notas/page.jsx` + `api/admin/nfse`: notas fiscais (configuração fiscal, saúde do emissor da VPS, fila, reenvio).
 
 ## Integrações externas
 
