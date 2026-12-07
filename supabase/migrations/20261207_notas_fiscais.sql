@@ -4,7 +4,8 @@
 -- O emissor da VPS (workers/nfse-emissor) roda em ciclo e:
 --   1. nfse_enfileirar(): cria uma linha em notas_fiscais para cada pagamento novo (a partir de
 --      nfse_config.emitir_desde — nada de emitir nota para vendas antigas);
---   2. nfse_reservar(n): pega até n notas prontas (passado o atraso para o cliente informar CPF) e
+--   2. nfse_reservar(n): pega até n notas prontas (cliente já respondeu sobre o CPF, ou passou o
+--      atraso) e
 --      marca EMITINDO, com FOR UPDATE SKIP LOCKED;
 --   3. nfse_proximo_numero(): numera a DPS (série/número) de forma atômica;
 --   4. envia à Sefin Nacional e grava EMITIDA (chave de acesso, número, XML) ou ERRO.
@@ -76,13 +77,16 @@ create index if not exists notas_fiscais_status_idx on public.notas_fiscais (sta
 create index if not exists notas_fiscais_order_idx on public.notas_fiscais (order_id);
 create index if not exists notas_fiscais_created_idx on public.notas_fiscais (created_at desc);
 
--- CPF opcional informado pelo cliente na página de entrega (um por pedido).
+-- Resposta do cliente ao pop-up "Quer CPF na nota fiscal?" da página de entrega (uma por pedido).
+-- cpf nulo = respondeu que não precisa de CPF. Qualquer resposta libera a emissão NA HORA (sem
+-- esperar atraso_minutos); quem não responde recebe a nota sem CPF depois do atraso.
 create table if not exists public.nfse_tomadores (
   order_id text primary key references public.orders(id) on delete cascade,
-  cpf text not null check (cpf ~ '^[0-9]{11}$'),
-  nome text not null check (length(nome) between 2 and 150),
+  cpf text check (cpf is null or cpf ~ '^[0-9]{11}$'),
+  nome text check (nome is null or length(nome) between 2 and 150),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  check (cpf is null or nome is not null)
 );
 
 alter table public.nfse_config enable row level security;
@@ -134,7 +138,9 @@ begin
       and o.payment_status in ('PAGO', 'PAGAMENTO_APROVADO')
       and o.deleted_at is null
       and (nf.proxima_tentativa_em is null or nf.proxima_tentativa_em <= now())
-      and p.paid_at <= now() - make_interval(mins => c.atraso_minutos)
+      -- Espera o cliente responder sobre o CPF; se ele já respondeu, emite agora.
+      and (p.paid_at <= now() - make_interval(mins => c.atraso_minutos)
+           or exists (select 1 from nfse_tomadores tr where tr.order_id = nf.order_id))
     order by nf.id
     limit greatest(1, least(p_limite, 20))
     for update of nf skip locked

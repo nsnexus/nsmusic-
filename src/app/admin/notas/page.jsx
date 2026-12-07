@@ -25,7 +25,7 @@ const CAMPOS = [
   { k: 'codigo_tributacao_municipal', rotulo: 'Código de tributação municipal', dica: 'Opcional, 3 dígitos.' },
   { k: 'codigo_nbs', rotulo: 'Código NBS', dica: 'Opcional, 9 dígitos.' },
   { k: 'percentual_tributos_sn', rotulo: '% aproximado de tributos (Simples)', dica: 'Opcional (Lei 12.741). Vazio = não informar.' },
-  { k: 'atraso_minutos', rotulo: 'Espera antes de emitir (minutos)', dica: 'Tempo para o cliente informar CPF na página de entrega.' },
+  { k: 'atraso_minutos', rotulo: 'Espera antes de emitir (minutos)', dica: 'Se o cliente não responder ao pop-up do CPF, a nota sai sem CPF depois deste tempo. Quem responde recebe na hora.' },
 ];
 
 const fmtData = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');

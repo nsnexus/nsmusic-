@@ -3,7 +3,8 @@ import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { cpfValido, mascararCpf, URL_CONSULTA_PUBLICA_NFSE } from '@/lib/nfse';
 
-// CPF opcional na nota fiscal, informado pelo cliente na página de entrega.
+// CPF opcional na nota fiscal: resposta do cliente ao pop-up da página de entrega.
+// Qualquer resposta (com ou sem CPF) libera a emissão na hora — ver nfse_reservar na migração.
 //
 // Autorização: como o resto de /entrega, o link do pedido funciona como chave (só o cliente o
 // recebe). Para limitar o estrago de um link vazado: só aceita pedido PAGO, nunca devolve o CPF
@@ -29,9 +30,16 @@ async function estadoDoPedido(supabase, orderId) {
     supabase.from('orders').select('id,payment_status,customer_name').eq('id', orderId).maybeSingle(),
     supabase.from('nfse_tomadores').select('cpf,nome').eq('order_id', orderId).maybeSingle(),
     supabase.from('notas_fiscais').select('status,numero_nfse,chave_acesso,emitida_em,valor').eq('order_id', orderId).order('id', { ascending: true }).limit(20),
-    supabase.from('nfse_config').select('ativo,atraso_minutos').eq('id', 1).maybeSingle(),
+    supabase.from('nfse_config').select('ativo,atraso_minutos,emitir_desde').eq('id', 1).maybeSingle(),
   ]);
-  return { pedido, tomador, notas: notas || [], config };
+  // Só pedido com pagamento feito depois da ativação recebe nota (os antigos não).
+  let elegivel = false;
+  if (config?.ativo && config.emitir_desde) {
+    const { data: pagamentos } = await supabase.from('payments').select('id').eq('order_id', orderId)
+      .gte('paid_at', config.emitir_desde).limit(1);
+    elegivel = Array.isArray(pagamentos) && pagamentos.length > 0;
+  }
+  return { pedido, tomador, notas: notas || [], config, elegivel };
 }
 
 export async function GET(req) {
@@ -41,13 +49,15 @@ export async function GET(req) {
   const supabase = getSupabaseEdge(env);
   if (!supabase) return NextResponse.json({ ativo: false });
 
-  const { pedido, tomador, notas, config } = await estadoDoPedido(supabase, orderId);
-  if (!pedido || !PAGO.includes(pedido.payment_status) || !config?.ativo) return NextResponse.json({ ativo: false });
+  const { pedido, tomador, notas, config, elegivel } = await estadoDoPedido(supabase, orderId);
+  if (!pedido || !PAGO.includes(pedido.payment_status) || !elegivel) return NextResponse.json({ ativo: false });
 
   const emitidas = notas.filter((n) => n.status === 'EMITIDA');
   return NextResponse.json({
     ativo: true,
-    cpf: tomador ? mascararCpf(tomador.cpf) : '',
+    // O cliente já respondeu ao pop-up (com ou sem CPF): não perguntar de novo.
+    respondido: Boolean(tomador),
+    cpf: tomador?.cpf ? mascararCpf(tomador.cpf) : '',
     podeInformarCpf: emitidas.length === 0,
     esperaMinutos: config.atraso_minutos,
     consultaPublica: URL_CONSULTA_PUBLICA_NFSE,
@@ -62,27 +72,28 @@ export async function POST(req) {
   const cpf = String(corpo?.cpf || '').replace(/\D/g, '');
   const nome = String(corpo?.nome || '').replace(/\s+/g, ' ').trim().slice(0, 150);
   if (!ID_PEDIDO.test(orderId)) return NextResponse.json({ error: 'Pedido inválido.' }, { status: 400 });
-  if (!cpfValido(cpf)) return NextResponse.json({ error: 'CPF inválido. Confira os números.' }, { status: 400 });
-  if (nome.length < 2) return NextResponse.json({ error: 'Informe o nome completo para a nota.' }, { status: 400 });
+  // CPF vazio = "não preciso de CPF": nota sai sem identificação, mas sai já.
+  if (cpf && !cpfValido(cpf)) return NextResponse.json({ error: 'CPF inválido. Confira os números ou deixe em branco.' }, { status: 400 });
+  if (cpf && nome.length < 2) return NextResponse.json({ error: 'Informe o nome completo para a nota.' }, { status: 400 });
 
   const supabase = getSupabaseEdge(env);
   if (!supabase) return NextResponse.json({ error: 'Serviço indisponível. Tente em instantes.' }, { status: 503 });
-  const { pedido, notas, config } = await estadoDoPedido(supabase, orderId);
+  const { pedido, notas, elegivel } = await estadoDoPedido(supabase, orderId);
   if (!pedido) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
   if (!PAGO.includes(pedido.payment_status)) return NextResponse.json({ error: 'A nota é emitida depois do pagamento.' }, { status: 409 });
-  if (!config?.ativo) return NextResponse.json({ error: 'Emissão de nota indisponível no momento.' }, { status: 409 });
+  if (!elegivel) return NextResponse.json({ error: 'Emissão de nota indisponível para este pedido.' }, { status: 409 });
   if (notas.some((n) => n.status === 'EMITIDA' || n.status === 'EMITINDO')) {
     return NextResponse.json({ error: 'A nota deste pedido já foi emitida. Para mudar o CPF, fale com o suporte.' }, { status: 409 });
   }
 
   const agora = new Date().toISOString();
   const { error } = await supabase.from('nfse_tomadores').upsert(
-    { order_id: orderId, cpf, nome, created_at: agora, updated_at: agora },
+    { order_id: orderId, cpf: cpf || null, nome: cpf ? nome : null, created_at: agora, updated_at: agora },
     { onConflict: 'order_id' },
   );
   if (error) {
     console.warn('[nfse/tomador] Falha ao gravar CPF da nota:', error.message?.slice(0, 120));
     return NextResponse.json({ error: 'Não consegui salvar agora. Tente de novo.' }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, cpf: mascararCpf(cpf) });
+  return NextResponse.json({ ok: true, cpf: cpf ? mascararCpf(cpf) : '' });
 }

@@ -10,7 +10,7 @@ export function lerAmbiente(env = process.env) {
     supabaseChave: env.SUPABASE_SERVICE_ROLE_KEY,
     certCaminho: env.NFSE_CERT_CAMINHO || '/run/secrets/certificado.pfx',
     certSenha: env.NFSE_CERT_SENHA || '',
-    intervaloSeg: Math.max(30, Number(env.NFSE_INTERVALO_SEGUNDOS || 60)),
+    intervaloSeg: Math.max(30, Number(env.NFSE_INTERVALO_SEGUNDOS || 30)),
     lote: Math.min(20, Math.max(1, Number(env.NFSE_LOTE || 5))),
   };
 }

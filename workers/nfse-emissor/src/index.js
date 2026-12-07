@@ -1,4 +1,4 @@
-// Processo principal: um ciclo a cada NFSE_INTERVALO_SEGUNDOS (padrão 60 s).
+// Processo principal: um ciclo a cada NFSE_INTERVALO_SEGUNDOS (padrão 30 s).
 import { lerAmbiente } from './ambiente.js';
 import { carregarCertificadoA1, diasParaVencer } from './certificado.js';
 import { ClienteSefin } from './sefin.js';

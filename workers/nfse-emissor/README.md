@@ -5,12 +5,13 @@ Emite a **Nota Fiscal de Serviço eletrônica (Padrão Nacional, nfse.gov.br)** 
 ## Como funciona
 
 1. Todo pagamento aprovado já é gravado na tabela `payments` do Supabase (o site faz isso hoje).
-2. A cada 60 s este emissor:
+2. Assim que a música é liberada, a página de entrega mostra o pop-up **"Quer CPF na nota fiscal?"**. O cliente digita o CPF ou deixa em branco e toca **OK**.
+3. A cada 30 s este emissor:
    - cria uma nota pendente para cada pagamento novo (só os feitos **depois** que você ligou a emissão no painel);
-   - espera o tempo configurado (padrão **60 min**) para o cliente poder informar o CPF na página de entrega;
+   - emite **na hora** quem já respondeu ao pop-up; quem não respondeu recebe a nota sem CPF depois do tempo configurado (padrão **60 min**);
    - monta a DPS, assina com o **certificado A1** e envia à **Sefin Nacional**;
    - grava a chave de acesso, o número e o XML da nota. Erro de regra fica marcado no painel; erro passageiro é tentado de novo sozinho.
-3. Você acompanha tudo em **nsmusic.ia.br/admin/notas**.
+4. Você acompanha tudo em **nsmusic.ia.br/admin/notas**.
 
 Sem CPF, a nota sai como consumidor não identificado. Com CPF, sai no nome e CPF do cliente.
 Compra estornada antes da emissão não gera nota (fica parada na fila; marque "Sem nota").
