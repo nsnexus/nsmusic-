@@ -6,6 +6,7 @@ import { lerResetDeCota } from '@/lib/cotaReset';
 import { isContactBlocked } from '@/lib/blocklist';
 import { obterIpDoCliente } from '@/lib/cotaPorIp';
 import { buscarPedidosDaPessoa } from '@/lib/cotaConsulta';
+import { encontrarPacoteComSaldo } from '@/lib/geracoesExtras';
 
 export const runtime = 'edge';
 
@@ -20,6 +21,9 @@ export async function GET(req) {
     const { searchParams } = new URL(req.url);
     const phone = (searchParams.get('phone') || '').trim();
     const email = (searchParams.get('email') || '').trim();
+    // Pacote Família: id do pedido do pacote (link "Criar nova música" da entrega).
+    const familiaRefBruta = searchParams.get('familiaRef');
+    const familiaRef = familiaRefBruta && /^[A-Za-z0-9_-]{1,80}$/.test(familiaRefBruta) ? familiaRefBruta : null;
 
     const digits = phone ? phone.replace(/\D/g, '') : '';
     const hasValidEmail = email && email.includes('@');
@@ -74,15 +78,19 @@ export async function GET(req) {
 
     const resetAt = phone ? await lerResetDeCota(phone, env) : '';
     const cota = calcularCota(matches, { resetAt });
+    const consultarPacote = (cota.bloqueado || familiaRef) && digits.length >= 10;
+    const temSaldoFamilia = consultarPacote && await encontrarPacoteComSaldo(phone, env, { familiaRef });
+    const reason = familiaRef && !temSaldoFamilia ? 'pacote_familia_indisponivel'
+      : cota.bloqueado && !temSaldoFamilia ? 'cota_excedida' : null;
 
     return NextResponse.json({
-      isBlocked: Boolean(cota.bloqueado),
+      isBlocked: Boolean(reason),
       totalCount: cota.usados,
       cota: cota.cota,
       pagos: cota.pagos,
       restantes: cota.restantes,
       manualBlock: false,
-      reason: cota.bloqueado ? 'cota_excedida' : null,
+      reason,
       consulta,
     });
   } catch (error) {

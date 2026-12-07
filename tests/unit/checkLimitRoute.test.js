@@ -3,6 +3,7 @@ import { criarFakePostgrest, linhaPedido } from '../helpers/fakePostgrest.js';
 
 let dbOrders = [];
 let isBlockedContact = false;
+let pacotes = [];
 
 vi.mock('@/lib/blocklist', () => ({
   isContactBlocked: vi.fn(async () => ({ blocked: isBlockedContact, reason: isBlockedContact ? 'manual_block' : null })),
@@ -12,6 +13,14 @@ vi.mock('@/lib/supabase-edge', async () => {
   const real = await vi.importActual('@/lib/supabase-edge');
   return { ...real, getSupabaseEdge: vi.fn(() => new real.NativeSupabaseClient('https://db.test', 'chave-teste')) };
 });
+
+// Saldo do Pacote Família: a busca real está coberta em geracoesExtras; aqui só a decisão da rota.
+vi.mock('@/lib/geracoesExtras', () => ({
+  encontrarPacoteComSaldo: vi.fn(async (_phone, _env, { familiaRef = null } = {}) => {
+    const achado = pacotes.find((p) => (p.extras?.geracoesExtras || 0) > 0 && (!familiaRef || p.id === familiaRef));
+    return achado ? { pacote: achado, idsValidos: [] } : null;
+  }),
+}));
 
 vi.mock('@cloudflare/next-on-pages', () => ({
   getRequestContext: () => ({ env: {} }),
@@ -27,6 +36,7 @@ beforeEach(() => {
     pago: ['PAGO', 'PAGAMENTO_APROVADO'].includes(o.paymentStatus),
   }))));
   isBlockedContact = false;
+  pacotes = [];
 });
 
 describe('GET /api/orders/check-limit', () => {
@@ -85,5 +95,26 @@ describe('GET /api/orders/check-limit', () => {
     expect(data.restantes).toBe(0);
     expect(data.reason).toBe('cota_excedida');
     expect(data.manualBlock).toBe(false);
+  });
+
+  it('permite avançar com a cota comum esgotada se o cliente tem saldo no Pacote Família', async () => {
+    pacotes = [{ id: 'familia', payment_status: 'PAGAMENTO_APROVADO', extras: { geracoesExtras: 10 } }];
+    // Cota comum esgotada (5 sem pagar) — o pacote, pago, fica fora desta conta no teste.
+    dbOrders = Array.from({ length: 5 }, (_, i) => ({ orderNumber: `free-${i}`, phone: '(11) 98888-7777' }));
+
+    const req = new Request('https://nsmusic.com.br/api/orders/check-limit?phone=11988887777');
+    const data = await (await GET(req)).json();
+    expect(data).toMatchObject({ isBlocked: false, restantes: 0, reason: null });
+
+    isBlockedContact = true;
+    const blocked = await (await GET(req)).json();
+    expect(blocked).toMatchObject({ isBlocked: true, manualBlock: true, reason: 'manual_block' });
+  });
+
+  it('interrompe a criação pelo Pacote Família antes da letra quando o pacote informado não é encontrado', async () => {
+    pacotes = [{ id: 'outro', payment_status: 'PAGAMENTO_APROVADO', extras: { geracoesExtras: 10 } }];
+    const req = new Request('https://nsmusic.com.br/api/orders/check-limit?phone=11988887777&familiaRef=escolhido');
+    const data = await (await GET(req)).json();
+    expect(data).toMatchObject({ isBlocked: true, reason: 'pacote_familia_indisponivel', restantes: 5 });
   });
 });
