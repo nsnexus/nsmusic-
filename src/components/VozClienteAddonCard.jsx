@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { requestPixCharge } from '@/lib/pixCheckout';
 import PixQrCode from './PixQrCode';
+import { copiarTexto } from '@/lib/copiarTexto';
 import { useWhatsappSuporte, linkWhatsapp } from '@/lib/useWhatsappSuporte';
 import { converterParaWavBlob, obterDuracaoAudioSegundos } from '@/lib/audioWav';
 
@@ -15,6 +16,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
   const [pixInfo, setPixInfo] = useState({ qrCode: '', paymentId: '' });
   const [loadingPix, setLoadingPix] = useState(false);
   const [pixError, setPixError] = useState('');
+  const [pixCopiado, setPixCopiado] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [pollingTimedOut, setPollingTimedOut] = useState(false);
 
@@ -166,7 +168,17 @@ export default function VozClienteAddonCard({ orderId, order }) {
 
     setLoadingPix(false);
     if (resultado.ok) {
-      setPixInfo({ qrCode: resultado.data.qrCode || '', paymentId: resultado.data.paymentId || '' });
+      // Sem copia-e-cola mas com link de checkout (contingência InfinitePay da rota): leva o
+      // cliente ao link, como o checkout principal faz (delivery/PurchaseCheckout.jsx).
+      if (!resultado.data.qrCode && resultado.data.checkoutUrl) {
+        window.location.href = resultado.data.checkoutUrl;
+        return;
+      }
+      if (!resultado.data.qrCode) {
+        setPixError('Não foi possível gerar a chave PIX no momento. Tente novamente.');
+        return;
+      }
+      setPixInfo({ qrCode: resultado.data.qrCode, paymentId: resultado.data.paymentId || '' });
     } else {
       setPixError(resultado.error || 'Não foi possível gerar a chave PIX no momento.');
     }
@@ -662,12 +674,48 @@ export default function VozClienteAddonCard({ orderId, order }) {
 
           {pixInfo.qrCode ? (
             <div>
-              <PixQrCode
-                qrCodeText={pixInfo.qrCode}
-                paymentId={pixInfo.paymentId}
-                amount={14.90}
-                orderNumber={order?.orderNumber}
-              />
+              {/* Antes: <PixQrCode qrCodeText=…> — prop errada (o componente lê `payload`), então o
+                  QR não aparecia e, sem copia-e-cola aqui, o cliente ficava só com o preço e um
+                  espaço em branco depois de gerar o PIX (07/12/2026). */}
+              <p style={{ fontSize: '0.9rem', fontWeight: '700', color: '#0f172a', textAlign: 'center', margin: '0 0 10px' }}>
+                Copie o código e pague no app do seu banco
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copiarTexto(pixInfo.qrCode).catch(() => false);
+                  setPixCopiado(ok ? 'Código PIX copiado! Agora é só colar no app do banco.' : 'Selecione o código abaixo e copie manualmente.');
+                }}
+                style={{
+                  width: '100%', background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#000', border: 'none',
+                  padding: '14px', borderRadius: '14px', fontWeight: '800', fontSize: '1rem', cursor: 'pointer',
+                  boxShadow: '0 4px 15px rgba(245, 158, 11, 0.35)', marginBottom: '10px',
+                }}
+              >
+                📋 Copiar código PIX
+              </button>
+              {pixCopiado && (
+                <p role="status" style={{ fontSize: '0.82rem', color: '#16a34a', fontWeight: '700', textAlign: 'center', margin: '0 0 10px' }}>{pixCopiado}</p>
+              )}
+              <label style={{ display: 'block', fontSize: '0.75rem', color: '#64748b', fontWeight: '600', marginBottom: '4px' }}>
+                PIX Copia e Cola
+                <textarea
+                  readOnly
+                  value={pixInfo.qrCode}
+                  onFocus={(e) => e.target.select()}
+                  rows={3}
+                  style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '4px', padding: '10px', borderRadius: '10px', border: '1.5px solid #e2e8f0', fontSize: '0.75rem', fontFamily: 'monospace', color: '#334155', background: '#fff', resize: 'none', wordBreak: 'break-all' }}
+                />
+              </label>
+              <details style={{ marginTop: '10px', textAlign: 'center' }}>
+                <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: '#7c3aed', fontWeight: '700' }}>Mostrar QR Code</summary>
+                <div style={{ marginTop: '10px' }}>
+                  <PixQrCode payload={pixInfo.qrCode} size={200} label="QR Code para pagamento da Minha Voz via PIX" />
+                </div>
+              </details>
+              <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '12px', textAlign: 'center' }}>
+                Aguardando a confirmação do pagamento… a liberação é automática.
+              </p>
               {pollingTimedOut && (
                 <p style={{ fontSize: '0.8rem', color: '#fbbf24', marginTop: '10px', textAlign: 'center' }}>
                   Já pagou? Aguarde alguns instantes ou atualize a página.
