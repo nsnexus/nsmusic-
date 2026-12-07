@@ -32,7 +32,7 @@ export default function ShortRetrospectivaPage({ params }) {
   return (
     <Suspense
       fallback={
-        <div style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #2b1145 0%, #5b2a72 32%, #b06a9e 62%, #f3d9ea 100%)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
+        <div style={{ minHeight: '100vh', background: '#12061c', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
           <div style={{ width: '40px', height: '40px', borderRadius: '50%', border: '4px solid #a855f7', borderTopColor: 'transparent', animation: 'spin 1s linear infinite' }} />
         </div>
       }
