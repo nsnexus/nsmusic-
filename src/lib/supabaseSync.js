@@ -17,6 +17,9 @@ function toIso(val) {
   return null;
 }
 
+// Calculados na leitura (mapSupabaseOrderToFirestore); nunca persistidos.
+const CAMPOS_SO_DE_LEITURA = new Set(['gerandoNovaVersao']);
+
 // Mapeia os dados do Firestore para as colunas da tabela `orders` do Supabase
 export function mapFirestoreOrderToSupabase(id, data = {}) {
   const knownKeys = new Set([
@@ -41,6 +44,7 @@ export function mapFirestoreOrderToSupabase(id, data = {}) {
   // Junta quaisquer campos extras não mapeados em JSONB
   const extras = {};
   for (const [key, val] of Object.entries(data)) {
+    if (CAMPOS_SO_DE_LEITURA.has(key)) continue;
     if (!knownKeys.has(key)) {
       extras[key] = val;
     }
@@ -125,6 +129,10 @@ export function mapSupabaseOrderToFirestore(row) {
   if (!row || typeof row !== 'object') return null;
 
   let productionStatus = row.production_status || 'RASCUNHO';
+  // Regeração em andamento com a música anterior ainda tocando: a leitura continua mostrando
+  // AUDIO_GERADO (o cliente segue ouvindo a versão atual), mas quem decide algo sobre a geração
+  // precisa saber que uma versão nova está a caminho (07/12/2026). Nunca é gravado no banco.
+  const gerandoNovaVersao = productionStatus === 'GERANDO_AUDIO' || productionStatus === 'EM_PRODUCAO';
   const hasAudio = Boolean(row.audio_url || (Array.isArray(row.audio_files) && row.audio_files.length > 0));
   if (hasAudio && (
     productionStatus === 'LETRA_GERADA' ||
@@ -211,6 +219,7 @@ export function mapSupabaseOrderToFirestore(row) {
     updatedAt: row.updated_at || null,
     deletedAt: row.deleted_at || null,
     extras: row.extras || null,
+    gerandoNovaVersao: Boolean(hasAudio && gerandoNovaVersao),
   };
 }
 
@@ -424,6 +433,7 @@ export function mapOrderUpdatesToSupabase(updates = {}) {
 
   for (const [key, val] of Object.entries(updates)) {
     if (val === undefined) continue;
+    if (CAMPOS_SO_DE_LEITURA.has(key)) continue;
 
     if (key === 'extras' && val && typeof val === 'object') {
       Object.assign(extraFields, val);

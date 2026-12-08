@@ -77,8 +77,11 @@ export function buildOrderAudioHistory(order = {}, sunoTasks = []) {
     }
   }
 
-  // 3. Se o pedido tem áudio atual mas nenhuma entrada no mapa bate com o áudio atual,
-  // garante que a versão atual do pedido esteja no histórico!
+  // 3. O áudio atual do pedido precisa aparecer no histórico. Antes de inventar uma versão nova,
+  // reconhece a cópia arquivada (`audios/<pedido>/<taskId ou id da faixa>-vN.mp3`) como a MESMA
+  // versão da tarefa que a gerou: o arquivamento troca o áudio do pedido para a nossa URL e, quando
+  // o histórico ficava com a URL antiga, aparecia uma "Versão 3" fantasma tocando a Versão 2
+  // (pedido NS-MXDSWQXX-1443-2026, 07/12/2026).
   const currentAudioUrl = order?.audioFiles?.[0] || order?.audioUrl;
   if (currentAudioUrl) {
     let matchesCurrent = false;
@@ -90,18 +93,38 @@ export function buildOrderAudioHistory(order = {}, sunoTasks = []) {
     }
 
     if (!matchesCurrent) {
-      const fallbackKey = order.sunoTaskId || `current_${currentAudioUrl}`;
+      const segmento = segmentoDoArquivo(currentAudioUrl);
+      const dono = segmento ? Array.from(historyMap.values()).find((item) => versaoGerouSegmento(item, segmento)) : null;
+      if (dono) {
+        // Mesma versão, agora com o endereço definitivo (o link da Kie expira).
+        const atuais = Array.isArray(order.audioFiles) && order.audioFiles.length > 0 ? order.audioFiles : [currentAudioUrl];
+        dono.audioUrl = currentAudioUrl;
+        dono.audioFiles = atuais;
+        matchesCurrent = true;
+      }
+    }
+
+    if (!matchesCurrent) {
+      // Só rotula com a tarefa do pedido quando é ela mesma que produziu esse áudio: durante uma
+      // nova geração, sunoTaskId/sunoPrompt já são da música que ainda não chegou.
+      const taskIdDoArquivo = segmento32(segmentoDoArquivo(currentAudioUrl));
+      const taskIdDoPedido = (!order.gerandoNovaVersao && order.sunoTaskId
+        && !Array.from(historyMap.values()).some((item) => item.taskId === order.sunoTaskId))
+        ? order.sunoTaskId
+        : null;
+      const taskIdAtual = taskIdDoArquivo || taskIdDoPedido;
+      const fallbackKey = taskIdAtual || `current_${currentAudioUrl}`;
       historyMap.set(String(fallbackKey), {
         id: fallbackKey,
         version: 1,
-        taskId: order.sunoTaskId || null,
-        provider: order.sunoProvider || null,
+        taskId: taskIdAtual,
+        provider: taskIdAtual && taskIdAtual === order.sunoTaskId ? (order.sunoProvider || null) : null,
         createdAt: order.audioArchivedAt || order.updatedAt || order.createdAt || new Date().toISOString(),
         audioUrl: currentAudioUrl,
         audioFiles: Array.isArray(order.audioFiles) && order.audioFiles.length > 0 ? order.audioFiles : [currentAudioUrl],
-        lyrics: order.lyrics || '',
-        sunoPrompt: order.sunoPrompt || '',
-        tags: order.sunoPrompt || '',
+        lyrics: order.gerandoNovaVersao ? '' : (order.lyrics || ''),
+        sunoPrompt: order.gerandoNovaVersao ? '' : (order.sunoPrompt || ''),
+        tags: order.gerandoNovaVersao ? '' : (order.sunoPrompt || ''),
         active: true,
         source: 'order_current'
       });
@@ -122,7 +145,7 @@ export function buildOrderAudioHistory(order = {}, sunoTasks = []) {
       currentAudioUrl && (
         item.audioUrl === currentAudioUrl ||
         (Array.isArray(item.audioFiles) && item.audioFiles.includes(currentAudioUrl)) ||
-        (item.taskId && order.sunoTaskId && item.taskId === order.sunoTaskId)
+        (!order.gerandoNovaVersao && item.taskId && order.sunoTaskId && item.taskId === order.sunoTaskId)
       )
     );
     item.active = isActive;
@@ -135,6 +158,25 @@ export function buildOrderAudioHistory(order = {}, sunoTasks = []) {
 
   // Retorna em ordem decrescente (mais recente primeiro) para exibição na interface
   return list.sort((a, b) => b.version - a.version);
+}
+
+/** Pedaço que identifica a cópia arquivada: `audios/<pedido>/<segmento>-vN.mp3` → segmento. */
+export function segmentoDoArquivo(url) {
+  if (typeof url !== 'string') return null;
+  const m = url.split('?')[0].match(/\/([A-Za-z0-9_-]+)-v\d+\.mp3$/);
+  return m ? m[1] : null;
+}
+
+function segmento32(segmento) {
+  return segmento && /^[a-f0-9]{32}$/i.test(segmento) ? segmento : null;
+}
+
+/** A versão gerou o arquivo com esse segmento? (taskId da tarefa ou id de uma das faixas). */
+function versaoGerouSegmento(item, segmento) {
+  if (!item || !segmento) return false;
+  if (item.taskId && item.taskId === segmento) return true;
+  const urls = [item.audioUrl, ...(Array.isArray(item.audioFiles) ? item.audioFiles : [])].filter(Boolean);
+  return segmento.length >= 32 && urls.some((u) => String(u).includes(segmento));
 }
 
 /**
@@ -150,6 +192,17 @@ export function appendAudioHistory(orderData = {}, newTracks = [], taskId = null
   const currentHistory = buildOrderAudioHistory(orderData, []);
   const validFiles = (newTracks || []).map(t => t.audio_url).filter(Boolean);
   if (validFiles.length === 0) return currentHistory;
+
+  // Mesmo áudio de uma versão já listada (callback repetido, webhook + polling) não vira versão nova.
+  const repetida = currentHistory.find((h) => Array.isArray(h.audioFiles) && h.audioFiles.length > 0
+    && validFiles.every((u) => h.audioFiles.includes(u)));
+  if (repetida) {
+    return currentHistory.map((h) => {
+      if (h !== repetida) return { ...h, active: false };
+      const corrigeRotulo = h.source === 'order_current' && taskId;
+      return { ...h, active: true, ...(corrigeRotulo ? { id: taskId, taskId } : {}) };
+    });
+  }
 
   const newEntry = {
     id: taskId || `gen_${Date.now()}`,

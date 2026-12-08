@@ -76,12 +76,19 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
       const ehGravacaoDeAjuste = (Array.isArray(orderData.ajustesAplicados) ? orderData.ajustesAplicados : [])
         .some((a) => a?.taskId && a.taskId === taskId);
 
+      // Tarefa substituída por uma geração pedida depois (suno.js:tarefasSubstituidasAoIniciar):
+      // mesmo chegando primeiro, ela não pode virar a música do pedido (07/12/2026).
+      const foiSubstituida = (Array.isArray(orderData.tarefasSubstituidas) ? orderData.tarefasSubstituidas : [])
+        .includes(taskId);
+
       if (ehGravacaoDeAjuste) {
         isOlderTask = false;
+      } else if (foiSubstituida) {
+        isOlderTask = true;
       } else if (historyHasTask && jaTemAudioAtivo) {
         isOlderTask = true;
       } else if (orderData.sunoTaskId && orderData.sunoTaskId !== taskId && jaTemAudioAtivo) {
-        if (orderData.productionStatus === 'GERANDO_AUDIO') {
+        if (orderData.productionStatus === 'GERANDO_AUDIO' || orderData.gerandoNovaVersao) {
           // O pedido está gerando ativamente orderData.sunoTaskId; este callback de outro taskId é defasado
           isOlderTask = true;
         } else {
@@ -121,7 +128,12 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
         orderData.audioIds[0] !== audioIds[0]
       );
 
-      const isAguardandoNovaGeracao = orderData.productionStatus === 'GERANDO_AUDIO' || orderData.productionStatus === 'EM_PRODUCAO';
+      // A leitura mostra AUDIO_GERADO durante uma regeração de pedido que já tem música
+      // (supabaseSync); sem olhar gerandoNovaVersao, a versão nova chegava, entrava no histórico como
+      // "Versão 2" e o pedido seguia tocando a antiga (07/12/2026).
+      const isAguardandoNovaGeracao = orderData.productionStatus === 'GERANDO_AUDIO'
+        || orderData.productionStatus === 'EM_PRODUCAO'
+        || Boolean(orderData.gerandoNovaVersao);
       const isNovaTarefa = Boolean(orderData.sunoTaskId && orderData.sunoTaskId !== taskId);
       const incomingIsFinalizedNonStream = Boolean(
         primaryAudio &&
@@ -181,11 +193,15 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
         }
       }
 
+      // Arquiva as faixas DESTA tarefa (não "o que estiver no pedido agora"): com duas gerações
+      // chegando juntas, ler o pedido no meio da outra copiava o áudio errado e carimbava na versão
+      // nova — a "Versão 2" tocava a música da Versão 1 (07/12/2026). A troca do áudio do pedido
+      // só acontece lá dentro se esta ainda for a tarefa vigente.
       let archiveResult = null;
       if (!isMesmaMusicaJaArquivada) {
         try {
-          const { arquivarAudioDoPedido } = await import('./audioArchive.js');
-          archiveResult = await arquivarAudioDoPedido({ orderId, env, forceOverwrite: shouldUpgradeFromStream });
+          const { arquivarFaixasDaTarefa } = await import('./audioArchive.js');
+          archiveResult = await arquivarFaixasDaTarefa({ orderId, taskId, files: audioFiles, env, forceOverwrite: shouldUpgradeFromStream });
         } catch (err) {
           console.warn('[db] Falha ao arquivar áudio na chegada:', err.message);
         }
@@ -193,32 +209,34 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
 
       const finalUpdates = { ...updates };
       if (archiveResult?.files?.length) {
-        finalUpdates.audioFiles = archiveResult.files;
-        finalUpdates.audioUrl = archiveResult.files[0];
-        if (archiveResult.arquivou) {
-          finalUpdates.audioArchivedAt = new Date().toISOString();
+        if (archiveResult.vigente) {
+          finalUpdates.audioFiles = archiveResult.files;
+          finalUpdates.audioUrl = archiveResult.files[0];
+          if (archiveResult.arquivou) finalUpdates.audioArchivedAt = new Date().toISOString();
         }
-
-        if (Array.isArray(updatedHistory)) {
-          finalUpdates.audioHistory = updatedHistory.map((ver) => {
-            if (ver.taskId === taskId) {
-              return {
-                ...ver,
-                tracks: (ver.tracks || []).map((tr, idx) => ({
-                  ...tr,
-                  audioUrl: archiveResult.files[idx] || tr.audioUrl,
-                  audio_url: archiveResult.files[idx] || tr.audio_url
-                }))
-              };
+        // Relê o histórico ATUAL e troca só as URLs da versão desta tarefa (não regrava uma foto
+        // antiga do histórico por cima do que outra tarefa acabou de gravar).
+        try {
+          const atual = (await getOrder(orderId, env)) || {};
+          const historico = Array.isArray(atual.audioHistory) ? atual.audioHistory : (updatedHistory || []);
+          const trocar = (lista) => (Array.isArray(lista)
+            ? lista.map((u, idx) => archiveResult.files[idx] || u)
+            : lista);
+          finalUpdates.audioHistory = historico.map((ver) => (ver.taskId === taskId
+            ? {
+              ...ver,
+              audioUrl: archiveResult.files[0] || ver.audioUrl,
+              audioFiles: trocar(ver.audioFiles),
+              tracks: (ver.tracks || []).map((tr, idx) => ({
+                ...tr,
+                audioUrl: archiveResult.files[idx] || tr.audioUrl,
+                audio_url: archiveResult.files[idx] || tr.audio_url,
+              })),
             }
-            return ver;
-          });
-          await updateOrder(orderId, {
-            audioHistory: finalUpdates.audioHistory,
-            audioFiles: finalUpdates.audioFiles,
-            audioUrl: finalUpdates.audioUrl,
-            audioArchivedAt: finalUpdates.audioArchivedAt
-          }, env).catch(() => {});
+            : ver));
+          await updateOrder(orderId, { audioHistory: finalUpdates.audioHistory }, env);
+        } catch (err) {
+          console.warn('[db] Falha ao atualizar o histórico com o áudio arquivado:', err.message);
         }
       }
 
