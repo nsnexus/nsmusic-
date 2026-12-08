@@ -21,6 +21,7 @@ function deps(overrides = {}) {
     regerarMusica: vi.fn(async () => ({ ok: true, taskId: 'task-1' })),
     reservarExecucao: vi.fn(async () => true),
     avisarDono: vi.fn(async () => {}),
+    avisarCliente: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -133,5 +134,37 @@ describe('limparEstilo', () => {
     expect(limparEstilo('  <b>Sertanejo</b> universitário!!! ')).toBe('b Sertanejo /b universitário');
     expect(limparEstilo('Samba / Pagode')).toBe('Samba / Pagode');
     expect(limparEstilo('x'.repeat(100))).toHaveLength(40);
+  });
+});
+
+describe('aviso ao cliente do ajuste pago (08/12/2026)', () => {
+  it('ajuste gravando: avisa o cliente uma vez; falhou: só o dono', async () => {
+    store.p9 = { paymentStatus: 'PAGO', customerPhone: '5511999999999', ajustesPendentes: { TX9: { tipo: 'ritmo', estilo: 'Forró' } } };
+    const d = deps();
+    await aplicarAjustePago({ id: 'p9', ...store.p9 }, 'TX9', { transaction_amount: 1 }, {}, d);
+    expect(d.avisarCliente).toHaveBeenCalledTimes(1);
+    expect(d.avisarDono).not.toHaveBeenCalled();
+
+    store.p10 = { paymentStatus: 'PAGO', ajustesPendentes: { TX10: { tipo: 'ritmo', estilo: 'Forró' } } };
+    const falha = deps({ regerarMusica: vi.fn(async () => ({ ok: false, motivo: 'erro' })) });
+    await aplicarAjustePago({ id: 'p10', ...store.p10 }, 'TX10', { transaction_amount: 1 }, {}, falha);
+    expect(falha.avisarCliente).not.toHaveBeenCalled();
+    expect(falha.avisarDono).toHaveBeenCalledTimes(1);
+  });
+
+  it('pagamento repetido não manda a mensagem de novo', async () => {
+    store.p11 = { paymentStatus: 'PAGO', ajustesPendentes: { TX11: { tipo: 'ritmo', estilo: 'Forró' } } };
+    const d = deps({ reservarExecucao: vi.fn(async () => false) });
+    await aplicarAjustePago({ id: 'p11', ...store.p11 }, 'TX11', { transaction_amount: 1 }, {}, d);
+    expect(d.avisarCliente).not.toHaveBeenCalled();
+  });
+
+  it('a mensagem traz o link do pedido e o prazo', async () => {
+    const { mensagemAjusteEmGravacao } = await import('@/lib/ajustePago');
+    const m = mensagemAjusteEmGravacao({ customerName: 'Maria Souza' }, 'https://nsmusic.ia.br/entrega?orderId=abc');
+    expect(m).toContain('Oi, Maria!');
+    expect(m).toContain('5 minutinhos');
+    expect(m).toContain('https://nsmusic.ia.br/entrega?orderId=abc');
+    expect(mensagemAjusteEmGravacao({ customerName: '123.456' }, 'x')).toContain('Oi! ');
   });
 });

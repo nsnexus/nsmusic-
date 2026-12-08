@@ -60,6 +60,32 @@ async function avisarDono(texto, env) {
 }
 
 /**
+ * WhatsApp para o CLIENTE logo que o ajuste pago começa a gravar, com o link do pedido.
+ * Sem isso, quem pagava e fechava o chat ficava sem notícia e ia cobrar no WhatsApp da loja
+ * ("paguei o ajuste e não chegou nada" — 08/12/2026). Roda uma vez só: quem chama já passou por
+ * reservarExecucao.
+ */
+export function mensagemAjusteEmGravacao(pedido, link) {
+  const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
+  const saudacao = nome && !/^\d/.test(nome) && nome !== 'Cliente' ? `Oi, ${nome}! ` : 'Oi! ';
+  return `✅ *Pagamento do ajuste confirmado!*\n\n${saudacao}Já mandamos gravar a nova versão da sua música. 🎶\n\n`
+    + `Leva uns *5 minutinhos*. Depois é só abrir o link do seu pedido para ouvir e baixar:\n${link}\n\n`
+    + 'Se ela não aparecer em 10 minutos, responda esta mensagem que a gente resolve.';
+}
+
+async function avisarCliente(pedido, env) {
+  const telefone = pedido?.whatsappSenderPhone || pedido?.customerPhone;
+  if (!telefone) return;
+  try {
+    const { sendWApiTextMessage } = await import('./whatsapp.js');
+    const { resolveDeliveryUrl } = await import('./whatsappTemplates.js');
+    await sendWApiTextMessage(telefone, mensagemAjusteEmGravacao(pedido, resolveDeliveryUrl(pedido.id)), env);
+  } catch (err) {
+    console.warn('[ajustePago] Falha ao avisar o cliente do ajuste em gravação:', err?.message);
+  }
+}
+
+/**
  * Cria o Pix de um ajuste e grava o ajuste como pendente no pedido.
  * @param {object} pedido pedido já carregado do banco
  * @param {{tipo: 'ritmo'|'letra', estilo?: string, clima?: string}} ajuste
@@ -163,6 +189,7 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
   const regerar = deps.regerarMusica || regerarMusica;
   const reservar = deps.reservarExecucao || reservarExecucao;
   const avisar = deps.avisarDono || avisarDono;
+  const avisarOCliente = deps.avisarCliente || avisarCliente;
   const base = { sku: SKU_AJUSTE };
 
   if (!orderData?.id || !txid) return { ...base, applied: false, reason: 'missing_arguments' };
@@ -228,7 +255,9 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
     ajustesValorPago: Math.round(((Number(orderData.ajustesValorPago ?? orderData.extras?.ajustesValorPago) || 0) + valorPago) * 100) / 100,
   }, env).catch((err) => console.warn('[ajustePago] Falha ao registrar o ajuste no pedido:', err?.message));
 
-  if (!resultado.ok) {
+  if (resultado.ok) {
+    await avisarOCliente(orderData, env);
+  } else {
     await avisar(
       `⚠️ *Ajuste pago não aplicado*\n\nPedido: ${orderData.orderNumber || orderData.id}\n`
       + `Cliente: ${orderData.customerName || '—'}\nAjuste: ${pendente?.tipo || 'não encontrado'}\n`
