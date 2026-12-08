@@ -245,6 +245,12 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             </p>
           )}
 
+          {pedido.status.codigo === 'falha' && pedido.motivoFalha && (
+            <p style={{ fontSize: '0.8rem', color: cores.vermelho, margin: '10px 0 0' }}>
+              Por que falhou: {pedido.motivoFalha}
+            </p>
+          )}
+
           {pedido.ajuste && (
             <p style={{ fontSize: '0.8rem', color: pedido.ajuste.gravando ? cores.ambar : cores.fraco, margin: '10px 0 0' }}>
               Ajuste de {pedido.ajuste.tipo || 'música'} pago em {dataCurta(pedido.ajuste.pagoEm)} — {

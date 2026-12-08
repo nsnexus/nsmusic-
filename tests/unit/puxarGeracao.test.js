@@ -38,3 +38,13 @@ describe('puxarResultadoDaGeracao', () => {
     expect(estaGravando({ productionStatus: 'GERANDO_AUDIO' })).toBe(false);
   });
 });
+
+import { motivoDasDuasFalhas } from '@/lib/suno';
+
+describe('motivoDasDuasFalhas (08/12/2026)', () => {
+  it('guarda o motivo real dos dois provedores', () => {
+    expect(motivoDasDuasFalhas('kie_429', 'salpx', { status: 402, error: 'Salpx recusou: insufficient balance' }))
+      .toBe('kie_429 | salpx_402: Salpx recusou: insufficient balance');
+    expect(motivoDasDuasFalhas('kie_500', 'salpx', {})).toBe('kie_500 | salpx_unknown');
+  });
+});

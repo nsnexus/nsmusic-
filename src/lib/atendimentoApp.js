@@ -3,6 +3,7 @@
 //
 // Funções puras: a rota /api/admin/atendimento/buscar e os testes usam. Nada aqui fala com o banco.
 
+import { explicarFalhaGeracao } from './motivoFalhaGeracao.js';
 import { isBonusOrder } from './trafficSource.js';
 import { assinaturaAudio } from './assinaturaAudio.js';
 import { normalizeBrazilPhoneDigits, formatarTelefoneBr } from './telefoneBr.js';
@@ -234,6 +235,7 @@ export function resumirPedido(p, { bonus = [], ajuste = null, pai = null } = {})
     valorPago: p.paidAmount,
     ehBonus: isBonusOrder(p),
     status: statusDaMusica(p, faixas.length),
+    motivoFalha: p?.sunoError ? explicarFalhaGeracao(p.sunoError) : '',
     faixas,
     bonus: faixasBonus,
     video: { acesso: Boolean(p.hasVideoAccess || p.videoUrl), url: p.videoUrl || '', status: p.videoStatus || '' },
