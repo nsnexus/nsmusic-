@@ -470,10 +470,34 @@ async function respostaCruaDoToken(env) {
 }
 
 /**
- * Diagnóstico do admin ("Testar Efí"): autentica e cria uma cobrança de teste de R$ 1,00 (ninguém
- * paga; vence sozinha). Diz em qual etapa a Efí recusou e por quê. Nunca devolve credencial.
+ * O aviso automático (webhook) desta conta: está cadastrado, aponta para o nosso domínio e com o
+ * segredo que o site espera? Só devolve booleanos e o host: o segredo nunca sai daqui.
  */
-export async function diagnosticarEfi(env) {
+async function conferirWebhookDaConta(env, segredoEsperado) {
+  try {
+    const webhook = await getRegisteredWebhook(env);
+    if (!webhook) return { registrado: false };
+    let host = '';
+    let segredo = '';
+    try {
+      const u = new URL(String(webhook.webhookUrl || webhook.webhook_url || ''));
+      host = u.host;
+      segredo = String(u.searchParams.get('secret') || '').split('/')[0].trim();
+    } catch { /* URL inesperada: host vazio aparece no painel */ }
+    const { DOMINIO_CANONICO } = await import('./siteUrl.js');
+    return {
+      registrado: true,
+      host,
+      apontaParaODominioAtual: host === new URL(DOMINIO_CANONICO).host,
+      segredoConfere: Boolean(segredo && segredoEsperado && segredo === segredoEsperado),
+    };
+  } catch (err) {
+    return { erro: err?.name === 'TimeoutError' ? 'A Efí não respondeu a tempo' : 'Não foi possível consultar' };
+  }
+}
+
+/** Testa UMA conta, sem cair na outra (createPixChargeSingle): o resultado é dela mesma. */
+async function diagnosticarConta(env, segredoWebhook) {
   const chave = readEnvValue(env, 'EFI_PIX_KEY');
   const etapas = [];
   const resultado = {
@@ -511,12 +535,45 @@ export async function diagnosticarEfi(env) {
         throw err;
       }
     });
-    const teste = await medir('criar cobrança de teste', () => createPixCharge({
+    const teste = await medir('criar cobrança de teste', () => createPixChargeSingle({
       orderId: 'diagnostico', amount: 1, description: 'Teste de diagnóstico NS Music (não pagar)',
     }, env));
     resultado.ok = Boolean(teste?.pixCopiaECola);
   } catch {
     resultado.ok = false;
   }
+  if (etapas[0]?.ok) resultado.webhook = await conferirWebhookDaConta(env, segredoWebhook);
   return resultado;
+}
+
+/**
+ * Diagnóstico do admin ("Testar Efí"): em cada conta configurada, autentica, cria uma cobrança de
+ * teste de R$ 1,00 (ninguém paga; vence sozinha) e confere o aviso automático (webhook). Diz em qual
+ * etapa a Efí recusou e por quê. Nunca devolve credencial.
+ *
+ * Os campos de topo (ok, ambiente, chave, etapas) são os da conta ATIVA, a que gera os Pix novos;
+ * `contas` traz as duas. Antes só a conta 1 era testada — e, com a contingência entre contas, o
+ * teste podia passar pela conta 2 sem dizer (08/12/2026).
+ */
+export async function diagnosticarEfi(env) {
+  const ordem = await resolveAccountOrder(env);
+  const ativa = ordem[0].account;
+  const segredos = {
+    primary: readEnvValue(env, 'EFI_WEBHOOK_SECRET'),
+    fallback: readSecondAccountValue(env, 'WEBHOOK_SECRET'),
+  };
+  const rotulos = { primary: 'Conta 1', fallback: 'Conta 2' };
+  const contas = await Promise.all(
+    ['primary', 'fallback']
+      .map((conta) => ordem.find((o) => o.account === conta))
+      .filter(Boolean)
+      .map(async ({ account, env: envConta }) => ({
+        conta: account,
+        rotulo: rotulos[account],
+        ativa: account === ativa,
+        ...(await diagnosticarConta(envConta, segredos[account])),
+      }))
+  );
+  const daAtiva = contas.find((c) => c.ativa) || contas[0];
+  return { ok: daAtiva.ok, ambiente: daAtiva.ambiente, chave: daAtiva.chave, etapas: daAtiva.etapas, contaAtiva: ativa, contas };
 }
