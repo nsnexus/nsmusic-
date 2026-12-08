@@ -5,14 +5,16 @@ import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { buildOrderAudioHistory } from '@/lib/audioHistory';
 import { requireAdmin } from '@/lib/auth';
 import { assinaturaAudio } from '@/lib/assinaturaAudio';
+import { estaGravando, puxarResultadoDaGeracao } from '@/lib/puxarGeracao';
 
 export const runtime = 'edge';
 
 export async function GET(req, { params }) {
   try {
     let env = {};
+    let ctx = null;
     try {
-      const ctx = getRequestContext();
+      ctx = getRequestContext();
       if (ctx?.env) env = ctx.env;
     } catch (e) {}
 
@@ -24,6 +26,12 @@ export async function GET(req, { params }) {
     const order = await findOrderByIdOrNumber(orderId, env);
     if (!order) {
       return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
+    }
+
+    // Gravação em andamento: quem abre o pedido já puxa o resultado do provedor, em segundo plano
+    // (o aviso da Kie às vezes não chega — ver src/lib/puxarGeracao.js). A próxima leitura mostra.
+    if (estaGravando(order) && ctx?.ctx?.waitUntil) {
+      ctx.ctx.waitUntil(puxarResultadoDaGeracao(order, env));
     }
 
     // As consultas abaixo (histórico de áudio, pedido vinculado e checagem de admin) são

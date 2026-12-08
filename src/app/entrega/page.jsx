@@ -37,6 +37,7 @@ import { trackFbPurchase } from '@/lib/metaPixel';
 import { isOrderFromMeta, isOrderFromTikTok } from '@/lib/trafficSource';
 import { seloRedes, SeloRedesEstilo } from '@/lib/deliveryPackages';
 import OfertaLivroInfantil from '@/components/delivery/OfertaLivroInfantil';
+import { useNovaVersaoGravando } from '@/components/delivery/useNovaVersaoGravando';
 import DeliveryExperience from '@/components/delivery/DeliveryExperience';
 import InAppBrowserBanner from '@/components/delivery/InAppBrowserBanner';
 import CartaoStripe from '@/components/pagamento/CartaoStripe';
@@ -1293,6 +1294,8 @@ function EntregaContent() {
 
     return () => clearInterval(interval);
   }, [orderId, videoPixInfo.paymentId]);
+
+  useNovaVersaoGravando({ orderId, gravando: Boolean(order?.gerandoNovaVersao), setOrder });
 
   // Polling leve para atualizações do pedido em tempo real enquanto não estiver aprovado/concluído
   useEffect(() => {

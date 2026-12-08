@@ -9,6 +9,7 @@
 //   - ajuste pago: ajustePago.js, aplicado por applyPaymentApproval quando a Efí confirma.
 
 import { runGeminiWithFailover } from './gemini.js';
+import { puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { readEnvValue } from './envValue.js';
 import { classificarIntencao } from './agentSuporte.js';
 import { conferirPagamento } from './agentTools.js';
@@ -564,28 +565,6 @@ export async function acaoAjustePago(orderId, txid, env) {
     ],
     aguardar: { tipo: 'musica', assinatura: aplicado.assinaturaAntes || assinaturaAudio(pedido) },
   };
-}
-
-// Pergunta ao provedor pela gravação em andamento (mesma rota que o painel consulta ao gerar).
-// Só a cada ~1 min por pedido e só depois de 1 min de gravação. Nunca lança.
-const ultimaConsultaPorPedido = new Map();
-async function puxarResultadoDaGeracao(pedido, env) {
-  try {
-    const desde = Date.parse(pedido.sunoRequestedAt || 0) || 0;
-    if (Date.now() - desde < 60 * 1000) return false;
-    const ultima = ultimaConsultaPorPedido.get(pedido.id) || 0;
-    if (Date.now() - ultima < 50 * 1000) return false;
-    ultimaConsultaPorPedido.set(pedido.id, Date.now());
-    const { resolverSiteUrl } = await import('./siteUrl.js');
-    const base = resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'));
-    const qs = new URLSearchParams({ taskId: pedido.sunoTaskId, orderId: pedido.id });
-    const res = await fetch(`${base}/api/suno/status?${qs}`, { signal: AbortSignal.timeout(20000) });
-    const r = await res.json().catch(() => ({}));
-    return r?.status === 'COMPLETED';
-  } catch (err) {
-    console.warn('[suporteChat] Não consegui consultar a gravação do ajuste:', err?.name);
-    return false;
-  }
 }
 
 /** Polling da nova versão depois de um ajuste pago. */
