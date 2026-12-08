@@ -28,6 +28,9 @@ export async function lerConfigSite(env = {}) {
               agentEnabled: json.agentEnabled !== false,
               sunoPrimaryProvider: json.sunoPrimaryProvider || null,
               efiPrimaryAccount: json.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary',
+              // Sem esta linha o painel nunca soube que a Conta 2 estava na Cloudflare: mostrava
+              // "ainda não configurada" e deixava o botão travado (08/12/2026).
+              efiFallbackConfigured: json.efiFallbackConfigured === true,
               contingencyMode: json.contingencyMode === true,
               sunoWorkerHeartbeat: json.sunoWorkerHeartbeat || null,
               abandonedPixRecoveryEnabled: json.abandonedPixRecoveryEnabled === true,
