@@ -10,6 +10,7 @@ import Image from 'next/image';
 import SongCard from './SongCard';
 import PurchaseCheckout from './PurchaseCheckout';
 import SecondSongOffer from './SecondSongOffer';
+import AvisoNovaVersao from './AvisoNovaVersao';
 import GeracoesExtrasFamilia from './GeracoesExtrasFamilia';
 import MobileStickyBar from './MobileStickyBar';
 
@@ -297,6 +298,7 @@ export default function DeliveryExperience({
           boxSizing: 'border-box',
         }}
       >
+        {order?.gerandoNovaVersao ? <AvisoNovaVersao /> : null}
         {!paid ? (
           <>
             <div className="nx-head">
