@@ -90,7 +90,7 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
     // Só os 7 dias anteriores (fechados): nunca recalcula hoje, que é a conta que estoura o tempo.
     obterMetricasDias(supabase, dias.slice(1), dia, agora),
     gastoAnunciosComManual(env, supabase, dia, dia).catch((e) => { console.warn('[resumoDia] Anúncios indisponíveis:', e?.message); return null; }),
-    calcularVendas(supabase, agora),
+    calcularVendas(supabase, agora, { maxDiasFechados: 0 }), // o widget só usa hoje
   ]);
   // Custos de Kie/WhatsApp de hoje: última linha guardada, sem recalcular (podem estar algumas
   // horas atrasados; o faturamento e as vendas não).

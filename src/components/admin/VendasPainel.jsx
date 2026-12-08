@@ -126,7 +126,10 @@ export default function VendasPainel() {
             <tbody>
               {mes.dias.map((d) => (
                 <tr key={d.dia}>
-                  <td style={s.td}>{dataCurta(d.dia)}{d.dia === hoje.dia ? ' (hoje)' : ''}</td>
+                  <td style={s.td}>
+                    {dataCurta(d.dia)}{d.dia === hoje.dia ? ' (hoje)' : ''}
+                    {d.pendente ? <span style={{ marginLeft: 6, fontSize: '0.75rem', color: '#b45309' }}>recontando…</span> : null}
+                  </td>
                   <td style={s.tdNum}>{d.vendas}</td>
                   <td style={s.tdNum}>{brl(d.faturamento)}</td>
                   {anuncios ? <td style={s.tdNum}>{brl(d.anuncios)}</td> : null}

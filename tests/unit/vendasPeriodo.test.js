@@ -82,3 +82,67 @@ describe('calcularVendas com dias fechados na tabela', () => {
     expect(gtePaidAt >= '2026-11-26').toBe(true);
   });
 });
+
+describe('calcularVendas — dias fechados contados com a conta de hoje (08/12/2026)', () => {
+  // Painel mostrava 01/12 com 0 vendas e 04/12 com 28 (linhas ruins da metricas_diarias).
+  function banco({ tabela = [], cache = null, pagos = {} } = {}) {
+    const gravados = [];
+    const supabase = {
+      from: (t) => {
+        const q = { filtros: [] };
+        for (const m of ['select', 'is', 'in', 'gte', 'lt', 'or', 'order', 'eq', 'limit']) q[m] = (...a) => { q.filtros.push([m, ...a]); return q; };
+        q.upsert = (linha) => { gravados.push({ t, linha }); return Promise.resolve({ error: null }); };
+        q.range = (from) => {
+          const ini = q.filtros.find((f) => f[0] === 'gte' && f[1] === 'paid_at')?.[2];
+          if (from !== 0 || !ini) return Promise.resolve({ data: [], error: null });
+          const fim = q.filtros.find((f) => f[0] === 'lt' && f[1] === 'paid_at')?.[2];
+          const linhas = Object.values(pagos).flat().filter((l) => l.paid_at >= ini && l.paid_at < fim);
+          return Promise.resolve({ data: linhas, error: null });
+        };
+        q.then = (res, rej) => Promise.resolve({
+          data: t === 'metricas_diarias' ? tabela : (t === 'config' && cache ? [{ valor: cache }] : []),
+          error: null,
+        }).then(res, rej);
+        return q;
+      },
+    };
+    return { supabase, gravados };
+  }
+  const venda = (id, paidAt) => ({ id, payment_status: 'PAGO', paid_at: paidAt, created_at: paidAt, x_paidAmount: 10 });
+  const agora = new Date('2026-12-08T11:47:00.000Z'); // 08:47 em Brasília
+
+  it('reconta o dia fechado errado da tabela pelos pedidos pagos', async () => {
+    const { supabase, gravados } = banco({
+      tabela: [{ dia: '2026-12-06', faturamento: 0, vendas: 0, calculado_em: '2026-12-09T00:00:00.000Z', detalhes: { v: 1 } }],
+      pagos: { d6: [venda('a', '2026-12-06T15:00:00.000Z'), venda('b', '2026-12-06T20:00:00.000Z')] },
+    });
+    const r = await calcularVendas(supabase, agora);
+    expect(r.mes.dias.find((d) => d.dia === '2026-12-06')).toMatchObject({ vendas: 2, faturamento: 20 });
+    const salvo = gravados.find((g) => g.t === 'config');
+    expect(salvo.linha.valor.dias['2026-12-06']).toMatchObject({ vendas: 2, faturamento: 20 });
+  });
+
+  it('dias ainda não recontados aparecem como pendentes e com o número antigo', async () => {
+    const { supabase } = banco({ tabela: [{ dia: '2026-12-01', faturamento: 5, vendas: 1 }] });
+    const r = await calcularVendas(supabase, agora);
+    // Recontou 06 e 05 nesta chamada; 01 fica para as próximas.
+    expect(r.mes.dias.find((d) => d.dia === '2026-12-01')).toMatchObject({ vendas: 1, pendente: true });
+    expect(r.mes.dias.find((d) => d.dia === '2026-12-06').pendente).toBeUndefined();
+    expect(r.mes.diasPendentes).toBe(4); // 01, 02, 03, 04
+  });
+
+  it('usa o que já foi contado depois do fim do dia, sem consultar de novo', async () => {
+    const cache = { dias: { '2026-12-04': { faturamento: 12000, vendas: 1000, calculadoEm: '2026-12-06T10:00:00.000Z' } } };
+    const { supabase } = banco({ cache });
+    const r = await calcularVendas(supabase, agora, { maxDiasFechados: 0 });
+    expect(r.mes.dias.find((d) => d.dia === '2026-12-04')).toMatchObject({ vendas: 1000, faturamento: 12000 });
+  });
+
+  it('número contado enquanto o dia ainda estava aberto não vale', async () => {
+    const cache = { dias: { '2026-12-04': { faturamento: 300, vendas: 28, calculadoEm: '2026-12-04T05:00:00.000Z' } } };
+    const { supabase } = banco({ cache, pagos: { d4: [venda('x', '2026-12-04T18:00:00.000Z')] } });
+    const r = await calcularVendas(supabase, agora, { maxDiasFechados: 6 });
+    expect(r.mes.dias.find((d) => d.dia === '2026-12-04')).toMatchObject({ vendas: 1, faturamento: 10 });
+    expect(r.mes.diasPendentes).toBe(0);
+  });
+});

@@ -29,8 +29,8 @@ async function anunciosPorDia(env, supabase, since, until) {
 }
 
 /** Conta tudo de novo (vendas + anúncios + lucro). Lança se as vendas falharem. */
-export async function montarPainel(env, supabase, agora = new Date()) {
-  const vendas = await calcularVendas(supabase, agora);
+export async function montarPainel(env, supabase, agora = new Date(), opcoes = {}) {
+  const vendas = await calcularVendas(supabase, agora, opcoes);
   let anuncios = null;
   try {
     const porDia = await anunciosPorDia(env, supabase, `${vendas.mes.mes}-01`, vendas.hoje.dia);
@@ -72,8 +72,8 @@ export async function lerPainelGuardado(supabase) {
   }
 }
 
-export async function atualizarPainel(env, supabase, agora = new Date()) {
-  const painel = await montarPainel(env, supabase, agora);
+export async function atualizarPainel(env, supabase, agora = new Date(), opcoes = {}) {
+  const painel = await montarPainel(env, supabase, agora, opcoes);
   await salvarPainel(supabase, painel);
   return painel;
 }
@@ -96,7 +96,9 @@ export async function obterPainel(env, supabase, { agora = new Date(), emSegundo
     return { ...guardado, atualizando: false };
   }
   try {
-    return { ...(await atualizarPainel(env, supabase, agora)), atualizando: false };
+    // Botão Atualizar: aproveita para contar mais dias fechados de uma vez.
+    const opcoes = forcar ? { maxDiasFechados: 5 } : {};
+    return { ...(await atualizarPainel(env, supabase, agora, opcoes)), atualizando: false };
   } catch (e) {
     // Banco lento: melhor mostrar o último guardado (com o horário) do que só um erro.
     if (guardado && mesmoDia) return { ...guardado, atualizando: false, desatualizado: true };
