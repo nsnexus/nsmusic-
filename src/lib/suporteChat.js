@@ -557,7 +557,11 @@ export async function acaoAjustePago(orderId, txid, env) {
     return { mensagens: [texto('Recebi seu pagamento, mas tive um problema pra gravar a nova versão. Já avisei a equipe e ela vai resolver com você.', [MENU[5]])] };
   }
   return {
-    mensagens: [texto('Pagamento confirmado! 🎉 Já mandei gravar. Leva uns 2 a 3 minutinhos. Fica aqui que eu te mostro a nova versão assim que ficar pronta.')],
+    mensagens: [
+      texto('Pagamento confirmado! 🎉 Seu ajuste já foi solicitado e a nova versão está sendo gravada. Aguarde uns 5 minutinhos.'),
+      texto('Se ficar aqui, eu te mostro a música assim que ficar pronta. Se preferir sair, depois de 5 minutinhos acesse o link do seu pedido (também te mandei no WhatsApp):'),
+      { tipo: 'link', url: `/entrega?orderId=${encodeURIComponent(orderId)}`, titulo: 'Acompanhar meu pedido' },
+    ],
     aguardar: { tipo: 'musica', assinatura: aplicado.assinaturaAntes || assinaturaAudio(pedido) },
   };
 }
