@@ -9,7 +9,7 @@
 import { COLUNAS_LEVES_RELATORIO, mapearPedidoRelatorio, remontarExtras } from './pedidosRelatorio';
 import { calcularFaturamentoPedido } from './trafficSource';
 import { paraRelogioSp, diaSp } from './relogioSp';
-import { inicioDiaUtc, somarDias, linhaValida } from './metricasDiarias';
+import { inicioDiaUtc, somarDias } from './metricasDiarias';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const PAGINA = 1000;
@@ -83,17 +83,58 @@ export async function buscarPedidosDoIntervalo(supabase, de, ate) {
   return [...porId.values()].map((row) => paraRelogioSp(mapearPedidoRelatorio(remontarExtras(row))));
 }
 
-// Dias recalculados ao vivo no máximo por chamada (hoje, ontem e algum dia sem linha fechada).
-const MAX_DIAS_AO_VIVO = 4;
+// Dias FECHADOS do painel: contados uma vez, com a MESMA conta de hoje/ontem (pedidos pagos pelo
+// paid_at), e guardados em config `painel_vendas_dias`. Antes vinham da metricas_diarias, que tem
+// outra conta (pedidos criados no dia) e linhas gravadas pela metade: o painel mostrava 01/12 com
+// 0 vendas e 04/12 com 28, enquanto os dias vizinhos tinham ~1.000 (08/12/2026).
+export const CHAVE_DIAS_FECHADOS = 'painel_vendas_dias';
+// Dias fechados contados por chamada (cada um é uma consulta pequena, pelo índice de paid_at).
+export const MAX_DIAS_FECHADOS_POR_VEZ = 2;
+const HORA_MS = 3600 * 1000;
+
+/** O número guardado de um dia só vale se foi contado depois que o dia acabou (com 1 h de folga). */
+export function diaFechadoValido(item, dia) {
+  const calc = Date.parse(item?.calculadoEm || '');
+  if (Number.isNaN(calc)) return false;
+  return calc >= Date.parse(inicioDiaUtc(somarDias(dia, 1))) + HORA_MS;
+}
+
+async function lerDiasFechados(supabase) {
+  try {
+    const { data, error } = await supabase.from('config').select('valor').eq('chave', CHAVE_DIAS_FECHADOS).limit(1);
+    if (error) return {};
+    const dias = data?.[0]?.valor?.dias;
+    return dias && typeof dias === 'object' ? { ...dias } : {};
+  } catch {
+    return {};
+  }
+}
+
+async function guardarDiasFechados(supabase, dias, agora) {
+  // Só os últimos ~2 meses: o painel mostra o mês atual (e o "ontem" do mês anterior).
+  const limite = somarDias(agora.toISOString().slice(0, 10), -62);
+  const enxuto = Object.fromEntries(Object.entries(dias).filter(([d]) => d >= limite));
+  try {
+    const { error } = await supabase.from('config').upsert({
+      chave: CHAVE_DIAS_FECHADOS,
+      valor: { dias: enxuto },
+      updated_at: agora.toISOString(),
+    });
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    console.warn('[vendasPeriodo] Não guardou os dias fechados:', e?.message);
+  }
+}
 
 /**
  * Resumo de vendas: hoje, ontem e acumulado do mês (com a lista por dia).
  *
- * Dias FECHADOS vêm da tabela metricas_diarias (calculados com a mesma conta e nunca mais mudam).
- * Hoje, ontem e dias sem linha fechada são contados ao vivo, só com pedidos pagos desses dias:
- * poucas centenas de linhas em vez do mês inteiro, para responder rápido mesmo com o banco ocupado.
+ * Hoje e ontem são contados ao vivo, só com os pedidos pagos desses dias. Dias anteriores vêm do
+ * que já foi contado (config `painel_vendas_dias`); os que faltam são contados aos poucos, os mais
+ * recentes primeiro (`maxDiasFechados` por chamada). Enquanto um dia não foi contado, mostra o
+ * número da metricas_diarias, se houver, e fica marcado como `pendente`.
  */
-export async function calcularVendas(supabase, agora = new Date()) {
+export async function calcularVendas(supabase, agora = new Date(), { maxDiasFechados = MAX_DIAS_FECHADOS_POR_VEZ } = {}) {
   const hoje = diaSp(agora);
   const mes = hoje.slice(0, 7);
   const ontem = somarDias(hoje, -1);
@@ -102,36 +143,55 @@ export async function calcularVendas(supabase, agora = new Date()) {
   for (let d = `${mes}-01`; d <= hoje; d = somarDias(d, 1)) diasMes.push(d);
   const todosOsDias = ontem.startsWith(mes) ? diasMes : [ontem, ...diasMes];
 
-  let guardadas = {};
-  try {
-    const { data, error } = await supabase.from('metricas_diarias').select('dia,faturamento,vendas,calculado_em,detalhes').in('dia', todosOsDias);
-    if (error) throw new Error(error.message);
-    for (const l of data || []) guardadas[String(l.dia).slice(0, 10)] = { ...l, dia: String(l.dia).slice(0, 10) };
-  } catch (e) {
-    console.warn('[vendasPeriodo] metricas_diarias indisponível:', e?.message);
-    guardadas = {};
-  }
+  const lerTabela = async () => {
+    try {
+      const { data, error } = await supabase.from('metricas_diarias').select('dia,faturamento,vendas,calculado_em,detalhes').in('dia', todosOsDias);
+      if (error) throw new Error(error.message);
+      const out = {};
+      for (const l of data || []) out[String(l.dia).slice(0, 10)] = { ...l, dia: String(l.dia).slice(0, 10) };
+      return out;
+    } catch (e) {
+      console.warn('[vendasPeriodo] metricas_diarias indisponível:', e?.message);
+      return {};
+    }
+  };
+  const [guardadas, fechados] = await Promise.all([lerTabela(), lerDiasFechados(supabase)]);
 
-  // Hoje e ontem sempre ao vivo; outros dias só se não houver linha válida (limitado).
-  const aoVivo = [hoje, ontem];
-  for (const d of [...todosOsDias].reverse()) {
-    if (aoVivo.length >= MAX_DIAS_AO_VIVO) break;
-    if (!aoVivo.includes(d) && !linhaValida(guardadas[d], hoje, agora)) aoVivo.push(d);
-  }
-  aoVivo.sort();
-  const pedidos = await buscarPedidosDoIntervalo(supabase, aoVivo[0], hoje);
+  // Hoje e ontem ao vivo (uma consulta só, os dois dias juntos).
+  const aoVivo = [ontem, hoje];
+  const pedidos = await buscarPedidosDoIntervalo(supabase, ontem, hoje);
   const calculadoAoVivo = {};
   for (const m of new Set(aoVivo.map((d) => d.slice(0, 7)))) Object.assign(calculadoAoVivo, somarPorDia(pedidos, m));
+
+  // Dias fechados que ainda não foram contados: um por vez, para não pesar no banco.
+  const faltando = diasMes.filter((d) => !aoVivo.includes(d) && !diaFechadoValido(fechados[d], d)).reverse();
+  let contouAlgum = false;
+  for (const d of faltando.slice(0, Math.max(0, maxDiasFechados))) {
+    try {
+      const doDia = somarPorDia(await buscarPedidosDoIntervalo(supabase, d, d), d.slice(0, 7))[d];
+      fechados[d] = { faturamento: r2(doDia?.faturamento), vendas: Number(doDia?.vendas) || 0, calculadoEm: agora.toISOString() };
+      contouAlgum = true;
+    } catch (e) {
+      console.warn(`[vendasPeriodo] Não contou ${d} agora:`, e?.message);
+      break; // banco ocupado: tenta de novo na próxima atualização
+    }
+  }
+  if (contouAlgum) await guardarDiasFechados(supabase, fechados, agora);
 
   const vazio = { faturamento: 0, vendas: 0 };
   const doDia = (d) => {
     if (aoVivo.includes(d)) return calculadoAoVivo[d] || vazio;
+    const f = fechados[d];
+    if (diaFechadoValido(f, d)) return { faturamento: r2(f.faturamento), vendas: Number(f.vendas) || 0 };
     const g = guardadas[d];
-    return g ? { faturamento: r2(g.faturamento), vendas: Number(g.vendas) || 0 } : vazio;
+    return { ...(g ? { faturamento: r2(g.faturamento), vendas: Number(g.vendas) || 0 } : vazio), pendente: true };
   };
-  const bloco = (v) => ({ ...v, ticketMedio: v.vendas ? r2(v.faturamento / v.vendas) : 0 });
+  const bloco = (v) => ({ faturamento: v.faturamento, vendas: v.vendas, ticketMedio: v.vendas ? r2(v.faturamento / v.vendas) : 0 });
 
-  const dias = diasMes.map((d) => ({ dia: d, ...doDia(d) }));
+  const dias = diasMes.map((d) => {
+    const v = doDia(d);
+    return { dia: d, faturamento: v.faturamento, vendas: v.vendas, ...(v.pendente ? { pendente: true } : {}) };
+  });
   const totalMes = dias.reduce((a, d) => ({ faturamento: a.faturamento + d.faturamento, vendas: a.vendas + d.vendas }), { ...vazio });
   totalMes.faturamento = r2(totalMes.faturamento);
   const diasFechados = dias.length - 1;
@@ -146,6 +206,7 @@ export async function calcularVendas(supabase, agora = new Date()) {
       mes,
       ...bloco(totalMes),
       mediaPorDia: diasFechados > 0 ? r2(faturamentoDiasFechados / diasFechados) : 0,
+      diasPendentes: dias.filter((d) => d.pendente).length,
       dias: dias.reverse(),
     },
   };
