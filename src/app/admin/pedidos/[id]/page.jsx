@@ -5,6 +5,8 @@ export const runtime = 'edge';
 import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { onAuthStateChanged, auth, getAdminAuthToken } from '@/lib/authClient';
+import { explicarFalhaGeracao } from '@/lib/motivoFalhaGeracao';
+import MusicaManual from '@/components/admin/MusicaManual';
 import { formatToWhatsAppNumber } from '@/lib/whatsappTemplates';
 import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
@@ -2301,6 +2303,14 @@ export default function OrderDetailsAdmin() {
                   </div>
                 )}
 
+                {!sunoError && order?.sunoError && !order?.gerandoNovaVersao && (
+                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fca5a5', wordBreak: 'break-word' }}>
+                    <strong>Última falha de geração{order?.sunoErrorAt ? ` (${new Date(order.sunoErrorAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})` : ''}:</strong>{' '}
+                    {explicarFalhaGeracao(order.sunoError)}
+                    <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#7f1d1d', fontFamily: 'monospace' }}>{order.sunoError}</div>
+                  </div>
+                )}
+
                 {sunoError && (
                   <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#dc2626', backgroundColor: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fca5a5', textAlign: 'center', fontWeight: 'bold', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
                     ⚠️ {sunoError}
@@ -2367,7 +2377,9 @@ export default function OrderDetailsAdmin() {
                   </div>
                 )}
 
-                <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '16px', lineHeight: '1.4' }}>
+                <MusicaManual orderId={order?.id || orderId} onEnviada={fetchOrder} />
+
+                <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '16px', marginTop: '16px', lineHeight: '1.4' }}>
                   Todas as versões geradas pelo Suno AI ficam salvas aqui. Você pode ouvir qualquer faixa gerada anteriormente e restaurá-la com 1 clique caso o cliente prefira a versão anterior.
                 </p>
 
