@@ -231,6 +231,10 @@ export default function AdminDashboard() {
   const [sunoPrimaryProvider, setSunoPrimaryProvider] = useState(null);
   const [salvandoProvider, setSalvandoProvider] = useState(false);
   const [msgProvider, setMsgProvider] = useState('');
+  const [efiPrimaryAccount, setEfiPrimaryAccount] = useState('primary');
+  const [efiFallbackConfigured, setEfiFallbackConfigured] = useState(false);
+  const [salvandoEfiAccount, setSalvandoEfiAccount] = useState(false);
+  const [msgEfiAccount, setMsgEfiAccount] = useState('');
   const [sunoWorkerHeartbeat, setSunoWorkerHeartbeat] = useState(null);
 
   const isWorkerOnline = useMemo(() => {
@@ -824,6 +828,12 @@ export default function AdminDashboard() {
       } else {
         setMsgProvider('Não consegui ler o provedor salvo agora (banco lento). Atualize a página em instantes.');
       }
+      if (cfg?.efiPrimaryAccount) {
+        setEfiPrimaryAccount(cfg.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary');
+      }
+      if (cfg?.efiFallbackConfigured !== undefined) {
+        setEfiFallbackConfigured(Boolean(cfg.efiFallbackConfigured));
+      }
       if (cfg?.contingencyMode !== undefined) {
         setContingencyMode(Boolean(cfg.contingencyMode));
       }
@@ -887,6 +897,34 @@ export default function AdminDashboard() {
       setMsgProvider('Falha de conexão ao salvar.');
     } finally {
       setSalvandoProvider(false);
+    }
+  };
+
+  const handleSalvarEfiAccount = async (novaConta) => {
+    setSalvandoEfiAccount(true);
+    setMsgEfiAccount('');
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      const res = await fetch('/api/admin/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ efiPrimaryAccount: novaConta }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsgEfiAccount(data.error || 'Não foi possível salvar.');
+        return;
+      }
+      setEfiPrimaryAccount(data.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary');
+      setMsgEfiAccount(
+        data.efiPrimaryAccount === 'fallback'
+          ? '✅ Salvo: Novos PIX serão gerados pela Conta 2 (EFI_CONTA2_*).'
+          : '✅ Salvo: Novos PIX serão gerados pela Conta 1 (EFI_*).'
+      );
+    } catch (err) {
+      setMsgEfiAccount('Falha de conexão ao salvar.');
+    } finally {
+      setSalvandoEfiAccount(false);
     }
   };
 
@@ -1694,6 +1732,76 @@ export default function AdminDashboard() {
                     {msgProvider}
                   </span>
                 )}
+
+                {/* Conta Efí Pix Ativa (alterna sem deploy entre Conta 1 e Conta 2) */}
+                <div style={{
+                  marginTop: '14px',
+                  padding: '14px 16px',
+                  borderRadius: '12px',
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <span style={{ fontSize: '0.88rem', fontWeight: '700', color: '#1e293b' }}>
+                        💳 Conta Efí Pix Ativa
+                      </span>
+                      <span style={{ display: 'block', fontSize: '0.78rem', color: '#64748b' }}>
+                        Escolha por qual conta Efí gerar os novos PIX. Se a selecionada falhar, a outra entra automaticamente como contingência.
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleSalvarEfiAccount('primary')}
+                        disabled={salvandoEfiAccount}
+                        style={{
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          border: '1.5px solid ' + (efiPrimaryAccount === 'primary' ? '#059669' : '#cbd5e1'),
+                          background: efiPrimaryAccount === 'primary' ? '#059669' : '#ffffff',
+                          color: efiPrimaryAccount === 'primary' ? '#ffffff' : '#334155',
+                          fontWeight: '700',
+                          fontSize: '0.82rem',
+                          cursor: salvandoEfiAccount ? 'default' : 'pointer'
+                        }}
+                      >
+                        {efiPrimaryAccount === 'primary' ? '⭐ Conta 1 (EFI_*)' : 'Conta 1 (EFI_*)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSalvarEfiAccount('fallback')}
+                        disabled={salvandoEfiAccount || !efiFallbackConfigured}
+                        title={efiFallbackConfigured ? 'Usar Conta 2 para gerar os novos PIX' : 'Configure EFI_CONTA2_CLIENT_ID, EFI_CONTA2_CLIENT_SECRET e EFI_CONTA2_PIX_KEY no Cloudflare'}
+                        style={{
+                          padding: '7px 14px',
+                          borderRadius: '8px',
+                          border: '1.5px solid ' + (efiPrimaryAccount === 'fallback' ? '#0284c7' : '#cbd5e1'),
+                          background: efiPrimaryAccount === 'fallback' ? '#0284c7' : '#ffffff',
+                          color: efiPrimaryAccount === 'fallback' ? '#ffffff' : (!efiFallbackConfigured ? '#94a3b8' : '#334155'),
+                          fontWeight: '700',
+                          fontSize: '0.82rem',
+                          cursor: (salvandoEfiAccount || !efiFallbackConfigured) ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        {efiPrimaryAccount === 'fallback' ? '⭐ Conta 2 (EFI_CONTA2_*)' : 'Conta 2 (EFI_CONTA2_*)'}
+                      </button>
+                    </div>
+                  </div>
+                  {!efiFallbackConfigured && (
+                    <span style={{ fontSize: '0.76rem', color: '#b45309' }}>
+                      ⚠️ Conta 2 ainda não configurada no Cloudflare (`EFI_CONTA2_CLIENT_ID`, `EFI_CONTA2_CLIENT_SECRET`, `EFI_CONTA2_PIX_KEY`).
+                    </span>
+                  )}
+                  {msgEfiAccount && (
+                    <span style={{ fontSize: '0.8rem', color: msgEfiAccount.startsWith('✅') ? '#059669' : '#dc2626' }}>
+                      {msgEfiAccount}
+                    </span>
+                  )}
+                </div>
 
                 {/* Card de Modo de Contingência (Geração via WhatsApp) */}
                 <div

@@ -27,6 +27,7 @@ export async function lerConfigSite(env = {}) {
               whatsappSuporte: json.whatsappSuporte,
               agentEnabled: json.agentEnabled !== false,
               sunoPrimaryProvider: json.sunoPrimaryProvider || null,
+              efiPrimaryAccount: json.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary',
               contingencyMode: json.contingencyMode === true,
               sunoWorkerHeartbeat: json.sunoWorkerHeartbeat || null,
               abandonedPixRecoveryEnabled: json.abandonedPixRecoveryEnabled === true,
@@ -51,6 +52,7 @@ export async function lerConfigSite(env = {}) {
           whatsappSuporte: data.valor.whatsappSuporte || WHATSAPP_SUPORTE_PADRAO,
           agentEnabled: data.valor.agentEnabled !== false,
           sunoPrimaryProvider: data.valor.sunoPrimaryProvider || null,
+          efiPrimaryAccount: data.valor.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary',
           contingencyMode: data.valor.contingencyMode === true,
           abandonedPixRecoveryEnabled: data.valor.abandonedPixRecoveryEnabled === true,
           abandonedPixRecoveryMaxPerHour: Number(data.valor.abandonedPixRecoveryMaxPerHour) || 15,
@@ -63,6 +65,7 @@ export async function lerConfigSite(env = {}) {
       whatsappSuporte: WHATSAPP_SUPORTE_PADRAO,
       agentEnabled: true,
       sunoPrimaryProvider: null,
+      efiPrimaryAccount: 'primary',
       contingencyMode: false,
       abandonedPixRecoveryEnabled: false,
       abandonedPixRecoveryMaxPerHour: 15
@@ -73,6 +76,7 @@ export async function lerConfigSite(env = {}) {
       whatsappSuporte: WHATSAPP_SUPORTE_PADRAO,
       agentEnabled: true,
       sunoPrimaryProvider: null,
+      efiPrimaryAccount: 'primary',
       contingencyMode: false,
       abandonedPixRecoveryEnabled: false,
       abandonedPixRecoveryMaxPerHour: 15

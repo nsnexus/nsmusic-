@@ -20,6 +20,67 @@ function readEnvValue(env, name) {
   return String((env && env[name]) || process.env[name] || '').trim();
 }
 
+function readSecondAccountValue(env, suffix) {
+  return readEnvValue(env, `EFI_CONTA2_${suffix}`) || readEnvValue(env, `EFI_FALLBACK_${suffix}`);
+}
+
+/**
+ * Monta um ambiente sintético para a segunda conta Efí quando
+ * EFI_CONTA2_CLIENT_ID, EFI_CONTA2_CLIENT_SECRET e EFI_CONTA2_PIX_KEY
+ * (ou seus equivalentes EFI_FALLBACK_*) estiverem definidos.
+ * Retorna null quando a segunda conta não estiver configurada.
+ */
+export function resolveFallbackEnv(env) {
+  const clientId = readSecondAccountValue(env, 'CLIENT_ID');
+  const clientSecret = readSecondAccountValue(env, 'CLIENT_SECRET');
+  const pixKey = readSecondAccountValue(env, 'PIX_KEY');
+  if (!clientId || !clientSecret || !pixKey) return null;
+
+  return {
+    ...(env && typeof env === 'object' ? env : {}),
+    EFI_CLIENT_ID: clientId,
+    EFI_CLIENT_SECRET: clientSecret,
+    EFI_PIX_KEY: pixKey,
+    EFI_PROXY_URL: readSecondAccountValue(env, 'PROXY_URL') || readEnvValue(env, 'EFI_PROXY_URL'),
+    EFI_PROXY_SECRET: readSecondAccountValue(env, 'PROXY_SECRET') || readEnvValue(env, 'EFI_PROXY_SECRET'),
+    EFI_ENV: readSecondAccountValue(env, 'ENV') || readEnvValue(env, 'EFI_ENV'),
+  };
+}
+
+/**
+ * Define a ordem de tentativa das contas Efí conforme preferência salva no /admin
+ * (`efiPrimaryAccount`: 'primary' | 'fallback'). Se o fallback não estiver configurado,
+ * retorna apenas a conta principal sem consultar o banco.
+ */
+async function resolveAccountOrder(env) {
+  const fallbackEnv = resolveFallbackEnv(env);
+  if (!fallbackEnv) {
+    return [{ account: 'primary', env }];
+  }
+
+  let preferred = String(env?.efiPrimaryAccount || '').trim().toLowerCase();
+  if (!preferred) {
+    try {
+      const { lerConfigSite } = await import('./configSite.js');
+      const cfg = await lerConfigSite(env);
+      preferred = String(cfg?.efiPrimaryAccount || 'primary').trim().toLowerCase();
+    } catch {
+      preferred = 'primary';
+    }
+  }
+
+  if (preferred === 'fallback') {
+    return [
+      { account: 'fallback', env: fallbackEnv },
+      { account: 'primary', env },
+    ];
+  }
+  return [
+    { account: 'primary', env },
+    { account: 'fallback', env: fallbackEnv },
+  ];
+}
+
 // Qualquer valor que não seja exatamente 'production' cai em homologação — inclusive a variável
 // ausente ou com espaço/maiúscula sobrando. Isso é silencioso e produz um 401 idêntico ao de
 // credencial errada (credencial de produção recusada pelo host de homologação), então o modo
@@ -132,7 +193,7 @@ export function generateTxid(orderId) {
  * @param {object} env - contexto de ambiente resolvido pela rota chamadora (ver módulo acima)
  * @returns {Promise<{txid: string, pixCopiaECola: string, status: string}>}
  */
-export async function createPixCharge({ orderId, amount, description, txid: reservedTxid }, env) {
+async function createPixChargeSingle({ orderId, amount, description, txid: reservedTxid }, env) {
   if (!orderId || typeof amount !== 'number' || amount <= 0) {
     throw new Error('createPixCharge requer orderId e amount válidos.');
   }
@@ -189,6 +250,24 @@ export async function createPixCharge({ orderId, amount, description, txid: rese
   };
 }
 
+export async function createPixCharge(params, env) {
+  const attempts = await resolveAccountOrder(env);
+  let lastErr = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const { account, env: attemptEnv } = attempts[i];
+    try {
+      const charge = await createPixChargeSingle(params, attemptEnv);
+      return { ...charge, efiAccount: account };
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts.length - 1) {
+        console.warn(`[efi] Falha na conta Efí (${account}) ao criar cobrança; tentando ${attempts[i + 1].account}:`, err.message);
+      }
+    }
+  }
+  throw lastErr;
+}
+
 /**
  * Consulta o status oficial de uma cobrança na Efí — nunca aprovar um pagamento a partir só do
  * corpo de um webhook; confirmar sempre nesta chamada antes (payments.md).
@@ -196,9 +275,7 @@ export async function createPixCharge({ orderId, amount, description, txid: rese
  * @param {object} env
  * @returns {Promise<{status: string, valor: {original: string}} | null>}
  */
-export async function getChargeStatus(txid, env) {
-  if (!txid) return null;
-
+async function getChargeStatusSingle(txid, env) {
   const accessToken = await getAccessToken(env);
   const relayFetch = getRelayFetch(env);
 
@@ -225,6 +302,28 @@ export async function getChargeStatus(txid, env) {
   return res.json();
 }
 
+export async function getChargeStatus(txid, env) {
+  if (!txid) return null;
+
+  const attempts = await resolveAccountOrder(env);
+  let firstErr = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const { account, env: attemptEnv } = attempts[i];
+    try {
+      const result = await getChargeStatusSingle(txid, attemptEnv);
+      if (result) return result;
+    } catch (err) {
+      if (!firstErr) firstErr = err;
+      if (i < attempts.length - 1) {
+        console.warn(`[efi] Falha ao consultar cobrança na conta (${account}); tentando ${attempts[i + 1].account}:`, err.message);
+      }
+    }
+  }
+
+  if (firstErr) throw firstErr;
+  return null;
+}
+
 /** ID do Pix (fim a fim) no formato do Bacen: E + ISPB (8) + data/hora (12) + 11 caracteres. */
 export function normalizarE2e(texto) {
   const limpo = String(texto || '').replace(/\s+/g, '');
@@ -236,9 +335,7 @@ export function normalizarE2e(texto) {
  * devolução/MED da Efí). Somente leitura. Devolve null quando a Efí não conhece esse Pix.
  * @returns {Promise<{e2e:string, txid:string, valor:number, horario:string, pagadorNome:string, devolvido:number} | null>}
  */
-export async function consultarPixPorE2e(e2e, env) {
-  const id = normalizarE2e(e2e);
-  if (!id) return null;
+async function consultarPixPorE2eSingle(id, env) {
   const accessToken = await getAccessToken(env);
   const res = await fetchWithRetry(
     `${getBaseUrl(env)}/v2/pix/${id}`,
@@ -266,6 +363,29 @@ export async function consultarPixPorE2e(e2e, env) {
     pagadorNome: d.pagador?.nome || '',
     devolvido: Math.round(devolvido * 100) / 100,
   };
+}
+
+export async function consultarPixPorE2e(e2e, env) {
+  const id = normalizarE2e(e2e);
+  if (!id) return null;
+
+  const attempts = await resolveAccountOrder(env);
+  let firstErr = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const { account, env: attemptEnv } = attempts[i];
+    try {
+      const result = await consultarPixPorE2eSingle(id, attemptEnv);
+      if (result) return result;
+    } catch (err) {
+      if (!firstErr) firstErr = err;
+      if (i < attempts.length - 1) {
+        console.warn(`[efi] Falha ao consultar Pix E2E na conta (${account}); tentando ${attempts[i + 1].account}:`, err.message);
+      }
+    }
+  }
+
+  if (firstErr) throw firstErr;
+  return null;
 }
 
 /** O pedido que aparece no "solicitacaoPagador" da cobrança ("Pedido NS Music <id>"). */

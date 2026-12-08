@@ -23,7 +23,14 @@ function isValidSecret(req, env) {
   // Aceitamos o sufixo "/pix" (e qualquer caminho depois de "/", que nunca faz parte do segredo).
   const raw = String(searchParams.get('secret') || '');
   const received = raw.split('/')[0].trim();
-  return Boolean(received && received === expected);
+  const fallbackExpected = String(
+    env?.EFI_CONTA2_WEBHOOK_SECRET ||
+    process.env.EFI_CONTA2_WEBHOOK_SECRET ||
+    env?.EFI_FALLBACK_WEBHOOK_SECRET ||
+    process.env.EFI_FALLBACK_WEBHOOK_SECRET ||
+    ''
+  ).trim();
+  return Boolean(received && (received === expected || (fallbackExpected && received === fallbackExpected)));
 }
 
 async function findOrderIdByTxid(txid, env = {}) {

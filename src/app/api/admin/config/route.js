@@ -68,6 +68,19 @@ export async function POST(req) {
       }
     }
 
+    if (body?.efiPrimaryAccount !== undefined) {
+      const conta = String(body.efiPrimaryAccount).toLowerCase().trim();
+      if (conta === 'primary' || conta === 'fallback') {
+        updates.efiPrimaryAccount = conta;
+        updates.efiPrimaryAccountAtualizadoEm = new Date().toISOString();
+      } else {
+        return NextResponse.json(
+          { error: 'Conta Efí inválida. Escolha "primary" ou "fallback".' },
+          { status: 400 }
+        );
+      }
+    }
+
     if (body?.contingencyMode !== undefined) {
       updates.contingencyMode = Boolean(body.contingencyMode);
       updates.contingencyModeAtualizadoEm = new Date().toISOString();
@@ -111,6 +124,7 @@ export async function POST(req) {
       whatsappSuporte: persistedValor.whatsappSuporte || WHATSAPP_SUPORTE_PADRAO,
       agentEnabled: persistedValor.agentEnabled !== false,
       sunoPrimaryProvider: persistedValor.sunoPrimaryProvider || process.env.SUNO_PRIMARY_PROVIDER || 'unifically',
+      efiPrimaryAccount: persistedValor.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary',
       contingencyMode: persistedValor.contingencyMode === true,
       abandonedPixRecoveryEnabled: persistedValor.abandonedPixRecoveryEnabled === true,
       abandonedPixRecoveryMaxPerHour: Number(persistedValor.abandonedPixRecoveryMaxPerHour) || 15,
@@ -163,6 +177,11 @@ export async function GET(req) {
     }
 
     const defaultProvider = String(env?.SUNO_PRIMARY_PROVIDER || process.env.SUNO_PRIMARY_PROVIDER || 'unifically').toLowerCase().trim();
+    const efiFallbackConfigured = Boolean(
+      String(env?.EFI_CONTA2_CLIENT_ID || process.env.EFI_CONTA2_CLIENT_ID || env?.EFI_FALLBACK_CLIENT_ID || process.env.EFI_FALLBACK_CLIENT_ID || '').trim() &&
+      String(env?.EFI_CONTA2_CLIENT_SECRET || process.env.EFI_CONTA2_CLIENT_SECRET || env?.EFI_FALLBACK_CLIENT_SECRET || process.env.EFI_FALLBACK_CLIENT_SECRET || '').trim() &&
+      String(env?.EFI_CONTA2_PIX_KEY || process.env.EFI_CONTA2_PIX_KEY || env?.EFI_FALLBACK_PIX_KEY || process.env.EFI_FALLBACK_PIX_KEY || '').trim()
+    );
 
     return NextResponse.json(
       {
@@ -170,6 +189,8 @@ export async function GET(req) {
         whatsappSuporte: configData.whatsappSuporte || WHATSAPP_SUPORTE_PADRAO,
         agentEnabled: configData.agentEnabled !== false,
         sunoPrimaryProvider: configData.sunoPrimaryProvider || defaultProvider,
+        efiPrimaryAccount: configData.efiPrimaryAccount === 'fallback' ? 'fallback' : 'primary',
+        efiFallbackConfigured,
         contingencyMode: configData.contingencyMode === true,
         abandonedPixRecoveryEnabled: configData.abandonedPixRecoveryEnabled === true,
         abandonedPixRecoveryMaxPerHour: Number(configData.abandonedPixRecoveryMaxPerHour) || 15,
