@@ -48,3 +48,14 @@ describe('motivoDasDuasFalhas (08/12/2026)', () => {
     expect(motivoDasDuasFalhas('kie_500', 'salpx', {})).toBe('kie_500 | salpx_unknown');
   });
 });
+
+import { modeloUnifically } from '@/lib/suno';
+
+describe('modeloUnifically', () => {
+  it('troca o modelo fora da lista (chirp-hawk) por chirp-crow e mantém os válidos', () => {
+    expect(modeloUnifically('chirp-hawk')).toBe('chirp-crow');
+    expect(modeloUnifically('')).toBe('chirp-crow');
+    expect(modeloUnifically('chirp-bluejay')).toBe('chirp-bluejay');
+    expect(modeloUnifically(' CHIRP-FENIX ')).toBe('chirp-fenix');
+  });
+});

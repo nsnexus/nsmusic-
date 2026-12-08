@@ -248,6 +248,15 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
   return resultPrimario;
 }
 
+// Modelos de música que a Unifically lista com preço (docs: chirp-v4, auk = v4.5, bluejay = v4.5+,
+// crow = v5.0, fenix = v5.5). O antigo padrão "chirp-hawk" saiu da lista e a Unifically passou a
+// responder "Pricing service error" (08/12/2026, com a Kie fora do ar). Fora da lista → crow.
+const MODELOS_UNIFICALLY = new Set(['chirp-v4', 'chirp-auk', 'chirp-bluejay', 'chirp-crow', 'chirp-fenix']);
+export function modeloUnifically(configurado) {
+  const m = String(configurado || '').trim().toLowerCase();
+  return MODELOS_UNIFICALLY.has(m) ? m : 'chirp-crow';
+}
+
 /** Texto do painel quando principal e reserva falham: os dois motivos, curto (só o admin vê). */
 export function motivoDasDuasFalhas(motivoPrincipal, reserva, resultadoReserva) {
   const detalhe = String(resultadoReserva?.error || '').replace(/\s+/g, ' ').slice(0, 120);
@@ -354,7 +363,7 @@ async function gerarPelaUnifically({ orderId, prompt, tags }, env) {
 
   const baseUrl = resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'));
   const callbackUrl = `${baseUrl}/api/suno/webhook?provider=unifically`;
-  const modelVersion = readEnvValue(env, 'UNIFICALLY_SUNO_MODEL') || 'chirp-hawk';
+  const modelVersion = modeloUnifically(readEnvValue(env, 'UNIFICALLY_SUNO_MODEL'));
 
   let response, data;
   for (let attempt = 1; attempt <= 2; attempt++) {
