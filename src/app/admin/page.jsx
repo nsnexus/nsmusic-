@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import RegerarFalhas from '@/components/admin/RegerarFalhas';
 import { useRouter } from 'next/navigation';
 import { auth, onAuthStateChanged, signOut } from '@/lib/authClient';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from '@/lib/configSite';
@@ -1928,6 +1929,8 @@ export default function AdminDashboard() {
                 <span style={{ color: '#22c55e', whiteSpace: 'nowrap' }}>Abrir ➔</span>
               </Link>
               <FaturamentoCards dateFrom={dateFrom} dateTo={dateTo} reloadTrigger={reloadTrigger} />
+
+              <RegerarFalhas />
 
               {/* Funil de conversão e abandono por etapa com filtros rápidos por clique */}
               <FunilStatusCards
