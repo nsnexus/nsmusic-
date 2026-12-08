@@ -17,6 +17,7 @@ import {
   resolvePrimaryProvider,
   requestSunoGeneration,
 } from '@/lib/suno';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -100,7 +101,7 @@ export async function GET(req) {
     // polling/failover, which cannot find them and could start a duplicate song.
     if (task?.result?.kieTaskApi === 'jobs') {
       if (!kieApiKey) return NextResponse.json({ error: 'Serviço de voz indisponível.' }, { status: 503 });
-      const response = await fetch(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(effectiveTaskId)}`, {
+      const response = await fetchKie(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(effectiveTaskId)}`, {
         headers: { Authorization: `Bearer ${kieApiKey}` }, signal: AbortSignal.timeout(10000),
       });
       const data = await response.json();
@@ -229,7 +230,7 @@ export async function GET(req) {
     const consultarKie = async () => {
       if (!kieApiKey) return null;
       try {
-        const kieRes = await fetch(`https://api.kie.ai/api/v1/generate/record-info?taskId=${effectiveTaskId}`, {
+        const kieRes = await fetchKie(`https://api.kie.ai/api/v1/generate/record-info?taskId=${effectiveTaskId}`, {
           headers: {
             'Authorization': `Bearer ${kieApiKey}`,
             'Content-Type': 'application/json'

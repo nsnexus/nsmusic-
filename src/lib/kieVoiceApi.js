@@ -2,9 +2,10 @@
 // (tela de gravação) e a recuperação de links de voz cujo salvamento final falhou.
 
 import { readKieJob } from './kieVoice.js';
+import { fetchKie } from './kieFetch.js';
 
 export async function kieRequest(path, apiKey, body) {
-  const response = await fetch(`https://api.kie.ai/api/v1/${path}`, {
+  const response = await fetchKie(`https://api.kie.ai/api/v1/${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     ...(body ? { body: JSON.stringify(body) } : {}),

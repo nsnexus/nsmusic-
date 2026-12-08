@@ -6,6 +6,7 @@ import { extractAudioTracks } from '@/lib/db';
 import { transcribeAudioWithFailover } from '@/lib/transcribeAudio';
 import { copyAudioToR2, isOurStorage } from '@/lib/audioArchive';
 import { DOMINIO_CANONICO } from '@/lib/siteUrl';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -152,7 +153,7 @@ export async function POST(req) {
         }
       }
 
-      const res = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
+      const res = await fetchKie('https://api.kie.ai/api/v1/jobs/createTask', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -247,7 +248,7 @@ export async function POST(req) {
         return NextResponse.json({ error: 'taskId é obrigatório.' }, { status: 400 });
       }
 
-      let res = await fetch(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
+      let res = await fetchKie(`https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
         headers: {
           Authorization: `Bearer ${kieApiKey}`,
           'Content-Type': 'application/json'
@@ -277,7 +278,7 @@ export async function POST(req) {
       // Se ainda não tiver faixas pelo jobs/recordInfo, tenta também generate/record-info (formato padrão Suno da Kie)
       if (rawTracks.length === 0) {
         try {
-          const genRes = await fetch(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
+          const genRes = await fetchKie(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
             headers: {
               Authorization: `Bearer ${kieApiKey}`,
               'Content-Type': 'application/json'
@@ -379,7 +380,7 @@ export async function POST(req) {
 
       if (tracks.length === 0) {
         try {
-          const genRes = await fetch(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
+          const genRes = await fetchKie(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
             headers: {
               Authorization: `Bearer ${kieApiKey}`,
               'Content-Type': 'application/json'

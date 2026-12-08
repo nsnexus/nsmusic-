@@ -7,6 +7,7 @@ import { extractAudioTracks } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { audioUrlSaudavel } from '@/lib/audioUrlSaudavel';
 import { isOurStorage } from '@/lib/audioArchive';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -67,7 +68,7 @@ async function resolveTaskId(order, orderId, supabase) {
 
 async function fetchFreshTracks(taskId, apiKey) {
   try {
-    const res = await fetch(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
+    const res = await fetchKie(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(15000),
     });
