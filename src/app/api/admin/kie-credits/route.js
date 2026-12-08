@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ export async function GET(req) {
       );
     }
 
-    const res = await fetch('https://api.kie.ai/api/v1/chat/credit', {
+    const res = await fetchKie('https://api.kie.ai/api/v1/chat/credit', {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${apiKey}`,

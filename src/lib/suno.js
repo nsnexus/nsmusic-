@@ -11,6 +11,7 @@ import { resolverSiteUrl } from './siteUrl.js';
 import { readEnvValue } from './envValue.js';
 import { buildVoiceSongPayload } from './kieVoice.js';
 import { PROVIDER_SALPX, chaveSalpx, enviarParaSalpx } from './salpx.js';
+import { fetchKie } from './kieFetch.js';
 
 export { PROVIDER_SALPX };
 
@@ -470,7 +471,7 @@ async function gerarPelaKie({ orderId, prompt, tags, useCustomVoice = true }, en
   let response, data;
   for (let attempt = 1; attempt <= MAX_KIE_ATTEMPTS; attempt++) {
     try {
-      response = await fetch(
+      response = await fetchKie(
         customVoicePayload ? 'https://api.kie.ai/api/v1/jobs/createTask' : 'https://api.kie.ai/api/v1/generate',
         {
           method: 'POST',
@@ -554,7 +555,7 @@ export async function requestSunoCover({ orderId, prompt, tags, uploadUrl }, env
 
   let response, data;
   try {
-    response = await fetch('https://api.kie.ai/api/v1/generate/upload-cover', {
+    response = await fetchKie('https://api.kie.ai/api/v1/generate/upload-cover', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
       body: JSON.stringify({

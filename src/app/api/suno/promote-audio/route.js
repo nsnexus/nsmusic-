@@ -5,6 +5,7 @@ import { extractAudioTracks } from '@/lib/db';
 import { readEnvValue } from '@/lib/envValue';
 import { audioUrlSaudavel } from '@/lib/audioUrlSaudavel';
 import { isOurStorage } from '@/lib/audioArchive';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -70,7 +71,7 @@ export async function POST(req) {
       return NextResponse.json({ ok: false, estado: 'sem_task' });
     }
 
-    const res = await fetch(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
+    const res = await fetchKie(`https://api.kie.ai/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`, {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(10000),
     });

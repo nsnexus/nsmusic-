@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/auth';
 import { getOrder } from '@/lib/supabaseDb';
 import { getTask } from '@/lib/db';
 import { readEnvValue } from '@/lib/envValue';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -65,7 +66,7 @@ export async function POST(req) {
 
     // Documentação atual: POST /api/v1/jobs/createTask com ai-music-api/check-voice;
     // resposta síncrona data.isAvailable; custo zero.
-    const res = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
+    const res = await fetchKie('https://api.kie.ai/api/v1/jobs/createTask', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: 'ai-music-api/check-voice', input: { task_id: voiceId } }),

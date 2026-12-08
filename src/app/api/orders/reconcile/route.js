@@ -8,6 +8,7 @@ import { getChargeStatus } from '@/lib/efi';
 import { requireAdmin } from '@/lib/auth';
 import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE, PROVIDER_SALPX } from '@/lib/suno';
 import { consultarSalpx } from '@/lib/salpx';
+import { fetchKie } from '@/lib/kieFetch';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -189,7 +190,7 @@ async function reconcileStuckAudio(env) {
 
       // 2. Processamento de tarefa da Kie.ai
       if (kieApiKey) {
-        const kieRes = await fetch(`https://api.kie.ai/api/v1/generate/record-info?taskId=${effectiveTaskId}`, {
+        const kieRes = await fetchKie(`https://api.kie.ai/api/v1/generate/record-info?taskId=${effectiveTaskId}`, {
           headers: { Authorization: `Bearer ${kieApiKey}`, 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(10000),
         });
