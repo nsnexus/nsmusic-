@@ -231,7 +231,11 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
 
   // Se o provedor principal falhou (ex: 402 sem crédito, erro de autenticação, timeout, 5xx):
   console.warn(`[suno] Provedor principal (${effectivePrimary}) falhou (${resultPrimario.error || resultPrimario.status}). Iniciando fallback automático para ${fallback}...`);
-  await recordSunoFailure(orderId, `${effectivePrimary}_failover_to_${fallback}_${resultPrimario.status || 'unknown'}`, env);
+  // O motivo real do principal (ex.: kie_429 = sem crédito) precisa sobreviver ao failover: antes
+  // ficava só "kie_failover_to_salpx_502" (502 é o nosso embrulho) e o painel não dizia nada útil
+  // quando as duas falharam (08/12/2026).
+  const motivoPrincipal = resultPrimario.motivo || `${effectivePrimary}_${resultPrimario.status || 'unknown'}`;
+  await recordSunoFailure(orderId, `${motivoPrincipal} → tentando ${fallback}`, env);
 
   // 2. Aciona o fallback se as chaves estiverem disponíveis
   const resultFallback = await tentarProvedor(fallback);
@@ -240,7 +244,14 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
   }
 
   console.error(`[suno] Provedor de fallback (${fallback}) também falhou:`, resultFallback.error);
+  await recordSunoFailure(orderId, motivoDasDuasFalhas(motivoPrincipal, fallback, resultFallback), env);
   return resultPrimario;
+}
+
+/** Texto do painel quando principal e reserva falham: os dois motivos, curto (só o admin vê). */
+export function motivoDasDuasFalhas(motivoPrincipal, reserva, resultadoReserva) {
+  const detalhe = String(resultadoReserva?.error || '').replace(/\s+/g, ' ').slice(0, 120);
+  return `${motivoPrincipal} | ${reserva}_${resultadoReserva?.status || 'unknown'}${detalhe ? `: ${detalhe}` : ''}`;
 }
 
 /**
@@ -493,15 +504,16 @@ async function gerarPelaKie({ orderId, prompt, tags, useCustomVoice = true }, en
   // — o motivo detalhado fica só no log do servidor e no campo sunoError do pedido, para o admin.
   if (!response || !response.ok || (data.code && data.code !== 200)) {
     console.error('[suno] Erro no retorno da Kie.ai:', response?.status, data?.code, data?.msg || data?.message);
-    await recordSunoFailure(orderId, `kie_${data?.code || response?.status || 'network'}`);
-    return { ok: false, error: 'Não foi possível iniciar a geração da música agora. Tente novamente em instantes.', status: 502 };
+    const motivo = `kie_${data?.code || response?.status || 'network'}`;
+    await recordSunoFailure(orderId, motivo);
+    return { ok: false, error: 'Não foi possível iniciar a geração da música agora. Tente novamente em instantes.', status: 502, motivo };
   }
 
   const taskId = data?.data?.taskId || data?.data?.task_id || data?.taskId || data?.task_id || data?.id;
   if (!taskId) {
     console.error('[suno] Kie.ai não retornou um taskId válido:', data);
     await recordSunoFailure(orderId, 'kie_no_taskid');
-    return { ok: false, error: 'A geração da música não pôde ser confirmada. Tente novamente em instantes.', status: 502 };
+    return { ok: false, error: 'A geração da música não pôde ser confirmada. Tente novamente em instantes.', status: 502, motivo: 'kie_no_taskid' };
   }
 
   // sunoTaskId guardado aqui também permite a separação vocal do add-on de playback: a Kie.ai
