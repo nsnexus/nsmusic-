@@ -1,0 +1,13 @@
+services:
+  nfse-emissor:
+    build: .
+    container_name: nsmusic-nfse-emissor
+    restart: unless-stopped
+    env_file:
+      - .env
+    # O certificado A1 fica FORA da imagem, só leitura. Coloque o arquivo em ./certificado/certificado.pfx
+    volumes:
+      - ./certificado/certificado.pfx:/run/secrets/certificado.pfx:ro
+    # Se o Supabase roda nesta mesma VPS, use SUPABASE_URL=http://host.docker.internal:8000 no .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

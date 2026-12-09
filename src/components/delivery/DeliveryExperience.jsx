@@ -6,6 +6,7 @@ import Link from 'next/link';
 import CompletePresente from './CompletePresente';
 import AtalhosPresentes from './AtalhosPresentes';
 import CompartilharPresente from './CompartilharPresente';
+import NotaFiscalCpf from './NotaFiscalCpf';
 import Image from 'next/image';
 import SongCard from './SongCard';
 import PurchaseCheckout from './PurchaseCheckout';
@@ -435,6 +436,8 @@ export default function DeliveryExperience({
             <GeracoesExtrasFamilia order={order} />
 
             {!hasSecondGen && <SecondSongOffer orderId={orderId} order={order} />}
+
+            <NotaFiscalCpf orderId={orderId} customerName={order?.customerName} />
 
 
           </div>

@@ -1,0 +1,19 @@
+{
+  "name": "nsmusic-nfse-emissor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Emissor automático de NFS-e (Padrão Nacional) do NS Music — roda na VPS",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "diagnostico": "node src/cli.js diagnostico",
+    "teste-homologacao": "node src/cli.js teste-homologacao",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "node-forge": "1.4.4",
+    "xml-crypto": "6.4.0"
+  }
+}
