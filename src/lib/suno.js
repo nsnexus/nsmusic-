@@ -258,6 +258,29 @@ export function modeloUnifically(configurado) {
   return MODELOS_UNIFICALLY.has(m) ? m : 'chirp-crow';
 }
 
+/** Pedido gerando música — inclusive a regeração que a leitura mostra como AUDIO_GERADO. */
+export function estaGerandoMusica(pedido) {
+  return pedido?.productionStatus === 'GERANDO_AUDIO' || Boolean(pedido?.gerandoNovaVersao);
+}
+
+/**
+ * Desistiu de uma NOVA versão (ajuste, regeração) de um pedido que já tem música: volta o pedido
+ * para AUDIO_GERADO com a versão que já existia. Sem isso o painel e a página do cliente ficavam
+ * em "Nova versão sendo gerada" para sempre (09/12/2026). Pedido sem música não muda.
+ */
+export async function encerrarRegeracaoSemSucesso(orderId, env = {}) {
+  if (!orderId) return false;
+  try {
+    const pedido = await getOrder(orderId, env);
+    if (!pedido?.gerandoNovaVersao) return false;
+    await updateOrder(orderId, { productionStatus: 'AUDIO_GERADO', sunoRetryReserved: false, updatedAt: new Date().toISOString() }, env);
+    return true;
+  } catch (err) {
+    console.warn('[suno] Falha ao encerrar regeração sem sucesso:', err?.message);
+    return false;
+  }
+}
+
 /** Texto do painel quando principal e reserva falham: os dois motivos, curto (só o admin vê). */
 export function motivoDasDuasFalhas(motivoPrincipal, reserva, resultadoReserva) {
   const detalhe = String(resultadoReserva?.error || '').replace(/\s+/g, ' ').slice(0, 120);
@@ -635,13 +658,17 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
   }
 
   // Já convergiu por outra via (webhook chegou, ou outra chamada já resolveu) — nada a fazer.
-  if (orderData.productionStatus !== 'GERANDO_AUDIO') {
+  // A leitura mostra AUDIO_GERADO durante uma regeração de pedido que já tem música
+  // (gerandoNovaVersao): sem olhar isso, ajuste/nova versão travada nunca era retentada nem
+  // encerrada e ficava "sendo gerada" para sempre (09/12/2026).
+  if (!estaGerandoMusica(orderData)) {
     return { retried: false, reason: 'ja_resolvido' };
   }
 
   const retriesUsados = Number(orderData.sunoAutoRetryCount) || 0;
   if (retriesUsados >= MAX_AUTO_RETRIES) {
     await recordSunoFailure(orderId, `falhou_${reason}_limite_retry_esgotado`, env);
+    await encerrarRegeracaoSemSucesso(orderId, env);
     return { retried: false, reason: 'limite_esgotado' };
   }
 
@@ -649,7 +676,7 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
   // retentativas para a mesma falha ao colidir na mesma janela de tempo.
   try {
     const freshData = await getOrder(orderId, env);
-    if (!freshData || freshData.sunoRetryReserved || freshData.productionStatus !== 'GERANDO_AUDIO') {
+    if (!freshData || freshData.sunoRetryReserved || !estaGerandoMusica(freshData)) {
       return { retried: false, reason: 'reservado_por_outra_chamada' };
     }
     await updateOrder(orderId, { sunoRetryReserved: true, updatedAt: new Date().toISOString() }, env);
@@ -662,6 +689,7 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
   if (!payload.prompt?.trim() || !payload.tags?.trim()) {
     await updateOrder(orderId, { sunoRetryReserved: false, updatedAt: new Date().toISOString() }, env).catch(() => {});
     await recordSunoFailure(orderId, `falhou_${reason}_sem_dados_para_retry`, env);
+    await encerrarRegeracaoSemSucesso(orderId, env);
     return { retried: false, reason: 'payload_incompleto' };
   }
 

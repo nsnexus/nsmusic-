@@ -59,3 +59,13 @@ describe('modeloUnifically', () => {
     expect(modeloUnifically(' CHIRP-FENIX ')).toBe('chirp-fenix');
   });
 });
+
+import { estaGerandoMusica } from '@/lib/suno';
+
+describe('estaGerandoMusica (09/12/2026)', () => {
+  it('reconhece a regeração mascarada como AUDIO_GERADO', () => {
+    expect(estaGerandoMusica({ productionStatus: 'GERANDO_AUDIO' })).toBe(true);
+    expect(estaGerandoMusica({ productionStatus: 'AUDIO_GERADO', gerandoNovaVersao: true })).toBe(true);
+    expect(estaGerandoMusica({ productionStatus: 'AUDIO_GERADO' })).toBe(false);
+  });
+});
