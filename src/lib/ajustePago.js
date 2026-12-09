@@ -17,7 +17,7 @@
 //   - paymentStatus e acessos a add-on não são tocados.
 
 import { getPriceForSku } from './pricing.js';
-import { createPixCharge, generateTxid } from './efi.js';
+import { createPixCharge, generateTxid, getChargeStatus } from './efi.js';
 import { assinaturaAudio } from './assinaturaAudio.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
@@ -83,6 +83,53 @@ async function avisarCliente(pedido, env) {
   } catch (err) {
     console.warn('[ajustePago] Falha ao avisar o cliente do ajuste em gravação:', err?.message);
   }
+}
+
+// Ajustes pendentes criados antes desta data não são conferidos sozinhos: até a correção de
+// 09/12/2026 o cron pulava todo Pix de ajuste e o dono refez vários à mão — conferir esses agora
+// regravaria a música por cima do que ele já entregou.
+export const AJUSTES_CONFERIDOS_DESDE = '2026-12-09T18:45:00.000Z';
+// O Pix vale 24 h (PIX_VALIDADE_SEGUNDOS em efi.js); 1 h de folga para webhook atrasado.
+const JANELA_AJUSTE_MS = 25 * 60 * 60 * 1000;
+const MAX_AJUSTES_CONFERIDOS = 5;
+
+/** Txids de ajustes ainda pendentes que valem ser conferidos na Efí (mais novo primeiro). */
+export function ajustesParaConferir(pedido, agora = Date.now()) {
+  const desde = Math.max(Date.parse(AJUSTES_CONFERIDOS_DESDE), agora - JANELA_AJUSTE_MS);
+  const aplicados = new Set(lerLista(pedido, 'ajustePaymentIds').map((t) => String(t).toUpperCase()));
+  return Object.entries(lerObjeto(pedido, 'ajustesPendentes'))
+    .filter(([txid, p]) => /^[A-Za-z0-9]{26,35}$/.test(txid) && !aplicados.has(txid.toUpperCase())
+      && Date.parse(p?.criadoEm || '') >= desde)
+    .sort(([, a], [, b]) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm))
+    .slice(0, MAX_AJUSTES_CONFERIDOS)
+    .map(([txid]) => txid);
+}
+
+/**
+ * Pergunta à Efí se algum Pix de ajuste pendente do pedido já foi pago e, se foi, aprova pelo
+ * caminho de sempre (applyPaymentApproval → aplicarAjustePago, que só executa uma vez).
+ * Usado quando o cliente diz que pagou, manda comprovante ou pede um ajuste novo — antes, se o
+ * pagamento caía depois dos 6 min de espera do chat, ninguém mais conferia (09/12/2026).
+ * @returns {Promise<{pagos: string[], pendentes: string[], erro: boolean}>}
+ */
+export async function conferirAjustesPendentes(pedido, env = {}, deps = {}) {
+  const consultar = deps.getChargeStatus || getChargeStatus;
+  const aprovar = deps.applyPaymentApproval || (async (...args) => (await import('./payments.js')).applyPaymentApproval(...args));
+  const txids = ajustesParaConferir(pedido);
+  const pagos = [];
+  let erro = false;
+  for (const txid of txids) {
+    try {
+      const cobranca = await consultar(txid, env);
+      if (cobranca?.status !== 'CONCLUIDA') continue;
+      const r = await aprovar(pedido.id, txid, { status: 'approved', transaction_amount: Number(cobranca.valor?.original) }, env);
+      if (r?.applied || r?.reason === 'already_processed') pagos.push(txid);
+    } catch (err) {
+      erro = true;
+      console.warn('[ajustePago] Falha ao conferir Pix de ajuste na Efí:', err?.efiStatus || err?.message);
+    }
+  }
+  return { pagos, pendentes: txids, erro };
 }
 
 /**

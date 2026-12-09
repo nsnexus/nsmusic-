@@ -35,7 +35,9 @@ export function useAguardar({ aguardar, setAguardar, orderId, chamar, mostrarRes
           }
           if (tentativas >= TENTATIVAS_PAGAMENTO) {
             setAguardar(null);
-            mostrarRespostas([{ tipo: 'texto', texto: 'Ainda não vi o pagamento cair. Se você já pagou, toca em "Já paguei" que eu confiro de novo no banco.', opcoes: [{ id: aguardar.kind === 'ajuste' ? 'menu' : 'ja_paguei', label: aguardar.kind === 'ajuste' ? 'Voltar ao menu' : 'Já paguei' }, { id: 'humano', label: 'Falar com atendente' }] }]);
+            // Ajuste também ganha "Já paguei": antes era só "Voltar ao menu", o cliente pedia o ajuste
+            // de novo e recebia outro Pix, com o primeiro já pago (09/12/2026).
+            mostrarRespostas([{ tipo: 'texto', texto: 'Ainda não vi o pagamento cair. Se você já pagou, toca em "Já paguei" que eu confiro de novo no banco.', opcoes: [{ id: aguardar.kind === 'ajuste' ? 'ja_paguei_ajuste' : 'ja_paguei', label: 'Já paguei' }, { id: 'humano', label: 'Falar com atendente' }] }]);
             return;
           }
           timer = setTimeout(passo, INTERVALO_PAGAMENTO_MS);

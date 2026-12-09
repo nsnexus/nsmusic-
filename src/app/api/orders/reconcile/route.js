@@ -5,6 +5,7 @@ import { mapSupabaseOrderToFirestore } from '@/lib/supabaseSync';
 import { getTask, updateTaskResult, extractAudioTracks } from '@/lib/db';
 import { applyPaymentApproval } from '@/lib/payments';
 import { getChargeStatus } from '@/lib/efi';
+import { SKU_AJUSTE, AJUSTES_CONFERIDOS_DESDE } from '@/lib/ajustePago';
 import { requireAdmin } from '@/lib/auth';
 import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE, PROVIDER_SALPX } from '@/lib/suno';
 import { consultarSalpx } from '@/lib/salpx';
@@ -341,6 +342,18 @@ async function reconcilePendingPayments(env) {
       const pedido = pedidos.get(intent.order_id);
       if (!pedido || pedido.deleted_at) continue;
       const extras = pedido.extras || {};
+
+      // Ajuste pago pelo chat: só existe em pedido JÁ pago, então a regra abaixo (pular pedido
+      // pago) descartava todos — o Pix de ajuste pago depois dos 6 min de espera do chat nunca era
+      // conferido (09/12/2026). Já aplicado = provider muda para 'efi_ajuste_aplicado' (filtrado acima).
+      if (intent.sku === SKU_AJUSTE) {
+        if (Date.parse(intent.created_at) < Date.parse(AJUSTES_CONFERIDOS_DESDE)) continue;
+        const aplicados = Array.isArray(extras.ajustePaymentIds) ? extras.ajustePaymentIds.map((t) => String(t).toUpperCase()) : [];
+        if (aplicados.includes(txid.toUpperCase())) continue;
+        // Cliente que já pagou a música e pediu ajuste quase sempre paga: vai na frente.
+        candidatos.push({ orderId: pedido.id, txid, copiou: true });
+        continue;
+      }
 
       const acesso = ADDON_ACCESS[intent.sku];
       if (acesso) {

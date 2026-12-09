@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Ajuste pago pelo chat de suporte: a aprovação só executa o que o servidor gravou como
 // pendente, uma única vez, e nunca mexe em paymentStatus.
@@ -166,5 +166,48 @@ describe('aviso ao cliente do ajuste pago (08/12/2026)', () => {
     expect(m).toContain('5 minutinhos');
     expect(m).toContain('https://nsmusic.ia.br/entrega?orderId=abc');
     expect(mensagemAjusteEmGravacao({ customerName: '123.456' }, 'x')).toContain('Oi! ');
+  });
+});
+
+const { ajustesParaConferir, conferirAjustesPendentes, AJUSTES_CONFERIDOS_DESDE } = await import('@/lib/ajustePago');
+
+describe('conferirAjustesPendentes (Pix de ajuste pago depois da espera do chat — 09/12/2026)', () => {
+  const AGORA = Date.parse(AJUSTES_CONFERIDOS_DESDE) + 60 * 60000;
+  const atras = (min) => new Date(AGORA - min * 60000).toISOString();
+  const TX_A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0001';
+  const TX_B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0002';
+  const TX_ANTIGO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0003';
+
+  beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(AGORA); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('confere só pendentes criados depois da correção e ainda não aplicados, mais novo primeiro', () => {
+    const pedido = {
+      ajustesPendentes: {
+        [TX_A]: { tipo: 'ritmo', criadoEm: atras(30) },
+        [TX_B]: { tipo: 'ritmo', criadoEm: atras(5) },
+        [TX_ANTIGO]: { tipo: 'ritmo', criadoEm: atras(90) }, // antes da correção: o dono já refez à mão
+      },
+    };
+    expect(ajustesParaConferir(pedido)).toEqual([TX_B, TX_A]);
+    expect(ajustesParaConferir({ ...pedido, ajustePaymentIds: [TX_A, TX_B] })).toEqual([]);
+  });
+
+  it('aprova pelo caminho normal só o Pix que a Efí diz que foi pago', async () => {
+    const pedido = { id: 'p9', ajustesPendentes: { [TX_A]: { tipo: 'ritmo', criadoEm: atras(1) }, [TX_B]: { tipo: 'ritmo', criadoEm: atras(2) } } };
+    const getChargeStatus = vi.fn(async (txid) => (txid === TX_B ? { status: 'CONCLUIDA', valor: { original: '1.99' } } : { status: 'ATIVA' }));
+    const applyPaymentApproval = vi.fn(async () => ({ applied: true }));
+    const r = await conferirAjustesPendentes(pedido, {}, { getChargeStatus, applyPaymentApproval });
+    expect(r.pagos).toEqual([TX_B]);
+    expect(applyPaymentApproval).toHaveBeenCalledTimes(1);
+    expect(applyPaymentApproval).toHaveBeenCalledWith('p9', TX_B, { status: 'approved', transaction_amount: 1.99 }, {});
+  });
+
+  it('falha da Efí não aprova nada e avisa que houve erro', async () => {
+    const pedido = { id: 'p9', ajustesPendentes: { [TX_A]: { tipo: 'ritmo', criadoEm: atras(1) } } };
+    const applyPaymentApproval = vi.fn();
+    const r = await conferirAjustesPendentes(pedido, {}, { getChargeStatus: vi.fn(async () => { throw new Error('timeout'); }), applyPaymentApproval });
+    expect(r).toMatchObject({ pagos: [], erro: true });
+    expect(applyPaymentApproval).not.toHaveBeenCalled();
   });
 });
