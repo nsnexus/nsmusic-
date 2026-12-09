@@ -13,7 +13,7 @@ import { puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { readEnvValue } from './envValue.js';
 import { classificarIntencao } from './agentSuporte.js';
 import { conferirPagamento } from './agentTools.js';
-import { criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, assinaturaAudio } from './ajustePago.js';
+import { criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, assinaturaAudio, conferirAjustesPendentes, ajustesParaConferir } from './ajustePago.js';
 
 export { assinaturaAudio };
 import { findOrdersByPhone } from './orderLookup.js';
@@ -279,6 +279,8 @@ async function acaoPagamento(pedido, env, ctx = null) {
 }
 
 async function acaoJaPaguei(pedido, env, ctx = null) {
+  // Pedido já pago com Pix de ajuste em aberto: o "já paguei" é do ajuste.
+  if ((ctx ? ctx.liberado : pedidoEstaPago(pedido)) && ajustesParaConferir(pedido).length) return acaoAjusteJaPaguei(pedido, env);
   if (ctx ? ctx.liberado : pedidoEstaPago(pedido)) return acaoPagamento(pedido, env, ctx);
   const conf = await conferirPagamento(pedido, env);
   if (conf.ok && (conf.estado === 'liberado_agora' || conf.estado === 'ja_estava_pago')) return acaoPago(pedido.id, env);
@@ -421,6 +423,12 @@ function acaoRitmo(pedido, ctx, escolhido) {
 }
 
 async function cobrarAjuste(pedido, ajuste, env, abertura, ctx) {
+  // Um Pix de ajuste anterior já foi pago? Aplica esse em vez de cobrar de novo (09/12/2026: o
+  // cliente pagou, a espera do chat acabou e ele pediu de novo — 3 Pix no mesmo pedido).
+  if (ajustesParaConferir(pedido).length) {
+    const conf = await conferirAjustesPendentes(pedido, env);
+    if (conf.pagos.length) return acaoAjustePago(pedido.id, conf.pagos[0], env);
+  }
   const r = await criarCobrancaAjuste(pedido, ajuste, env, { liberado: ctx?.liberado });
   if (!r.ok) {
     if (r.motivo === 'estilo_invalido') return { mensagens: [texto('Não entendi o ritmo. Escreve só o nome dele, tipo "sertanejo" ou "pagode".')], modo: 'ritmo' };
@@ -545,6 +553,30 @@ function acaoLetraOk(pedido, env, ctx) {
   const bloqueio = exigeMusicaPaga(pedido, ctx);
   if (bloqueio) return { mensagens: bloqueio };
   return cobrarAjuste(pedido, { tipo: 'letra' }, env, 'Perfeito, vou gravar com a letra nova.', ctx);
+}
+
+/**
+ * Cliente diz que pagou o ajuste (botão, texto ou comprovante): confere na Efí os Pix de ajuste em
+ * aberto do pedido e aplica o que já caiu. Antes, passados os 6 min de espera do chat, o pagamento
+ * só era visto se o webhook chegasse — e o cron pulava Pix de ajuste (09/12/2026).
+ */
+export async function acaoAjusteJaPaguei(pedido, env, deps = {}) {
+  const conferir = deps.conferirAjustesPendentes || conferirAjustesPendentes;
+  const conf = await conferir(pedido, env);
+  if (conf.pagos.length) return acaoAjustePago(pedido.id, conf.pagos[0], env);
+  const txid = conf.pendentes[0] || null;
+  const contato = {
+    tipo: 'whatsapp',
+    url: await linkAtendente(pedido, env, `Olá! Paguei o ajuste da música do pedido ${pedido.orderNumber || pedido.id} e ainda não começou. Vou mandar o comprovante.`),
+    titulo: 'Falar com o atendente no WhatsApp',
+  };
+  const abertura = conf.erro
+    ? 'Não consegui falar com o banco agora. Vou continuar conferindo aqui e começo o ajuste assim que confirmar.'
+    : 'Conferi agora direto no banco e o pagamento do ajuste ainda não apareceu. 😕 Se você pagou há pouco, pode levar alguns minutinhos: eu continuo conferindo aqui e começo sozinho assim que cair.';
+  return {
+    mensagens: [texto(abertura), texto('Se preferir, fala com o atendente e manda o comprovante. Seu pedido já vai junto na mensagem:'), contato],
+    ...(txid ? { aguardar: { tipo: 'pagamento', txid, kind: 'ajuste' } } : {}),
+  };
 }
 
 /** Depois que a página viu o Pix do ajuste aprovado. */
@@ -690,7 +722,7 @@ function respostaEnquantoEspera(pedido, aguardando, intencao) {
   }
   if (aguardando.tipo === 'pagamento') {
     if (aguardando.kind === 'ajuste') {
-      return { mensagens: [texto(`Ainda estou esperando o Pix do ajuste cair. Assim que o banco confirmar, eu começo a gravar sozinho. Se já pagou, é só aguardar uns instantes aqui.`, [MENU[5]])] };
+      return { mensagens: [texto(`Ainda estou esperando o Pix do ajuste cair. Assim que o banco confirmar, eu começo a gravar sozinho. Se já pagou, é só aguardar uns instantes aqui.`, [{ id: 'ja_paguei_ajuste', label: 'Já paguei' }, MENU[5]])] };
     }
     if (intencao === 'PAGUEI_NAO_LIBEROU') return null;
     return { mensagens: [texto('Ainda estou esperando o pagamento do Pix cair. Assim que o banco confirmar, eu libero sua música aqui.', [{ id: 'ja_paguei', label: 'Já paguei' }, MENU[5]])] };
@@ -752,7 +784,7 @@ export async function responderChat(pedido, entrada, env = {}) {
   }
   if (acao === 'texto') return interpretarTexto(pedido, entrada.texto, entrada.modo, env, entrada.aguardando || null, ctx);
   if (acao === 'comprovante') {
-    if (!ctx.liberado) return acaoJaPaguei(pedido, env, ctx);
+    if (!ctx.liberado || ajustesParaConferir(pedido).length) return acaoJaPaguei(pedido, env, ctx);
     // Foto mandada solta, fora do modo vídeo: se o vídeo está liberado, oferece montar aqui.
     if (await podeFazerVideoNoChat(pedido, ctx, env)) {
       return { mensagens: [texto('Recebi a imagem! Se é pro vídeo da homenagem, eu monto ele aqui com você. É só tocar abaixo e me mandar as fotos de novo, todas juntas.', [{ id: 'video_chat', label: 'Fazer meu vídeo por aqui' }, { id: 'menu', label: 'Era outra coisa' }])] };
@@ -776,6 +808,7 @@ export async function responderChat(pedido, entrada, env = {}) {
     case 'pagamento': return acaoPagamento(pedido, env, ctx);
     case 'quero_completas': return acaoPagamento(pedido, env, ctx);
     case 'ja_paguei': return acaoJaPaguei(pedido, env, ctx);
+    case 'ja_paguei_ajuste': return acaoAjusteJaPaguei(pedido, env);
     case 'criar':
     case 'criar_nova': return acaoCriar(pedido);
     case 'humano': return acaoHumano(pedido, env);
