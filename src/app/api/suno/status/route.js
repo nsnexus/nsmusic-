@@ -10,6 +10,7 @@ import {
   resolveLatestTaskId,
   maybeAutoRetrySunoFailure,
   recordSunoFailure,
+  encerrarRegeracaoSemSucesso,
   PROVIDER_KIE,
   PROVIDER_UNIFICALLY,
   PROVIDER_SUNO_LOCAL,
@@ -226,6 +227,22 @@ export async function GET(req) {
       });
     }
 
+    // Vigia: nenhum provedor devolveu resultado nem falha em 15 min (tarefa perdida, aviso que
+    // nunca chegou, provedor que não reconhece a tarefa). Antes isso respondia PROCESSING para
+    // sempre e o pedido ficava "gerando" (09/12/2026). Retenta no limite normal; esgotado, encerra.
+    const VIGIA_MS = 15 * 60 * 1000;
+    const vigiarTravada = async (motivo) => {
+      if (!orderId || getTaskElapsedMs(task, orderData) < VIGIA_MS) return null;
+      const retry = await maybeAutoRetrySunoFailure({ taskId: effectiveTaskId, orderId, env, reason: motivo, preferredProvider: PROVIDER_KIE });
+      if (retry.retried) {
+        return NextResponse.json({ status: "PROCESSING", providerStatus: "FALLBACK_KIE", fallback: true, newTaskId: retry.newTaskId });
+      }
+      if (retry.reason === 'limite_esgotado' || retry.reason === 'payload_incompleto') {
+        return NextResponse.json({ status: "ERROR", error: 'Não foi possível gerar a música agora. Nossa equipe foi notificada.' });
+      }
+      return null;
+    };
+
     // Funções auxiliares para consulta e processamento das respostas de cada provedor
     const consultarKie = async () => {
       if (!kieApiKey) return null;
@@ -322,7 +339,10 @@ export async function GET(req) {
           });
         }
 
-        if (orderId) await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+        if (orderId) {
+          await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+          await encerrarRegeracaoSemSucesso(orderId, env);
+        }
 
         return NextResponse.json({
           status: "ERROR",
@@ -409,6 +429,7 @@ export async function GET(req) {
 
           if (retry.reason === 'limite_esgotado') {
             await recordSunoFailure(orderId, 'unifically_timeout_3min_limite_esgotado', env);
+            await encerrarRegeracaoSemSucesso(orderId, env);
             return NextResponse.json({
               status: "ERROR",
               error: "Tempo de geração esgotado. Nossa equipe foi notificada."
@@ -441,7 +462,10 @@ export async function GET(req) {
           });
         }
 
-        if (orderId) await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+        if (orderId) {
+          await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+          await encerrarRegeracaoSemSucesso(orderId, env);
+        }
 
         return NextResponse.json({
           status: "ERROR",
@@ -479,11 +503,14 @@ export async function GET(req) {
           return NextResponse.json({ status: "PROCESSING", providerStatus: "RETRYING" });
         }
         if (r.estado === 'falhou' || retry.reason === 'limite_esgotado') {
-          if (orderId) await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+          if (orderId) {
+          await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+          await encerrarRegeracaoSemSucesso(orderId, env);
+        }
           return NextResponse.json({ status: "ERROR", error: 'Não foi possível gerar a música agora. Nossa equipe foi notificada.' });
         }
       }
-      return NextResponse.json({ status: "PROCESSING", providerStatus: r.status || r.estado });
+      return (await vigiarTravada('salpx_sem_resultado_15min')) || NextResponse.json({ status: "PROCESSING", providerStatus: r.status || r.estado });
     }
 
     // ============================================================
@@ -562,7 +589,7 @@ export async function GET(req) {
       console.warn("[api/suno/status] Aviso na busca de fallback em banco:", dbErr?.message);
     }
 
-    return NextResponse.json({ status: "PROCESSING" });
+    return (await vigiarTravada(`${effectiveProvider || 'provedor'}_sem_resultado_15min`)) || NextResponse.json({ status: "PROCESSING" });
   } catch (error) {
     console.error("Erro consultando status:", error);
     return NextResponse.json({ status: "PROCESSING", error: error.message }, { status: 200 });
