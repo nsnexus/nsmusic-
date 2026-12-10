@@ -296,6 +296,12 @@ export async function applyPaymentApproval(orderId, paymentId, payment, env = {}
 
         await updateOrder(orderId, updates, env);
 
+        // Vídeo/retrospectiva pagos na música bônus valem também para a principal (10/12/2026).
+        if (isVideoOnly || isRetroOnly) {
+          const { liberarNoPrincipal } = await import('./addonCompartilhado.js');
+          await liberarNoPrincipal(isVideoOnly ? 'video' : 'retrospectiva', { ...orderData, id: orderData.id || orderId }, env);
+        }
+
         // Registra transação na tabela payments do Supabase
         try {
           const { mirrorPaymentToSupabase } = await import('./supabaseSync.js');
@@ -876,6 +882,13 @@ async function revokeApproval(orderRefOrId, paymentId, status, env = {}) {
     }
 
     if (revoked) await updateOrder(orderId, updates, env);
+    // Estorno do vídeo/retrospectiva comprado no bônus: o principal perde o que ganhou dele.
+    if (revoked && (updates.hasVideoAccess === false || updates.hasRetrospectivaAccess === false)) {
+      const { revogarNoPrincipal } = await import('./addonCompartilhado.js');
+      const bonus = { ...orderData, id: orderData.id || orderId };
+      if (updates.hasVideoAccess === false) await revogarNoPrincipal('video', bonus, env);
+      if (updates.hasRetrospectivaAccess === false) await revogarNoPrincipal('retrospectiva', bonus, env);
+    }
     return { applied: revoked, revoked, status };
   } catch (err) {
     console.error('[payments] Falha ao revogar aprovação:', err.message);
