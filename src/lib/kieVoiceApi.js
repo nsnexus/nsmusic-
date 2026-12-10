@@ -58,3 +58,39 @@ export async function consultarCriacaoDeVoz(taskId, key, { jobInicial = null, co
     job,
   };
 }
+
+/** A Kie avisa no voice/record-info quando a voz expirou (10/12/2026: vozes duravam menos de 1 dia). */
+export function mensagemDeVozExpirada(registro) {
+  const msg = String(registro?.data?.errorMessage || registro?.errorMessage || '');
+  return /expired/i.test(msg) ? msg : null;
+}
+
+/**
+ * A voz pode ser usada na geração agora? check-voice (grátis) e, se não, o motivo no record-info.
+ * disponivel: true | false | null (null = a Kie não respondeu de forma conclusiva, ex.: o 422
+ * "suno_user_id is missing" que aparece logo depois de criar a voz).
+ */
+export async function checarVozDisponivel(voiceId, key) {
+  let disponivel = null;
+  try {
+    const r = await kieRequest('jobs/createTask', key, { model: 'ai-music-api/check-voice', input: { task_id: voiceId } });
+    if (typeof r?.data?.isAvailable === 'boolean') disponivel = r.data.isAvailable;
+  } catch (e) {
+    disponivel = null;
+  }
+  let expirada = false;
+  if (disponivel !== true) {
+    try { expirada = Boolean(mensagemDeVozExpirada(await kieRequest(`voice/record-info?taskId=${encodeURIComponent(voiceId)}`, key))); }
+    catch (e) { /* record-info é só para explicar o motivo */ }
+  }
+  return { disponivel, expirada };
+}
+
+/**
+ * Pede à Kie uma frase de verificação nova para uma voz já existente (grátis). A Kie atualiza a
+ * própria tarefa de validação, então o Voice ID não muda: depois o cliente lê a frase e a voz é
+ * criada de novo com create-voice no mesmo task_id.
+ */
+export function regenerarFrase(voiceId, key) {
+  return kieRequest('jobs/createTask', key, { model: 'ai-music-api/regenerate-phrase', input: { task_id: voiceId } });
+}

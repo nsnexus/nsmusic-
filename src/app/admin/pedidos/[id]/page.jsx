@@ -923,6 +923,36 @@ export default function OrderDetailsAdmin() {
     }
   };
 
+  // Voz expirada na Kie: cria um link de renovação (o cliente só lê uma frase nova) e abre o
+  // WhatsApp com a mensagem pronta para o cliente.
+  const [renovandoVoz, setRenovandoVoz] = useState(false);
+  const [linkRenovacao, setLinkRenovacao] = useState('');
+  const handleRenovarVoz = async () => {
+    if (!orderId) return;
+    setRenovandoVoz(true);
+    try {
+      const token = await getAdminAuthToken();
+      if (!token) throw new Error('Sua sessão expirou. Entre novamente no painel.');
+      const res = await fetch('/api/admin/voice/invites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: 'renovar', orderId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.invite?.token) throw new Error(data.error || 'Não foi possível criar o link de renovação.');
+      const link = `${window.location.origin}/voz/gravar/${data.invite.token}`;
+      setLinkRenovacao(link);
+      const nome = String(data.invite.customerName || '').split(' ')[0] || '';
+      const msg = `Oi${nome ? ` ${nome}` : ''}! Para terminar sua música com a sua voz, preciso que você leia uma frase curtinha no link abaixo (leva menos de 1 minuto). Assim que você gravar, a música fica pronta:\n\n${link}`;
+      const tel = String(data.invite.phone || '').replace(/\D/g, '');
+      if (tel) window.open(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    } catch (err) {
+      alert(err.message || 'Falha ao criar o link de renovação.');
+    } finally {
+      setRenovandoVoz(false);
+    }
+  };
+
   // Troca o Voice ID do pedido pelo ID que a investigação achou disponível na Kie. O servidor
   // refaz a investigação e só aceita um ID que a Kie devolveu para esta voz e confirmou agora.
   const handleCorrigirVozKie = async (novoId) => {
@@ -2279,7 +2309,23 @@ export default function OrderDetailsAdmin() {
                             {kieVoiceDiagnostic.voiceIdSuffix && <div>Identificador final: ...{kieVoiceDiagnostic.voiceIdSuffix}</div>}
                             {kieVoiceDiagnostic.investigacao && (
                               <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
-                                {kieVoiceDiagnostic.investigacao.idCorreto ? (<>
+                                {kieVoiceDiagnostic.investigacao.expirada && (
+                                  <div style={{ marginBottom: '8px', padding: '8px', borderRadius: '8px', background: '#fef3c7', border: '1px solid #f59e0b' }}>
+                                    <strong>⏳ A voz deste cliente expirou na Kie.</strong>
+                                    <div>Não adianta gerar: o cliente precisa renovar a voz lendo uma frase curta (a amostra que ele já gravou é aproveitada).</div>
+                                    <button type="button" onClick={handleRenovarVoz} disabled={checkingKieVoice || renovandoVoz}
+                                      style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#d97706', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
+                                      {renovandoVoz ? 'Criando link…' : '🔄 Renovar voz (mandar link ao cliente)'}
+                                    </button>
+                                    {linkRenovacao && (
+                                      <div style={{ marginTop: '6px', wordBreak: 'break-all' }}>
+                                        Link: <a href={linkRenovacao} target="_blank" rel="noopener noreferrer">{linkRenovacao}</a>
+                                        <div>Quando o cliente ler a frase, a música com a voz dele é gerada sozinha.</div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                                {kieVoiceDiagnostic.investigacao.expirada ? null : kieVoiceDiagnostic.investigacao.idCorreto ? (<>
                                   <strong>🔧 A Kie devolveu outro ID para esta voz, e ele está disponível: ...{kieVoiceDiagnostic.investigacao.idCorreto.slice(-8)}</strong>
                                   <button type="button" onClick={() => handleCorrigirVozKie(kieVoiceDiagnostic.investigacao.idCorreto)} disabled={checkingKieVoice}
                                     style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>

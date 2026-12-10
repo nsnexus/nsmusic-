@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getVoiceInvite, updateVoiceInvite } from '@/lib/voiceInvites';
+import { readEnvValue } from '@/lib/envValue';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,8 @@ export async function GET(req, { params }) {
         status: invite.status,
         active: invite.active,
         voiceId: invite.voiceId,
-        sampleAudioUrl: invite.sampleAudioUrl
+        sampleAudioUrl: invite.sampleAudioUrl,
+        modo: invite.modo || null
       }
     });
   } catch (err) {
@@ -93,6 +95,29 @@ export async function POST(req, { params }) {
     if (!voiceId) {
       return NextResponse.json({ ok: false, error: 'voiceId é obrigatório para concluir o cadastro.' }, { status: 400 });
     }
+    const renovacao = invite.modo === 'renovar';
+    if (renovacao && voiceId !== invite.voiceId) {
+      return NextResponse.json({ ok: false, error: 'Este link renova outra voz.' }, { status: 400 });
+    }
+
+    // Só marca "concluído" se a Kie disser que a voz pode ser usada: a tarefa de validação fica
+    // "success" antes disso, e vozes vencidas também aparecem como "success" (10/12/2026).
+    // Sem resposta conclusiva (ex.: 422 logo após criar), salva, mas não gera sozinho.
+    let vozPronta = null;
+    const kieKey = readEnvValue(env, 'KIE_API_KEY');
+    if (kieKey && /^[A-Za-z0-9_-]{8,80}$/.test(String(voiceId))) {
+      const { checarVozDisponivel } = await import('@/lib/kieVoiceApi');
+      const r = await checarVozDisponivel(String(voiceId), kieKey);
+      vozPronta = r.disponivel;
+      if (r.disponivel === false) {
+        return NextResponse.json({
+          ok: false,
+          error: r.expirada
+            ? 'A IA não aceitou a renovação da voz. Leia a frase de novo, com calma e em voz clara.'
+            : 'A IA ainda não liberou sua voz. Espere alguns segundos e toque de novo.',
+        }, { status: 409 });
+      }
+    }
 
     const res = await updateVoiceInvite(token, {
       voiceId,
@@ -102,7 +127,8 @@ export async function POST(req, { params }) {
       phone: phone || invite.phone,
       customerName: customerName || invite.customerName,
       status: 'concluido',
-      voiceTaskId: null
+      voiceTaskId: null,
+      ...(renovacao ? { renovadaEm: new Date().toISOString() } : {})
     }, env);
     if (!res?.ok) {
       return NextResponse.json({ ok: false, error: res?.error || 'Não foi possível registrar a voz.' }, { status: 500 });
@@ -110,7 +136,8 @@ export async function POST(req, { params }) {
 
     // Vincula a voz clonada a qualquer pedido pendente associado ao telefone
     const effectivePhone = phone || invite.phone;
-    if (effectivePhone) {
+    const pedidosDaVoz = renovacao && invite.orderId ? [invite.orderId] : [];
+    if (effectivePhone && !renovacao) {
       try {
         const { getSupabaseEdge } = await import('@/lib/supabase-edge');
         const { updateOrder } = await import('@/lib/supabaseDb');
@@ -136,6 +163,7 @@ export async function POST(req, { params }) {
                 voiceType: 'minha_voz',
                 hasCustomVoiceAccess: true
               }, env);
+              pedidosDaVoz.push(ord.id);
             }
           }
         }
@@ -144,8 +172,16 @@ export async function POST(req, { params }) {
       }
     }
 
+    // Voz confirmada pela Kie: gera a música com ela agora, antes que expire.
+    let geracoesIniciadas = 0;
+    if (vozPronta === true && pedidosDaVoz.length) {
+      const { gerarComVozPronta } = await import('@/lib/vozProntaGerar');
+      geracoesIniciadas = (await gerarComVozPronta(pedidosDaVoz, String(voiceId), env)).length;
+    }
+
     return NextResponse.json({
       ok: true,
+      geracoesIniciadas,
       message: 'Voz clonada e vinculada ao contato com sucesso!',
       voiceId,
       customerName: res.invite?.customerName,

@@ -5,7 +5,8 @@ import { extractAudioTracks, saveTask, getTask, updateTaskResult } from '@/lib/d
 import { resolverSiteUrl } from '@/lib/siteUrl';
 import { updateOrder } from '@/lib/supabaseDb';
 import { readKieJob, readKieSongTracks, buildVoiceSongPayload } from '@/lib/kieVoice';
-import { kieRequest, getJob, consultarCriacaoDeVoz } from '@/lib/kieVoiceApi';
+import { kieRequest, getJob, consultarCriacaoDeVoz, checarVozDisponivel, regenerarFrase } from '@/lib/kieVoiceApi';
+import { getVoiceInvite } from '@/lib/voiceInvites';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -53,6 +54,16 @@ export async function POST(req) {
   try {
     const body = await req.json();
     acaoDoPedido = String(body?.action || '');
+    // Renovação de voz expirada: só por um link de renovação ativo, e só para a voz dele —
+    // senão qualquer um poderia trocar a frase da voz de outro cliente.
+    if (body.action === 'regenerate_phrase') {
+      const invite = typeof body.token === 'string' ? await getVoiceInvite(body.token, env) : null;
+      if (!invite || invite.active === false || invite.modo !== 'renovar' || !invite.voiceId || invite.status === 'concluido') {
+        return NextResponse.json({ error: 'Este link de renovação não é válido. Peça um novo ao atendimento.' }, { status: 403 });
+      }
+      await regenerarFrase(invite.voiceId, key);
+      return NextResponse.json({ ok: true, taskId: invite.voiceId });
+    }
     let payload;
     if (body.action === 'request_phrase') {
       if (!body.voiceUrl) return NextResponse.json({ error: 'Envie a amostra de voz.' }, { status: 400 });
@@ -142,6 +153,13 @@ export async function GET(req) {
   const taskId = searchParams.get('taskId');
   const type = searchParams.get('type') || 'job';
   if (!taskId) return NextResponse.json({ error: 'taskId é obrigatório.' }, { status: 400 });
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(taskId)) return NextResponse.json({ error: 'taskId inválido.' }, { status: 400 });
+  // A voz pode ser usada agora? (check-voice, grátis.) A tela de gravação só mostra "pronto"
+  // depois disto: a tarefa de validação fica "success" antes de a voz existir de verdade.
+  if (type === 'voz') {
+    const r = await checarVozDisponivel(taskId, key);
+    return NextResponse.json({ ok: true, ...r }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   try {
     let data;
     try { data = await getJob(taskId, key); }
@@ -176,6 +194,7 @@ export async function GET(req) {
     return NextResponse.json({
       ok: true, state: voz.state, progress: voz.job.progress, failMsg: voz.failMsg,
       phrase: job.phrase, verifyPhraseId: voz.job.verifyPhraseId,
+      completeTime: Number(data?.data?.completeTime) || null,
       voiceRecordingId: voz.job.voiceRecordingId, accountId: voz.job.accountId,
       voiceId: voz.voiceId, personaId: voz.voiceId,
     }, { headers: { 'Cache-Control': 'no-store' } });

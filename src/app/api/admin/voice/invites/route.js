@@ -51,6 +51,22 @@ export async function POST(req) {
       return NextResponse.json(res);
     }
 
+    // Voz expirada na Kie: link para o cliente renovar lendo uma frase nova (mesmo Voice ID).
+    if (action === 'renovar') {
+      const orderId = typeof body.orderId === 'string' ? body.orderId.trim() : '';
+      if (!orderId) return NextResponse.json({ error: 'Informe o pedido.' }, { status: 400 });
+      const { getOrder } = await import('@/lib/supabaseDb');
+      const order = await getOrder(orderId, env);
+      const voiceId = order?.customVoiceId || order?.extras?.customVoiceId;
+      if (!order || !voiceId) return NextResponse.json({ error: 'Este pedido não tem voz clonada vinculada.' }, { status: 404 });
+      const res = await createVoiceInvite({
+        customerName: order.customerName, phone: order.customerPhone,
+        notes: `Renovação da voz do pedido ${order.orderNumber || order.id}`,
+        modo: 'renovar', voiceId, orderId: order.id,
+      }, env);
+      return NextResponse.json(res);
+    }
+
     if (action === 'toggle') {
       const { token, active } = body;
       if (!token) return NextResponse.json({ error: 'Token é obrigatório.' }, { status: 400 });

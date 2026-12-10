@@ -7,6 +7,8 @@
 // salvo, testa no check-voice cada outro ID que aparecer e devolve qual funciona — sem gerar
 // música e sem gastar crédito de música.
 
+import { mensagemDeVozExpirada } from './kieVoiceApi.js';
+
 const ID_VOZ = /^[A-Za-z0-9_-]{16,80}$/;
 
 /** Junta, sem repetir, todo valor com cara de ID de voz encontrado nos campos conhecidos. */
@@ -63,6 +65,8 @@ export async function investigarVoz(idAtual, kie) {
   }
   return {
     candidatos,
+    // A Kie diz que a voz expirou: o cliente precisa renovar (ler uma frase nova), não adianta trocar ID.
+    expirada: mensagemDeVozExpirada(consultas.registroDeVoz),
     idCorreto: candidatos.find((c) => c.disponivel === true)?.id || null,
     respostasDaKie: resumoParaTela(consultas),
   };

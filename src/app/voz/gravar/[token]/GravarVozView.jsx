@@ -222,6 +222,47 @@ export default function GravarVozView({ token }) {
     }
   };
 
+  // Renovação de voz expirada (link "renovar" do painel): pede à IA uma frase nova para a MESMA
+  // voz e pula direto para a leitura — a amostra que o cliente já gravou é aproveitada.
+  const renovacao = invite?.modo === 'renovar';
+  const handleIniciarRenovacao = async () => {
+    if (!invite?.voiceId) return;
+    setProcessando(true);
+    setErroAcao('');
+    setStatusMsg('Preparando sua frase...');
+    try {
+      const voz = invite.voiceId;
+      const urlFrase = `/api/admin/voice/task?taskId=${encodeURIComponent(voz)}&type=phrase`;
+      const antes = await fetch(urlFrase).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      const inicio = Date.now();
+      const res = await fetch('/api/admin/voice/task', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'regenerate_phrase', token }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Não foi possível gerar a sua frase agora.');
+      let frase = '';
+      for (let i = 0; i < 25 && !frase; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const c = await fetch(urlFrase).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+        if (c.state === 'fail') throw new Error(c.failMsg || 'A IA não conseguiu gerar a frase. Tente de novo.');
+        const nova = c.phrase && (c.phrase !== antes.phrase || (c.completeTime && c.completeTime >= inicio - 60000));
+        if (nova) frase = c.phrase;
+      }
+      if (!frase) throw new Error('A frase ainda não ficou pronta. Toque de novo em instantes.');
+      setPhraseTaskId(voz);
+      setAmostraPublicUrl(invite.sampleAudioUrl || '');
+      setFraseValidacao(frase);
+      setEtapa(2);
+    } catch (err) {
+      setErroAcao(err.message || 'Erro ao preparar a renovação. Tente novamente.');
+    } finally {
+      setProcessando(false);
+      setStatusMsg('');
+    }
+  };
+
   // Upload da validação e criação definitiva da voz (Passo 2 -> 3)
   const handleFinalizarClonagem = async () => {
     if (!verificacaoBlob || !phraseTaskId) {
@@ -269,7 +310,9 @@ export default function GravarVozView({ token }) {
       }
 
       // Guarda a tarefa no link já agora: se o salvamento final falhar, o painel conclui sozinho.
-      fetch(`/api/voice/invite/${encodeURIComponent(token)}`, {
+      // Na renovação não: a tarefa já aparece como "success" (da voz antiga) e o painel
+      // concluiria o link antes de a voz renovar.
+      if (!renovacao) fetch(`/api/voice/invite/${encodeURIComponent(token)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ voiceTaskId: cData.taskId, sampleAudioUrl: amostraPublicUrl, verifyAudioUrl: upData.url })
@@ -314,6 +357,25 @@ export default function GravarVozView({ token }) {
 
       const finalVoiceId = createdVoiceId;
 
+      // A tarefa de validação fica "success" antes de a voz existir de verdade (e vozes vencidas
+      // também). Só segue quando a IA confirma que a voz pode ser usada (10/12/2026).
+      setStatusMsg('Confirmando sua voz com a Inteligência Artificial...');
+      let vozConfirmada = false;
+      for (let i = 0; i < 30 && !vozConfirmada; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 2500));
+        const jobRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(finalVoiceId)}&type=job`).catch(() => null);
+        const job = jobRes?.ok ? await jobRes.json().catch(() => ({})) : {};
+        if (job.state === 'fail' || job.state === 'FAILED') {
+          throw new Error(`Validação de voz recusada pela IA: ${job.failMsg || 'a gravação não coincidiu com a frase'}. Leia a frase exata da tela em voz alta e tente de novo.`);
+        }
+        const vozRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(finalVoiceId)}&type=voz`).catch(() => null);
+        const voz = vozRes?.ok ? await vozRes.json().catch(() => ({})) : {};
+        if (voz.disponivel === true) vozConfirmada = true;
+      }
+      if (!vozConfirmada) {
+        throw new Error('A IA ainda não liberou sua voz. Toque em finalizar de novo em alguns segundos; se continuar, grave a frase outra vez com calma e em voz clara.');
+      }
+
       // 4. Salva a conclusão no convite e vincula ao contato
       setStatusMsg('Vinculando seu timbre ao seu cadastro...');
       // Só mostra "registrada" depois que o servidor confirmar. Tenta 3 vezes (banco às vezes lento).
@@ -335,9 +397,11 @@ export default function GravarVozView({ token }) {
             })
           });
           const invData = await postInviteRes.json().catch(() => ({}));
+          if (postInviteRes.status === 409) throw Object.assign(new Error(invData?.error || 'A IA ainda não liberou sua voz.'), { recusada: true });
           if (postInviteRes.ok && invData.ok !== false) salvo = true;
           else erroSalvar = invData?.error || '';
         } catch (e) {
+          if (e?.recusada) throw e;
           erroSalvar = 'sem conexão';
         }
       }
@@ -480,7 +544,7 @@ export default function GravarVozView({ token }) {
             Olá, {nomeExibicao}! 👋
           </h1>
           <p style={{ fontSize: '0.88rem', color: '#94a3b8', margin: 0, lineHeight: '1.45' }}>
-            {etapa === 1 && 'Grave uma pequena amostra da sua voz para criarmos suas músicas personalizadas.'}
+            {etapa === 1 && (renovacao ? 'Sua voz precisa ser renovada: é só ler uma frase curta.' : 'Grave uma pequena amostra da sua voz para criarmos suas músicas personalizadas.')}
             {etapa === 2 && 'Agora leia a frase de segurança em voz alta para validar o seu modelo de voz.'}
             {etapa === 3 && 'Tudo pronto! Seu timbre vocal foi cadastrado com sucesso.'}
           </p>
@@ -564,8 +628,22 @@ export default function GravarVozView({ token }) {
           </div>
         )}
 
+        {/* RENOVAÇÃO: só a frase nova (a amostra antiga é aproveitada) */}
+        {etapa === 1 && renovacao && (
+          <div style={{ backgroundColor: '#1f2937', borderRadius: '16px', padding: '20px', border: '1px solid #374151' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: '800', color: '#f8fafc', margin: '0 0 8px 0' }}>🔄 Vamos renovar a sua voz</h3>
+            <p style={{ fontSize: '0.9rem', color: '#cbd5e1', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+              Você não precisa cantar de novo. Toque no botão, leia em voz alta a frase curtinha que vai aparecer, e pronto: a sua música é feita com a sua voz.
+            </p>
+            <button type="button" onClick={handleIniciarRenovacao} disabled={processando}
+              style={{ width: '100%', padding: '14px', borderRadius: '12px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: 800, fontSize: '1rem', cursor: processando ? 'wait' : 'pointer' }}>
+              {processando ? (statusMsg || 'Preparando...') : 'Gerar minha frase ➔'}
+            </button>
+          </div>
+        )}
+
         {/* ETAPA 1: GRAVAÇÃO DA AMOSTRA (15-20s) */}
-        {etapa === 1 && (
+        {etapa === 1 && !renovacao && (
           <div>
             <div style={{
               backgroundColor: '#1f2937',
