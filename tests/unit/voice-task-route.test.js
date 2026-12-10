@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ saveTask: vi.fn(), getTask: vi.fn(), updateTaskResult: vi.fn(), updateOrder: vi.fn() }));
+const mocks = vi.hoisted(() => ({ saveTask: vi.fn(), getTask: vi.fn(), updateTaskResult: vi.fn(), updateOrder: vi.fn(), getVoiceInvite: vi.fn() }));
+vi.mock('@/lib/voiceInvites', () => ({ getVoiceInvite: mocks.getVoiceInvite }));
 vi.mock('@cloudflare/next-on-pages', () => ({ getRequestContext: () => ({ env: { KIE_API_KEY: 'test-key' } }) }));
 vi.mock('@/lib/db', async (importOriginal) => ({ ...(await importOriginal()), ...mocks }));
 vi.mock('@/lib/supabaseDb', () => ({ updateOrder: mocks.updateOrder }));
@@ -156,5 +157,23 @@ describe('Kie voice workflow', () => {
     const res = await post({ action: 'create_voice', phraseTaskId: voiceId, verifyUrl: 'https://example.com/verify.webm' });
     expect(res.status).toBe(424);
     expect((await res.json()).error).toMatch(/atendimento/);
+  });
+
+  it('renovação: só pede frase nova pela voz do próprio link de renovação', async () => {
+    mocks.getVoiceInvite.mockResolvedValueOnce({ modo: 'renovar', voiceId, status: 'pendente', active: true });
+    fetch.mockResolvedValueOnce(response({ code: 200, data: { taskId: 'confirmacao' } }));
+    const res = await post({ action: 'regenerate_phrase', token: 'v_tok' });
+    expect(await res.json()).toEqual({ ok: true, taskId: voiceId });
+    const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload).toEqual({ model: 'ai-music-api/regenerate-phrase', input: { task_id: voiceId } });
+  });
+
+  it('renovação: link comum, concluído ou inexistente não troca a frase de ninguém', async () => {
+    for (const convite of [null, { modo: undefined, voiceId, status: 'pendente' }, { modo: 'renovar', voiceId, status: 'concluido' }, { modo: 'renovar', voiceId, active: false }]) {
+      mocks.getVoiceInvite.mockResolvedValueOnce(convite);
+      const res = await post({ action: 'regenerate_phrase', token: 'v_tok' });
+      expect(res.status).toBe(403);
+    }
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

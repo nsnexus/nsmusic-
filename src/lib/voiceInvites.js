@@ -13,7 +13,7 @@ export function generateInviteToken() {
 /**
  * Cria um novo convite/link de clonagem de voz para um contato.
  */
-export async function createVoiceInvite({ customerName, phone, notes }, env = {}) {
+export async function createVoiceInvite({ customerName, phone, notes, modo = null, voiceId = null, orderId = null }, env = {}) {
   const supabase = getSupabaseEdge(env);
   if (!supabase) {
     throw new Error('Banco de dados indisponível.');
@@ -30,7 +30,9 @@ export async function createVoiceInvite({ customerName, phone, notes }, env = {}
     notes: (notes || '').trim(),
     active: true, // Por padrão ativo; o admin desabilita manualmente
     status: 'pendente', // 'pendente' | 'concluido' | 'desativado'
-    voiceId: null,
+    // 'renovar': voz que expirou na Kie — o cliente só lê uma frase nova; o Voice ID não muda.
+    ...(modo === 'renovar' ? { modo: 'renovar', orderId: orderId || null } : {}),
+    voiceId: modo === 'renovar' ? voiceId : null,
     voiceRecordingId: null,
     sampleAudioUrl: null,
     verifyAudioUrl: null,
