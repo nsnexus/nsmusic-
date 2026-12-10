@@ -32,3 +32,26 @@ describe('fidelidade da voz clonada', () => {
     expect(p.input).toMatchObject({ audio_weight: 0.9, style_weight: 0.6, weirdness_constraint: 0.1, persona_model: 'voice_persona' });
   });
 });
+
+describe('tags da voz clonada (10/12/2026)', () => {
+  it('tira as tags que descrevem outra voz ou efeitos, mantém o estilo e o gênero vai no campo nativo', async () => {
+    const { tagsParaVozClonada, NEGATIVE_TAGS_VOZ_CLONADA } = await import('../../src/lib/kieVoice.js');
+    const style = 'Forró, piseiro, joyful swing, emotional, touching, heartfelt, cinematic build, male lead vocal, man singing, brazilian portuguese, powerful vocals, autotune';
+    const limpo = tagsParaVozClonada(style);
+    expect(limpo).toMatch(/^Forró, piseiro, joyful swing, emotional, touching, heartfelt, cinematic build, brazilian portuguese, natural dry lead vocal/);
+    const tags = limpo.split(', ');
+    for (const t of ['male lead vocal', 'man singing', 'powerful vocals', 'autotune']) expect(tags).not.toContain(t);
+    expect(limpo).toContain('no autotune');
+    expect(limpo.length).toBeLessThanOrEqual(1000);
+
+    const p = buildVoiceSongPayload({ voiceId: 'v', prompt: 'letra', style }, 'cb');
+    expect(p.input.vocal_gender).toBe('m');
+    expect(p.input.style).toBe(limpo);
+    expect(p.input.negative_tags).toBe(NEGATIVE_TAGS_VOZ_CLONADA);
+  });
+
+  it('não corta tags de gênero musical que só parecem de voz', async () => {
+    const { tagsParaVozClonada } = await import('../../src/lib/kieVoice.js');
+    expect(tagsParaVozClonada('Sertanejo universitário, acoustic guitar, romantic, women empowerment theme')).toMatch(/^Sertanejo universitário, acoustic guitar, romantic, women empowerment theme, /);
+  });
+});
