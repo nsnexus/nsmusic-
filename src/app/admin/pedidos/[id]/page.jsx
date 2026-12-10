@@ -923,6 +923,32 @@ export default function OrderDetailsAdmin() {
     }
   };
 
+  // Troca o Voice ID do pedido pelo ID que a investigação achou disponível na Kie. O servidor
+  // refaz a investigação e só aceita um ID que a Kie devolveu para esta voz e confirmou agora.
+  const handleCorrigirVozKie = async (novoId) => {
+    if (!orderId || !novoId) return;
+    if (!window.confirm(`Trocar o Voice ID deste pedido para ...${novoId.slice(-8)}? O cadastro de timbres desse cliente também é atualizado.`)) return;
+    setCheckingKieVoice(true);
+    try {
+      const token = await getAdminAuthToken();
+      if (!token) throw new Error('Sua sessão expirou. Entre novamente no painel.');
+      const res = await fetch('/api/admin/voice/diagnose', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ orderId, useCustomVoice, corrigirPara: novoId }),
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.corrigido) throw new Error(data.error || 'Não foi possível corrigir a voz.');
+      setOrder((prev) => (prev ? { ...prev, customVoiceId: novoId, extras: { ...(prev.extras || {}), customVoiceId: novoId } } : prev));
+      setKieVoiceDiagnostic({ ok: true, voiceAvailable: true, willUseClonedVoice: true, voiceIdSuffix: data.voiceIdSuffix, message: `Voz corrigida. Pode gerar a música.${data.timbresAtualizados ? ' O cadastro de timbres do cliente também foi atualizado.' : ''}` });
+    } catch (err) {
+      setKieVoiceDiagnostic({ error: err.message || 'Falha ao corrigir a voz.' });
+    } finally {
+      setCheckingKieVoice(false);
+    }
+  };
+
   const handleGenerateSuno = async () => {
     if (!lyrics.trim()) {
       alert('Por favor, informe a letra da música antes de gerar no Suno AI.');
@@ -2251,6 +2277,28 @@ export default function OrderDetailsAdmin() {
                                 : `⚠️ ${kieVoiceDiagnostic.reason}`}
                             </div>
                             {kieVoiceDiagnostic.voiceIdSuffix && <div>Identificador final: ...{kieVoiceDiagnostic.voiceIdSuffix}</div>}
+                            {kieVoiceDiagnostic.investigacao && (
+                              <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
+                                {kieVoiceDiagnostic.investigacao.idCorreto ? (<>
+                                  <strong>🔧 A Kie devolveu outro ID para esta voz, e ele está disponível: ...{kieVoiceDiagnostic.investigacao.idCorreto.slice(-8)}</strong>
+                                  <button type="button" onClick={() => handleCorrigirVozKie(kieVoiceDiagnostic.investigacao.idCorreto)} disabled={checkingKieVoice}
+                                    style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
+                                    Corrigir a voz deste pedido
+                                  </button>
+                                </>) : (
+                                  <strong>{(kieVoiceDiagnostic.investigacao.candidatos || []).length ? 'Outros IDs que a Kie devolveu também estão indisponíveis.' : 'A Kie não devolveu nenhum outro ID para esta voz.'}</strong>
+                                )}
+                                {(kieVoiceDiagnostic.investigacao.candidatos || []).map((c) => (
+                                  <div key={c.id}>ID ...{c.id.slice(-8)}: {c.disponivel === true ? '✅ disponível' : c.disponivel === false ? '❌ indisponível' : '⚠️ sem resposta'}</div>
+                                ))}
+                                <details style={{ marginTop: '6px' }}>
+                                  <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Resposta completa da Kie (para o suporte)</summary>
+                                  <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '0.68rem', maxHeight: '320px', overflow: 'auto', background: '#f8fafc', padding: '8px', borderRadius: '6px' }}>
+                                    {JSON.stringify(kieVoiceDiagnostic.investigacao.respostasDaKie || kieVoiceDiagnostic.investigacao, null, 2)}
+                                  </pre>
+                                </details>
+                              </div>
+                            )}
                             <small>Este teste não gera música, não verifica fidelidade auditiva e não confirma o uso da voz em gerações anteriores.</small>
                           </>)}
                         </div>
