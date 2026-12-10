@@ -13,7 +13,7 @@
 import { getSupabaseEdge } from './supabase-edge.js';
 import { getOrder } from './supabaseDb.js';
 import { faixasParaEntregar } from './suporteChat.js';
-import { enviarMensagemCloud, enviarBotaoSuporteCloud, PREFIXO_RECEBER_MUSICAS } from './whatsappCloudApi.js';
+import { enviarMensagemCloud, enviarBotaoSuporteCloud, PREFIXO_RECEBER_MUSICAS, TEXTO_ABRIR_NO_NAVEGADOR } from './whatsappCloudApi.js';
 import { resolverSiteUrl } from './siteUrl.js';
 
 export const PREFIXO_RECEBER = PREFIXO_RECEBER_MUSICAS;
@@ -93,27 +93,20 @@ export async function entregarMusicasNoWhatsapp(telefone, orderId, env = {}, dep
     const base = resolverSiteUrl(env?.NEXT_PUBLIC_SITE_URL);
     const linkPedido = `${base}/entrega?orderId=${encodeURIComponent(pedido.id)}`;
 
-    await enviar(telefone, {
-      type: 'text',
-      text: { body: `Aqui estão suas músicas${pedido.honoreeName ? ` para *${pedido.honoreeName}*` : ''}! 🎶\n\nToque no ▶️ para ouvir. Para guardar, segure o áudio e escolha *Salvar* ou *Compartilhar*, ou encaminhe para quem você quiser.` },
-    }, env);
-
-    let audios = 0;
-    for (const f of faixas.slice(0, 4)) {
-      const r = await enviar(telefone, { type: 'audio', audio: { link: `${base}${f.url}` } }, env);
-      if (r.success) audios += 1;
-    }
-
-    await enviar(telefone, {
+    // Antes: texto + até 4 áudios + botão = até 6 mensagens de serviço, cobradas uma a uma pela Meta
+    // desde 01/10/2026. Agora 1 mensagem com o link do pedido (10/12/2026). Este botão só existe em
+    // avisos antigos; o aviso novo já vai com o link.
+    const r = await enviar(telefone, {
       type: 'interactive',
       interactive: {
         type: 'cta_url',
-        body: { text: 'Na página do seu pedido você faz o vídeo com as fotos e baixa os arquivos em MP3. Obrigado por escolher a NS Music! ❤️' },
+        body: { text: `Suas músicas${pedido.honoreeName ? ` para *${pedido.honoreeName}*` : ''} estão prontas! 🎶\n\nToque em *Acessar meu pedido* para ouvir e baixar direto na página.\n\n${TEXTO_ABRIR_NO_NAVEGADOR}` },
         action: { name: 'cta_url', parameters: { display_text: 'Acessar meu pedido', url: linkPedido } },
       },
     }, env);
-
-    return { enviado: audios > 0, audios, ...(audios === 0 ? { motivo: 'falha_no_envio' } : {}) };
+    const audios = 0;
+    if (!r?.success) return { enviado: false, audios, motivo: 'falha_no_envio' };
+    return { enviado: true, audios };
   } catch (err) {
     console.warn('[entregaWhatsapp] Erro ao entregar as músicas:', err?.message);
     return { enviado: false, motivo: 'erro' };

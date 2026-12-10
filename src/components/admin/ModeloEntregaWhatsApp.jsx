@@ -55,7 +55,7 @@ export default function ModeloEntregaWhatsApp({ authUser }) {
     <section style={{ background: '#fff', border: '1px solid #E5E7EB', borderRadius: 12, padding: '12px 14px', marginBottom: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <strong style={{ fontSize: 15 }}>Músicas pelo WhatsApp</strong>
+          <strong style={{ fontSize: 15 }}>Aviso de pagamento (só com o link do pedido)</strong>
           <span style={{ fontSize: 13, color: s ? s.cor : '#6B7280' }}>
             {estado === 'carregando' ? 'Consultando a Meta…'
               : s ? `${s.texto}${info.motivo ? ` (${info.motivo})` : ''}`

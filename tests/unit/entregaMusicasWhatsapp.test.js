@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { entregarMusicasNoWhatsapp, pedidoDoPayload, payloadReceberMusicas, mesmoTelefone } from '@/lib/entregaMusicasWhatsapp';
 import { pedidosDeEntrega, remetentesDoNumeroOficial } from '@/lib/suporteBotaoCloud';
-import { sendCloudApiTemplate, enviarPagamentoConfirmadoCloud, modeloEntregaParaMeta } from '@/lib/whatsappCloudApi';
+import { sendCloudApiTemplate, enviarPagamentoConfirmadoCloud, modeloEntregaParaMeta, modeloPagamentoLinkParaMeta } from '@/lib/whatsappCloudApi';
 
 // Botão "Receber minhas músicas" do aviso de pagamento: as músicas chegam em áudio no WhatsApp oficial.
 
@@ -35,14 +35,15 @@ describe('payload e telefone', () => {
 });
 
 describe('entregarMusicasNoWhatsapp', () => {
-  it('pedido pago: manda o texto, os áudios (link absoluto do proxy) e o botão do pedido', async () => {
+  it('pedido pago: 1 mensagem só, com o link do pedido e o tutorial do navegador (sem áudios — 10/12/2026)', async () => {
     const d = deps();
     const r = await entregarMusicasNoWhatsapp('559491234567', ID, { NEXT_PUBLIC_SITE_URL: 'https://nsmusic.ia.br' }, d);
-    expect(r).toEqual({ enviado: true, audios: 2 });
-    const tipos = d.enviarMensagemCloud.mock.calls.map((c) => c[1].type);
-    expect(tipos).toEqual(['text', 'audio', 'audio', 'interactive']);
-    expect(d.enviarMensagemCloud.mock.calls[1][1].audio.link).toBe(`https://nsmusic.ia.br${faixas[0].url}`);
-    expect(d.enviarMensagemCloud.mock.calls[3][1].interactive.action.parameters.url).toBe(`https://nsmusic.ia.br/entrega?orderId=${ID}`);
+    expect(r).toEqual({ enviado: true, audios: 0 });
+    expect(d.enviarMensagemCloud).toHaveBeenCalledTimes(1);
+    const msg = d.enviarMensagemCloud.mock.calls[0][1];
+    expect(msg.type).toBe('interactive');
+    expect(msg.interactive.action.parameters.url).toBe(`https://nsmusic.ia.br/entrega?orderId=${ID}`);
+    expect(msg.interactive.body.text).toMatch(/Abrir no navegador/);
   });
 
   it('número diferente do pedido não recebe as músicas', async () => {
@@ -101,19 +102,20 @@ describe('aviso de pagamento com os botões', () => {
     ]);
   });
 
-  it('tenta o modelo de entrega primeiro e, se a Meta ainda não aprovou, usa o aviso de sempre', async () => {
+  it('tenta o aviso só com link primeiro e, se a Meta ainda não aprovou, usa o aviso de sempre', async () => {
     const nomes = [];
     vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
       const nome = JSON.parse(init.body).template.name;
       nomes.push(nome);
-      return nome === 'entrega_musicas_nsmusic'
+      return nome === 'pagamento_link_nsmusic'
         ? { ok: false, status: 404, json: async () => ({ error: { message: 'Template name does not exist' } }) }
         : { ok: true, json: async () => ({ messages: [{ id: 'x' }] }) };
     }));
     const r = await enviarPagamentoConfirmadoCloud('94991234567', { cliente: 'Maria', homenageado: 'João', orderId: ID }, env);
     expect(r.success).toBe(true);
-    expect(nomes[0]).toBe('entrega_musicas_nsmusic');
+    expect(nomes[0]).toBe('pagamento_link_nsmusic');
     expect(nomes[1]).toBe('confirmacao_pagamento_v2');
+    expect(nomes).not.toContain('entrega_musicas_nsmusic');
   });
 
   it('modelo para a Meta: utilidade, resposta rápida antes do link do pedido', () => {
@@ -122,5 +124,37 @@ describe('aviso de pagamento com os botões', () => {
     const botoes = m.components.find((c) => c.type === 'BUTTONS').buttons;
     expect(botoes.map((b) => b.type)).toEqual(['QUICK_REPLY', 'URL']);
     expect(botoes[1].url).toBe('https://nsmusic.ia.br/entrega?orderId={{1}}');
+  });
+});
+
+describe('aviso de pagamento só com link (10/12/2026)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('modelo para a Meta: utilidade, link do pedido e do suporte, com o tutorial do navegador', () => {
+    const m = modeloPagamentoLinkParaMeta();
+    expect(m).toMatchObject({ name: 'pagamento_link_nsmusic', category: 'UTILITY', language: 'pt_BR' });
+    const corpo = m.components.find((c) => c.type === 'BODY').text;
+    expect(corpo).toMatch(/pagamento foi efetuado com sucesso/);
+    expect(corpo).toMatch(/3 pontinhos/);
+    expect(corpo.length).toBeLessThanOrEqual(1024);
+    const botoes = m.components.find((c) => c.type === 'BUTTONS').buttons;
+    expect(botoes.map((b) => [b.type, b.url])).toEqual([
+      ['URL', 'https://nsmusic.ia.br/entrega?orderId={{1}}'],
+      ['URL', 'https://nsmusic.ia.br/suporte?pedido={{1}}'],
+    ]);
+  });
+
+  it('envio: o id do pedido vai nos dois botões de link', async () => {
+    const corpos = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => { corpos.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ messages: [{ id: 'x' }] }) }; }));
+    const env = { WHATSAPP_ACCESS_TOKEN: 't', WHATSAPP_PHONE_NUMBER_ID: 'PN', NEXT_PUBLIC_SITE_URL: 'https://nsmusic.ia.br' };
+    const r = await enviarPagamentoConfirmadoCloud('94991234567', { cliente: 'Maria', orderId: ID }, env);
+    expect(r).toMatchObject({ success: true, template: 'pagamento_link' });
+    expect(corpos).toHaveLength(1);
+    const botoes = corpos[0].template.components.filter((c) => c.type === 'button');
+    expect(botoes).toEqual([
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: ID }] },
+      { type: 'button', sub_type: 'url', index: '1', parameters: [{ type: 'text', text: ID }] },
+    ]);
   });
 });

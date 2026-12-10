@@ -44,6 +44,38 @@ const GRAPH_VERSION = 'v21.0';
 export const TEMPLATE_ENTREGA = 'entrega_musicas_nsmusic';
 export const PREFIXO_RECEBER_MUSICAS = 'receber_musicas:';
 
+// Aviso de pagamento aprovado SÓ COM LINK (10/12/2026, pedido do dono): desde 01/10/2026 a Meta cobra
+// cada mensagem de serviço, e o "Receber minhas músicas" mandava até 6 (texto + 4 áudios + botão) —
+// R$ 765 em 7 dias. Agora vai 1 mensagem: o link do pedido para ouvir e baixar na página, o tutorial
+// dos 3 pontinhos para quem não consegue baixar dentro do WhatsApp e o botão do suporte.
+export const TEMPLATE_PAGAMENTO_LINK = 'pagamento_link_nsmusic';
+
+export const TEXTO_ABRIR_NO_NAVEGADOR = '⚠️ Não conseguiu baixar? Toque nos *3 pontinhos (⋮)* no canto de cima da tela e escolha *Abrir no navegador*.';
+
+/** Modelo do aviso de pagamento com link, no formato da API de criação de modelos da Meta. */
+export function modeloPagamentoLinkParaMeta(nome = TEMPLATE_PAGAMENTO_LINK, siteUrl = 'https://nsmusic.ia.br') {
+  return {
+    name: nome,
+    category: 'UTILITY',
+    language: 'pt_BR',
+    components: [
+      { type: 'HEADER', format: 'TEXT', text: 'Pagamento confirmado! ✅' },
+      {
+        type: 'BODY',
+        text: `Olá, {{1}}! 🎵 Seu pagamento foi efetuado com sucesso e suas músicas já estão prontas.\n\nToque em *Acessar meu pedido* para ouvir e baixar as músicas direto na página.\n\n${TEXTO_ABRIR_NO_NAVEGADOR}\n\nPrecisa de algum ajuste? Toque em *Falar com o suporte*.\n\nObrigado por escolher a NS Music! ❤️`,
+        example: { body_text: [['Maria']] },
+      },
+      {
+        type: 'BUTTONS',
+        buttons: [
+          { type: 'URL', text: 'Acessar meu pedido', url: `${siteUrl}/entrega?orderId={{1}}`, example: [`${siteUrl}/entrega?orderId=AbCdEf1234567890`] },
+          { type: 'URL', text: 'Falar com o suporte', url: `${siteUrl}/suporte?pedido={{1}}`, example: [`${siteUrl}/suporte?pedido=AbCdEf1234567890`] },
+        ],
+      },
+    ],
+  };
+}
+
 /** Modelo do aviso de entrega, no formato da API de criação de modelos da Meta. */
 export function modeloEntregaParaMeta(nome = TEMPLATE_ENTREGA, siteUrl = 'https://nsmusic.ia.br') {
   return {
@@ -122,6 +154,7 @@ export function getCloudApiConfig(env = {}) {
     templatePagamentoV2: ler('WHATSAPP_TEMPLATE_PAGAMENTO_V2') || 'confirmacao_pagamento_v2',
     templateRecuperacao: ler('WHATSAPP_TEMPLATE_RECOVERY') || 'recuperacao_pedido_24h',
     templateEntrega: ler('WHATSAPP_TEMPLATE_ENTREGA') || TEMPLATE_ENTREGA,
+    templatePagamentoLink: ler('WHATSAPP_TEMPLATE_PAGAMENTO_LINK') || TEMPLATE_PAGAMENTO_LINK,
     enabled: Boolean(token && phoneNumberId),
   };
 }
@@ -299,18 +332,19 @@ export async function enviarPagamentoConfirmadoCloud(phone, { cliente, homenagea
   const nomeHomenageado = homenageado || 'alguém especial';
   const resolvedLink = link || (resolvedOrderId ? `${baseUrl}/entrega?orderId=${resolvedOrderId}` : baseUrl);
 
-  // 0. Modelo com "Receber minhas músicas" (as músicas chegam em áudio aqui no WhatsApp) e "Acessar
-  // meu pedido". Enquanto a Meta não aprovar, a chamada falha e segue para os modelos de sempre.
+  // 0. Aviso só com link (1 mensagem). O antigo "Receber minhas músicas" mandava até 6 mensagens de
+  // serviço por pedido e não é mais usado (10/12/2026). Enquanto a Meta não aprovar o modelo novo,
+  // a chamada falha e segue para o confirmacao_pagamento_v2, que também é só link.
   if (resolvedOrderId && !/^NS-/i.test(resolvedOrderId)) {
-    const resEntrega = await sendCloudApiTemplate(
+    const resLink = await sendCloudApiTemplate(
       phone,
-      config.templateEntrega,
+      config.templatePagamentoLink,
       [nomeCliente],
-      { botoes: [{ tipo: 'quick_reply', payload: `${PREFIXO_RECEBER_MUSICAS}${resolvedOrderId}` }, { tipo: 'url', parametro: resolvedOrderId }] },
+      { botoes: [{ tipo: 'url', parametro: resolvedOrderId }, { tipo: 'url', parametro: resolvedOrderId }] },
       env
     );
-    if (resEntrega.success) return { ...resEntrega, template: 'entrega' };
-    console.warn('[CloudAPI] Modelo de entrega indisponível, usando o aviso de pagamento de sempre:', resEntrega.error);
+    if (resLink.success) return { ...resLink, template: 'pagamento_link' };
+    console.warn('[CloudAPI] Modelo de pagamento com link indisponível, usando o aviso de pagamento de sempre:', resLink.error);
   }
 
   // 1. Modelo oficial confirmacao_pagamento_v2 (Banner oficial no header + botões de download direto)
