@@ -1,15 +1,37 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
-import { getOrder } from '@/lib/supabaseDb';
+import { getOrder, updateOrder } from '@/lib/supabaseDb';
 import { getTask } from '@/lib/db';
 import { readEnvValue } from '@/lib/envValue';
 import { fetchKie } from '@/lib/kieFetch';
+import { kieRequest } from '@/lib/kieVoiceApi';
+import { investigarVoz } from '@/lib/kieVoiceDiagnostico';
+import { getSupabaseEdge } from '@/lib/supabase-edge';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 const noStore = { 'Cache-Control': 'no-store' };
+
+// check-voice da Kie (grátis): true/false, ou lança erro quando a Kie não responde direito.
+async function checarVoz(id, key) {
+  const res = await fetchKie('https://api.kie.ai/api/v1/jobs/createTask', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'ai-music-api/check-voice', input: { task_id: id } }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await res.json().catch(() => ({}));
+  const disponivel = data?.data?.isAvailable;
+  if (!res.ok || Number(data.code) !== 200 || typeof disponivel !== 'boolean') {
+    const erro = new Error(String(data.msg || 'check-voice sem resposta válida'));
+    erro.code = Number(data.code) || res.status;
+    erro.msg = data.msg;
+    throw erro;
+  }
+  return disponivel;
+}
 
 // Diagnóstico seguro: consulta GRATUITA check-voice da KIE. Nunca gera uma música,
 // nunca modifica o pedido e nunca expõe a KIE_API_KEY ao navegador.
@@ -64,31 +86,56 @@ export async function POST(req) {
       lastGeneration, error: 'A KIE_API_KEY não está configurada neste ambiente.',
     }, { status: 503, headers: noStore });
 
-    // Documentação atual: POST /api/v1/jobs/createTask com ai-music-api/check-voice;
-    // resposta síncrona data.isAvailable; custo zero.
-    const res = await fetchKie('https://api.kie.ai/api/v1/jobs/createTask', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'ai-music-api/check-voice', input: { task_id: voiceId } }),
-      signal: AbortSignal.timeout(15000),
-    });
-    const data = await res.json().catch(() => ({}));
-    const available = data?.data?.isAvailable;
-    if (!res.ok || Number(data.code) !== 200 || typeof available !== 'boolean') {
+    const kie = { consultar: (caminho) => kieRequest(caminho, key), checarVoz: (id) => checarVoz(id, key) };
+
+    // Corrigir: troca o Voice ID do pedido (e do cadastro de timbres) por um ID que a própria Kie
+    // devolveu para esta voz E que o check-voice confirma agora. Nunca aceita ID qualquer do navegador.
+    if (typeof body.corrigirPara === 'string' && body.corrigirPara.trim()) {
+      const novo = body.corrigirPara.trim();
+      const inv = await investigarVoz(voiceId, kie);
+      if (!inv.candidatos.some((c) => c.id === novo && c.disponivel === true)) {
+        return NextResponse.json({ error: 'A Kie não confirmou esse ID para esta voz. Rode a verificação de novo.' }, { status: 409, headers: noStore });
+      }
+      await updateOrder(order.id, { customVoiceId: novo, customVoiceIdAnterior: voiceId, isCustomVoice: true, voiceType: 'minha_voz' }, env);
+      let timbresAtualizados = 0;
+      try {
+        const supabase = getSupabaseEdge(env);
+        const { data: linhas } = await supabase.from('customer_voices').select('id').eq('voice_id', voiceId).limit(5);
+        for (const linha of linhas || []) {
+          const { error } = await supabase.from('customer_voices').eq('id', linha.id).update({ voice_id: novo, updated_at: new Date().toISOString() });
+          if (!error) timbresAtualizados += 1;
+        }
+      } catch (e) {
+        console.warn('[admin/voice/diagnose] Pedido corrigido, mas o cadastro de timbres não:', e?.message);
+      }
+      return NextResponse.json({ ok: true, corrigido: true, voiceIdSuffix: novo.slice(-8), timbresAtualizados }, { headers: noStore });
+    }
+
+    let available;
+    try {
+      available = await checarVoz(voiceId, key);
+    } catch (erro) {
       // A KIE pode devolver 422 temporariamente após criar a voz: não interpretar como inválida.
-      const temporary = Number(data.code) === 422 && /suno_user_id is missing/i.test(String(data.msg || ''));
+      const temporary = erro.code === 422 && /suno_user_id is missing/i.test(String(erro.msg || ''));
       return NextResponse.json({
         ok: false, voiceAvailable: null, voiceIdSuffix: voiceId.slice(-8),
         willUseClonedVoice, reason, lastGeneration, temporarilyUnavailable: temporary,
         error: temporary
           ? 'A KIE ainda não concluiu a indexação da voz. Repita a verificação.'
-          : `A KIE não confirmou a disponibilidade da voz (código ${data.code || res.status}).`,
-      }, { status: 502, headers: noStore });
+          : `A KIE não confirmou a disponibilidade da voz (código ${erro.code || '?'}).`,
+      }, { status: 424, headers: noStore }); // 502 teria o corpo trocado pela Cloudflare
+    }
+
+    // Indisponível: investiga o que a Kie sabe desta voz e testa os outros IDs que ela devolver.
+    let investigacao = null;
+    if (!available) {
+      try { investigacao = await investigarVoz(voiceId, kie); }
+      catch (e) { investigacao = { erro: String(e?.message || 'falha na investigação').slice(0, 160) }; }
     }
 
     return NextResponse.json({
       ok: true, voiceAvailable: available, voiceIdSuffix: voiceId.slice(-8),
-      willUseClonedVoice, reason, lastGeneration,
+      willUseClonedVoice, reason, lastGeneration, investigacao,
       message: available
         ? 'A KIE confirmou que este Voice ID está disponível. Isso não garante semelhança do timbre na música.'
         : 'A KIE informou que este Voice ID não está disponível. Confirme se foi usado o ID da tarefa de frase de verificação.',
