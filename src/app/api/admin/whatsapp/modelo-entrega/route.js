@@ -5,6 +5,9 @@ import { resolverSiteUrl } from '@/lib/siteUrl';
 
 export const runtime = 'edge';
 
+// Erros saem como 424, não 502: a Cloudflare troca o corpo de respostas 502 e o motivo da Meta
+// não chegava ao painel (10/12/2026).
+//
 // Painel → Atendimentos → "Aviso de pagamento": situação do modelo `pagamento_link_nsmusic` (só link,
 // 10/12/2026; antes `entrega_musicas_nsmusic`) na
 // Meta (GET) e envio dele para aprovação (POST), usando o token do servidor. Ver
@@ -34,11 +37,11 @@ export async function GET(req) {
   if (!config.enabled) return NextResponse.json({ error: 'WhatsApp oficial não configurado (WHATSAPP_ACCESS_TOKEN).' }, { status: 500 });
   try {
     const s = await situacao(config, wabaId);
-    if (s.erro) return NextResponse.json({ error: s.erro }, { status: 502 });
+    if (s.erro) return NextResponse.json({ error: s.erro }, { status: 424 });
     return NextResponse.json({ nome: config.templatePagamentoLink, ...s });
   } catch (err) {
     console.warn('[modelo-entrega] Falha ao consultar a Meta:', err?.message);
-    return NextResponse.json({ error: 'Não foi possível consultar a Meta agora.' }, { status: 502 });
+    return NextResponse.json({ error: 'Não foi possível consultar a Meta agora.' }, { status: 424 });
   }
 }
 
@@ -60,13 +63,13 @@ export async function POST(req) {
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
-      console.warn('[modelo-entrega] Meta recusou a criação do modelo:', j?.error?.code, j?.error?.error_subcode);
-      const detalhe = String(j?.error?.error_user_msg || '').slice(0, 300);
-      return NextResponse.json({ error: `A Meta recusou o modelo.${detalhe ? ` ${detalhe}` : ''}` }, { status: 502 });
+      console.warn('[modelo-entrega] Meta recusou a criação do modelo:', j?.error?.code, j?.error?.error_subcode, j?.error?.message);
+      const detalhe = String(j?.error?.error_user_msg || j?.error?.error_user_title || j?.error?.message || '').slice(0, 300);
+      return NextResponse.json({ error: `A Meta recusou o modelo.${detalhe ? ` ${detalhe}` : ''}` }, { status: 424 });
     }
     return NextResponse.json({ nome: config.templatePagamentoLink, existe: true, status: j?.status || 'PENDING', categoria: j?.category || 'UTILITY' });
   } catch (err) {
     console.warn('[modelo-entrega] Falha ao criar o modelo:', err?.message);
-    return NextResponse.json({ error: 'Não foi possível falar com a Meta agora.' }, { status: 502 });
+    return NextResponse.json({ error: 'Não foi possível falar com a Meta agora.' }, { status: 424 });
   }
 }

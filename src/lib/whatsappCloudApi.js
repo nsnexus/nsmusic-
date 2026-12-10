@@ -59,7 +59,7 @@ export function modeloPagamentoLinkParaMeta(nome = TEMPLATE_PAGAMENTO_LINK, site
     category: 'UTILITY',
     language: 'pt_BR',
     components: [
-      { type: 'HEADER', format: 'TEXT', text: 'Pagamento confirmado! ✅' },
+      { type: 'HEADER', format: 'TEXT', text: 'Pagamento confirmado!' }, // a Meta recusa emoji no cabeçalho
       {
         type: 'BODY',
         text: `Olá, {{1}}! 🎵 Seu pagamento foi efetuado com sucesso e suas músicas já estão prontas.\n\nToque em *Acessar meu pedido* para ouvir e baixar as músicas direto na página.\n\n${TEXTO_ABRIR_NO_NAVEGADOR}\n\nPrecisa de algum ajuste? Toque em *Falar com o suporte*.\n\nObrigado por escolher a NS Music! ❤️`,
