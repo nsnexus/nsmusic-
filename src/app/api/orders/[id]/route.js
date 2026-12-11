@@ -121,6 +121,23 @@ export async function GET(req, { params }) {
               }
             }
           }
+          // Vídeo/retrospectiva pagos no bônus antes de 10/12/2026 não liberavam o principal: corrige
+          // aqui, a partir do que o servidor gravou no bônus (videoAddonPaid), nunca do navegador.
+          try {
+            const { principalDoBonus, camposLiberarNoPrincipal } = await import('@/lib/addonCompartilhado');
+            if (principalDoBonus(related) && [order.id, order.orderNumber].includes(principalDoBonus(related))) {
+              const corrigir = {};
+              if ((related.videoAddonPaid || related.extras?.videoAddonPaid) && !order.hasVideoAccess) Object.assign(corrigir, camposLiberarNoPrincipal('video', related.id));
+              if ((related.retrospectivaAddonPaid || related.extras?.retrospectivaAddonPaid) && !order.hasRetrospectivaAccess) Object.assign(corrigir, camposLiberarNoPrincipal('retrospectiva', related.id));
+              if (Object.keys(corrigir).length) {
+                Object.assign(order, corrigir);
+                const { updateOrder } = await import('@/lib/supabaseDb');
+                await updateOrder(order.id, corrigir, env);
+              }
+            }
+          } catch (curaErr) {
+            console.warn('[api/orders/[id]] Falha ao liberar no principal o add-on pago no bônus:', curaErr?.message);
+          }
           order.relatedOrder = sanitizeOrderForResponse(related);
           if (related.parentOrderId === order.id || related.parentOrderId === order.orderNumber || (!parentId && !order.isSecondGeneration)) {
             const childAudioFiles = Array.isArray(related.audioFiles) && related.audioFiles.length > 0 ? related.audioFiles : (related.audioUrl ? [related.audioUrl] : []);
