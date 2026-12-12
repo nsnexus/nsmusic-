@@ -100,3 +100,24 @@ describe('Criação pelo Pacote Família', () => {
     expect(state.generate).not.toHaveBeenCalled();
   });
 });
+
+describe('geração sem pedido (12/12/2026)', () => {
+  const post = (body) => POST(new Request('https://nsmusic.test/api/suno/generate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }));
+
+  it('recusa gerar sem pedido: antes pulava as travas e a prévia não tinha como ser paga', async () => {
+    state.generate.mockClear();
+    const res = await post({ prompt: 'letra', tags: 'forró' });
+    expect(res.status).toBe(400);
+    expect(state.generate).not.toHaveBeenCalled();
+  });
+
+  it('recusa gerar para pedido que não existe', async () => {
+    state.generate.mockClear();
+    state.order = null;
+    const res = await post({ prompt: 'letra', tags: 'forró', orderId: 'naoexiste123' });
+    expect(res.status).toBe(404);
+    expect(state.generate).not.toHaveBeenCalled();
+  });
+});

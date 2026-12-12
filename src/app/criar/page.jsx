@@ -1467,6 +1467,7 @@ export default function CriarMusica() {
       }
 
       let activeOrderId = orderId;
+      let erroAoCriarPedido = '';
       if (!activeOrderId) {
         try {
           const effectiveRelationship = (formData.relationship === 'Outro' && formData.customRelationship?.trim())
@@ -1521,10 +1522,22 @@ export default function CriarMusica() {
             setIsSubmitting(false);
             setCreationError(errData?.error || 'Este contato foi bloqueado para novas gerações na plataforma. Entre em contato com o suporte.');
             return;
+          } else {
+            const errData = await createRes.json().catch(() => ({}));
+            erroAoCriarPedido = errData?.error || '';
+            console.warn('[criar] O pedido não foi registrado (HTTP', createRes.status, ')');
           }
         } catch (e) {
           console.error("Erro ao criar pedido antes do Suno/Contingência:", e);
         }
+      }
+
+      // Sem pedido não gera: antes a música era gerada assim mesmo, o cliente ouvia a prévia e na
+      // hora de pagar via "Não encontramos o seu pedido" — não havia o que cobrar (12/12/2026).
+      if (!activeOrderId) {
+        setIsSubmitting(false);
+        setCreationError(`Não conseguimos registrar o seu pedido agora${erroAoCriarPedido ? ` (${erroAoCriarPedido})` : ''}. Toque em aprovar a letra de novo em alguns segundos; se continuar, fale com o suporte no WhatsApp.`);
+        return;
       }
 
       if (activeOrderId && formData.lyrics) {
