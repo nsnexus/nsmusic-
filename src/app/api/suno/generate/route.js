@@ -14,6 +14,11 @@ export async function POST(req) {
     if (!prompt?.trim() || !tags?.trim()) {
       return NextResponse.json({ error: 'Estilo musical e detalhes do homenageado são obrigatórios.' }, { status: 400 });
     }
+    // Toda geração precisa de um pedido: sem ele, as travas (bloqueio, cota, pagamento) eram puladas,
+    // a Kie gerava e o cliente ouvia uma prévia que não tinha como pagar (12/12/2026).
+    if (typeof orderId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(orderId.trim())) {
+      return NextResponse.json({ error: 'Não encontramos o seu pedido. Volte uma etapa e aprove a letra de novo.' }, { status: 400 });
+    }
     if (familiaRef && (!orderId || typeof familiaRef !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(familiaRef))) {
       return NextResponse.json({ error: ERRO_PACOTE_FAMILIA }, { status: 409 });
     }
@@ -34,6 +39,9 @@ export async function POST(req) {
         const order = await findOrderByIdOrNumber(orderId, env);
         if (familiaRef && !order) {
           return NextResponse.json({ error: ERRO_PACOTE_FAMILIA }, { status: 409 });
+        }
+        if (!order) {
+          return NextResponse.json({ error: 'Não encontramos o seu pedido. Volte uma etapa e aprove a letra de novo.' }, { status: 404 });
         }
         if (order) {
           familiaRef = order.familiaRef || familiaRef;
