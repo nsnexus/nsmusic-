@@ -6,6 +6,7 @@ import { Download, MessageCircle, Pencil, Crop } from 'lucide-react';
 import { markPreviewListened } from '@/lib/previewTracking';
 import { isInAppBrowser, isIOS, isAndroid, getChromeIntentUrl } from '@/lib/inAppBrowser';
 import CustomAudioPlayer from './CustomAudioPlayer';
+import LetraPdfBotao from './LetraPdfBotao';
 
 export default function SongCard({
   order,
@@ -269,6 +270,7 @@ export default function SongCard({
       <details className="nx-details">
         <summary style={{ minHeight: '44px', display: 'flex', alignItems: 'center' }}>
           Ver a letra {order?.honoreeName ? `de ${order.honoreeName}` : `(Música ${1 + trackOffset})`}
+          {paid && order?.lyrics && <LetraPdfBotao letra={order.lyrics} honoree={order?.honoreeName} />}
         </summary>
         <div className="nx-lyrics">
           {order?.lyrics || order?.sunoTracks?.[0]?.prompt || 'A letra ainda está sendo preparada.'}
