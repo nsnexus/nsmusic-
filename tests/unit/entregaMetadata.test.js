@@ -18,3 +18,17 @@ describe('prévia do link do pedido (13/12/2026)', () => {
     expect(m.description).toBe(AVISO_LINK_DO_PEDIDO);
   });
 });
+
+describe('prévia do link do suporte (13/12/2026)', () => {
+  it('mostra o pedido e o que o suporte resolve', async () => {
+    const { buildSuporteMetadata, DESCRICAO_LINK_SUPORTE, idBuscavel } = await import('@/lib/entregaMetadata');
+    const m = buildSuporteMetadata({ orderNumber: 'NS-AB12-3456-2026', customerName: 'Maria Souza' }, { NEXT_PUBLIC_SITE_URL: 'https://nsmusic.ia.br' });
+    expect(m.title).toBe('💬 Suporte do pedido NS-AB12-3456-2026 · Maria');
+    expect(m.openGraph.description).toBe(DESCRICAO_LINK_SUPORTE);
+    expect(buildSuporteMetadata(null).title).toBe('💬 Suporte NS Music');
+    // número NS-… é adivinhável: não busca o pedido por ele
+    expect(idBuscavel('NS-AB12-3456-2026')).toBe('');
+    expect(idBuscavel('zvFxWdA5amlEjj3mIkJD')).toBe('zvFxWdA5amlEjj3mIkJD');
+    expect(idBuscavel("x'; drop")).toBe('');
+  });
+});

@@ -3,7 +3,7 @@
 // homenageado — antes aparecia a propaganda genérica do site (13/12/2026).
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getOrder } from '@/lib/supabaseDb';
-import { buildEntregaMetadata } from '@/lib/entregaMetadata';
+import { buildEntregaMetadata, idBuscavel } from '@/lib/entregaMetadata';
 import EntregaPedido from './EntregaView';
 
 export const runtime = 'edge';
@@ -15,9 +15,9 @@ export async function generateMetadata({ searchParams }) {
     if (ctx?.env) env = ctx.env;
   } catch (e) { /* fora do runtime da Cloudflare */ }
 
-  const orderId = String(searchParams?.orderId || searchParams?.id || '').trim();
+  const orderId = idBuscavel(searchParams?.orderId || searchParams?.id);
   let order = null;
-  if (orderId && /^[A-Za-z0-9_-]{4,80}$/.test(orderId)) {
+  if (orderId) {
     try {
       order = await getOrder(orderId, env);
     } catch (err) {
