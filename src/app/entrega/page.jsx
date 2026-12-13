@@ -4,7 +4,7 @@
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getOrder } from '@/lib/supabaseDb';
 import { buildEntregaMetadata, idBuscavel } from '@/lib/entregaMetadata';
-import EntregaPedido from './EntregaView';
+import EntregaCliente from './EntregaCliente';
 
 export const runtime = 'edge';
 
@@ -28,5 +28,5 @@ export async function generateMetadata({ searchParams }) {
 }
 
 export default function EntregaPage() {
-  return <EntregaPedido />;
+  return <EntregaCliente />;
 }
