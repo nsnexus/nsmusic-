@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isInAppBrowser, isIOS, isAndroid, getChromeIntentUrl } from '@/lib/inAppBrowser';
+import { isInAppBrowser, isIOSWebViewDeApp, isIOS, isAndroid, getChromeIntentUrl } from '@/lib/inAppBrowser';
 
 // Achado 20/09/2026: cliente reclamando que "não consegue baixar as músicas". O servidor estava
 // certo (Content-Disposition: attachment verificado em produção) — quem bloqueia é o navegador
@@ -65,5 +65,24 @@ describe('aba aberta por um app (Chrome Custom Tab)', () => {
     expect(appQueAbriuAPagina('android-app://com.google.android.googlequicksearchbox/')).toBe('');
     expect(isAbaAbertaPorApp('https://www.google.com/')).toBe(false);
     expect(isAbaAbertaPorApp('')).toBe(false);
+  });
+});
+
+describe('navegador do WhatsApp no iPhone sem identificação no User-Agent (13/12/2026)', () => {
+  const webview = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  it('detecta a tela embutida (sem "Safari/")', () => {
+    expect(isInAppBrowser(webview)).toBe(true);
+    expect(isIOSWebViewDeApp(webview)).toBe(true);
+  });
+  it('não confunde com navegadores de verdade no iPhone', () => {
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1')).toBe(false);
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1')).toBe(false);
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15')).toBe(false);
+  });
+  it('atalho na tela de início não conta como app', () => {
+    expect(isIOSWebViewDeApp(webview, true)).toBe(false);
+  });
+  it('Android não entra nessa regra', () => {
+    expect(isIOSWebViewDeApp('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile')).toBe(false);
   });
 });

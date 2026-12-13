@@ -50,9 +50,26 @@ export function isAbaAbertaPorApp(referrer) {
   try { return sessionStorage.getItem(CHAVE_SESSAO) === '1'; } catch (e) { return false; }
 }
 
+// Navegador embutido de app no iPhone que não se identifica no User-Agent.
+//
+// Achado 13/12/2026: o navegador novo do WhatsApp no iPhone (botão "OK" em cima à esquerda e "•••"
+// à direita) não põe "WhatsApp" no User-Agent, então a lista acima não pegava. O toque em
+// "Baixar MP3" ia direto para o arquivo e o WhatsApp mostrava a tela "Site indisponível". O sinal
+// que sobra: todo navegador de verdade no iPhone (Safari, Chrome, Firefox, Edge) tem "Safari/" no
+// User-Agent, e a tela embutida (WKWebView) não tem. Atalho na tela de início (standalone) também
+// não tem, mas não é navegador de app, por isso fica de fora.
+export function isIOSWebViewDeApp(userAgent, standalone) {
+  const ua = userAgent || '';
+  if (!/iPhone|iPad|iPod/.test(ua) || !/AppleWebKit/.test(ua)) return false;
+  if (/Safari\//.test(ua)) return false;
+  return standalone !== true;
+}
+
 export function isInAppBrowser(userAgent) {
   const ua = userAgent || (typeof navigator !== 'undefined' ? navigator.userAgent : '');
   if (ua && PADROES.some((p) => ua.includes(p))) return true;
+  const standalone = !userAgent && typeof navigator !== 'undefined' ? navigator.standalone : undefined;
+  if (isIOSWebViewDeApp(ua, standalone)) return true;
   // Só consulta o referrer quando está olhando o navegador atual (sem UA passado por parâmetro).
   if (!userAgent && typeof document !== 'undefined') return isAbaAbertaPorApp();
   return false;

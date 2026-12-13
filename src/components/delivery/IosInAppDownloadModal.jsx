@@ -69,7 +69,7 @@ export default function IosInAppDownloadModal({ isOpen, onClose, downloadUrl, fi
         </h3>
 
         <p style={{ margin: '0 0 14px', fontSize: '0.85rem', color: '#cbd5e1', lineHeight: 1.5, textAlign: 'left' }}>
-          O navegador do WhatsApp no iPhone bloqueia downloads automáticos para a memória do aparelho.
+          Dentro do WhatsApp o iPhone não deixa baixar o arquivo. Abra a página no navegador, que leva só alguns segundos:
         </p>
 
         <div
@@ -86,13 +86,16 @@ export default function IosInAppDownloadModal({ isOpen, onClose, downloadUrl, fi
           }}
         >
           <div>
-            <strong>1.</strong> Toque no ícone do <strong>Safari (🧭)</strong> ou no botão de <strong>Compartilhar</strong> no rodapé da tela do WhatsApp.
+            <strong>1.</strong> Toque nos <strong>3 pontinhos (•••)</strong> no canto de <strong>cima</strong> da tela.
           </div>
           <div style={{ marginTop: '8px' }}>
-            <strong>2.</strong> Escolha <strong>&quot;Abrir no Safari&quot;</strong>.
+            <strong>2.</strong> Escolha <strong>&quot;Abrir no navegador&quot;</strong> (ou &quot;Abrir no Safari&quot;).
           </div>
           <div style={{ marginTop: '8px' }}>
-            <strong>3.</strong> No Safari, o download funciona direto e o MP3 é salvo no seu aplicativo <strong>Arquivos</strong>!
+            <strong>3.</strong> A página abre no Safari. Toque de novo em <strong>Baixar MP3</strong>: o arquivo vai para o aplicativo <strong>Arquivos</strong>.
+          </div>
+          <div style={{ marginTop: '10px', fontSize: '0.78rem', color: '#94a3b8' }}>
+            Não achou os 3 pontinhos? Procure o ícone do Safari (🧭) ou o de Compartilhar no rodapé.
           </div>
         </div>
 

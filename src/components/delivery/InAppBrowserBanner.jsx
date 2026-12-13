@@ -122,7 +122,7 @@ export default function InAppBrowserBanner() {
         <p style={{ margin: 0, color: '#e2e8f0', fontSize: '0.85rem' }}>
           {ios ? (
             <>
-              O navegador interno do WhatsApp no iPhone bloqueia o download de MP3 e pode falhar no envio de fotos. Toque no ícone do <strong>Safari (🧭)</strong> ou no botão <strong>Compartilhar</strong> no rodapé da tela e escolha <strong>&quot;Abrir no Safari&quot;</strong>.
+              O navegador interno do WhatsApp no iPhone bloqueia o download de MP3 e pode falhar no envio de fotos. Toque nos <strong>3 pontinhos (•••)</strong> no canto de cima da tela e escolha <strong>&quot;Abrir no navegador&quot;</strong> (ou &quot;Abrir no Safari&quot;).
             </>
           ) : (
             <>

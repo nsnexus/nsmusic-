@@ -220,12 +220,20 @@ export default function SongCard({
 
       {message && <p className="nx-message" role="status">{message}</p>}
 
+      {/* Rede de segurança: se algum app do iPhone ainda escapar da detecção, o WhatsApp mostra a
+          tela dele ("Site indisponível"), que não dá para mudar. Esta linha diz o que fazer. */}
+      {paid && source && ios && !inApp && (
+        <p style={{ margin: '8px 2px 0', fontSize: '0.76rem', color: '#64748b', lineHeight: 1.4 }}>
+          Abriu pelo WhatsApp e apareceu &quot;Site indisponível&quot;? Toque em OK, depois nos 3 pontinhos (•••) no canto de cima e escolha &quot;Abrir no navegador&quot;.
+        </p>
+      )}
+
       {paid && inApp && (
         <div className="nx-message" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '12px 14px', marginTop: '10px' }}>
           <p style={{ margin: '0 0 8px', fontSize: '0.82rem', color: '#475569', lineHeight: 1.45 }}>
             💡 <strong>Dica para salvar no celular:</strong> O WhatsApp bloqueia o download direto de arquivos.
             {ios
-              ? ' No iPhone, toque no ícone do Safari (🧭) ou Compartilhar no rodapé para abrir no Safari e salvar.'
+              ? ' No iPhone, toque nos 3 pontinhos (•••) no canto de cima e escolha "Abrir no navegador" para salvar.'
               : ' Toque no botão abaixo para abrir no Chrome ou toque nos 3 pontinhos no topo da tela.'}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
