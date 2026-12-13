@@ -54,13 +54,13 @@ export default function PopupAbrirNoNavegador({ ios, chromeIntentUrl, onCopiar, 
           <div style={passo}>
             <span style={numero}>1</span>
             <span>{ios
-              ? <>Toque no ícone da <strong>bússola (Safari)</strong> ou em <strong>Compartilhar</strong>, no rodapé da tela.</>
+              ? <>Toque nos <strong>3 pontinhos (•••)</strong> lá em cima, no canto direito (ou na bússola do Safari, se ela aparecer embaixo).</>
               : <>Toque nos <strong>três pontinhos (⋮)</strong> lá em cima, no canto direito.</>}</span>
           </div>
           <div style={passo}>
             <span style={numero}>2</span>
             <span>{ios
-              ? <>Escolha <strong>“Abrir no Safari”</strong>.</>
+              ? <>Escolha <strong>“Abrir no navegador”</strong> (ou “Abrir no Safari”).</>
               : <>Escolha <strong>“Abrir no Chrome”</strong> (ou “Abrir no navegador”).</>}</span>
           </div>
         </div>
