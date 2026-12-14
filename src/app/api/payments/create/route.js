@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getOrder, updateOrder } from '@/lib/supabaseDb';
 import { getPriceForSku, skuApprovesMusic } from '@/lib/pricing';
+import { pedidoTemMusica, cobrancaExigeMusica, ERRO_SEM_MUSICA } from '@/lib/pedidoTemMusica';
 import { geracaoExtraJaLiberada } from '@/lib/geracoesExtrasRegras';
 import { createPixCharge, getChargeStatus, generateTxid, getEfiMode } from '@/lib/efi';
 import { cobrancaEfiAindaPagavel } from '@/lib/pixValidade';
@@ -60,6 +61,12 @@ export async function POST(req) {
     }
     if (skuApprovesMusic(sku) && existingOrderData.familiaRef) {
       return NextResponse.json({ error: 'Esta música foi iniciada pelo Pacote Família. Volte à página do pacote para conferir o saldo e o WhatsApp da compra.' }, { status: 409 });
+    }
+    // Não cobrar a música de um pedido que nunca gerou música (14/12/2026: cliente logado pagou o
+    // Pacote Família num pedido parado na etapa 2; a música estava em outro pedido). Add-ons não
+    // passam por aqui (skuApprovesMusic é falso) e a voz clonada é paga antes de gerar.
+    if (skuApprovesMusic(sku) && cobrancaExigeMusica(sku, existingOrderData) && !pedidoTemMusica(existingOrderData)) {
+      return NextResponse.json({ error: ERRO_SEM_MUSICA, code: 'sem_musica' }, { status: 409 });
     }
 
     // Atualiza IP e User-Agent do cliente no pedido caso ainda não estejam gravados (para Meta/TikTok CAPI)

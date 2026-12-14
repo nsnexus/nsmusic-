@@ -7,6 +7,7 @@ import { useRouter, useParams } from 'next/navigation';
 import { onAuthStateChanged, auth, getAdminAuthToken } from '@/lib/authClient';
 import { explicarFalhaGeracao } from '@/lib/motivoFalhaGeracao';
 import MusicaManual from '@/components/admin/MusicaManual';
+import PuxarMusica from '@/components/admin/PuxarMusica';
 import { formatToWhatsAppNumber } from '@/lib/whatsappTemplates';
 import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
@@ -2472,6 +2473,7 @@ export default function OrderDetailsAdmin() {
                 )}
 
                 <MusicaManual orderId={order?.id || orderId} onEnviada={fetchOrder} />
+                <PuxarMusica orderId={order?.id || orderId} onPuxada={fetchOrder} />
 
                 <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '16px', marginTop: '16px', lineHeight: '1.4' }}>
                   Todas as versões geradas pelo Suno AI ficam salvas aqui. Você pode ouvir qualquer faixa gerada anteriormente e restaurá-la com 1 clique caso o cliente prefira a versão anterior.
