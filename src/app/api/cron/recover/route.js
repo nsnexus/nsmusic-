@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/auth';
 import { runAbandonedPixRecovery } from '@/lib/abandonedPixRecovery';
 import { executarAutomacao } from '@/lib/instagramAutomacao';
 import { executarPublicacao } from '@/lib/instagramPublicacao';
+import { executarDm } from '@/lib/dmAutomacao';
 
 export const runtime = 'edge';
 
@@ -79,8 +80,21 @@ async function handleRecover(req) {
       }
     }
 
+    // Direct do Instagram e Messenger: só manda o link do site e o WhatsApp. Com o que sobrar do tempo.
+    let dm = null;
+    const sobraDmMs = 50000 - (Date.now() - inicioMs);
+    if (sobraDmMs > 6000) {
+      try {
+        const r = await executarDm({ env, prazoMs: Math.min(12000, sobraDmMs - 4000) });
+        dm = { ok: r.ok, motivo: r.motivo || null, enviadas: r.enviadas || 0 };
+      } catch (e) {
+        console.warn('[cron/recover] Erro na resposta do Direct:', e.message);
+      }
+    }
+
     return NextResponse.json({
       success: true,
+      dm,
       referralRewardsReconciled,
       recovery: recoveryResult,
       instagram,
