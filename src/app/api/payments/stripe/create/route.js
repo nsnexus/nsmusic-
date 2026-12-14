@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getOrder, updateOrder } from '@/lib/supabaseDb';
 import { getPriceForSku, skuApprovesMusic } from '@/lib/pricing';
+import { pedidoTemMusica, cobrancaExigeMusica, ERRO_SEM_MUSICA } from '@/lib/pedidoTemMusica';
 import { geracaoExtraJaLiberada } from '@/lib/geracoesExtrasRegras';
 import { createStripeCheckoutSession } from '@/lib/stripe';
 import { createInfinitePayCheckoutLink } from '@/lib/infinitepay';
@@ -58,6 +59,10 @@ export async function POST(req) {
     }
     if (skuApprovesMusic(sku) && existingOrderData.familiaRef) {
       return NextResponse.json({ error: 'Esta música foi iniciada pelo Pacote Família. Volte à página do pacote para conferir o saldo e o WhatsApp da compra.' }, { status: 409 });
+    }
+    // Mesma trava do Pix (api/payments/create): não cobrar a música de pedido que nunca gerou música.
+    if (skuApprovesMusic(sku) && cobrancaExigeMusica(sku, existingOrderData) && !pedidoTemMusica(existingOrderData)) {
+      return NextResponse.json({ error: ERRO_SEM_MUSICA, code: 'sem_musica' }, { status: 409 });
     }
 
     const isInternational = isUSOrder(existingOrderData);

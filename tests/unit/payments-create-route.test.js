@@ -43,7 +43,7 @@ vi.mock('@/lib/supabase-edge',()=>({getSupabaseEdge:()=>({
 const {POST}=await import('@/app/api/payments/create/route');
 const { POST: createCardCheckout } = await import('@/app/api/payments/stripe/create/route');
 const request=body=>({json:async()=>body});
-beforeEach(()=>{state.orders={order1:{id:'order1'}};state.intents=[];state.records=[];state.nextId=0;state.reserveError=false;state.charges={};state.efiFails=false;state.infinitepayFails=false;state.efiMode='production';state.statusCalls=0;state.jaExiste=false;state.avisos=[];state.provider.mockClear();state.updateOrder.mockReset().mockResolvedValue(true);});
+beforeEach(()=>{state.orders={order1:{id:'order1',audioFiles:['https://cdn.test/a.mp3']}};state.intents=[];state.records=[];state.nextId=0;state.reserveError=false;state.charges={};state.efiFails=false;state.infinitepayFails=false;state.efiMode='production';state.statusCalls=0;state.jaExiste=false;state.avisos=[];state.provider.mockClear();state.updateOrder.mockReset().mockResolvedValue(true);});
 describe('PIX com reserva persistida',()=>{
   it('recusa PIX ou cartão para a música já liberada pelo Pacote Família', async () => {
     state.orders.order1 = { id: 'order1', paymentStatus: 'PAGAMENTO_APROVADO', paidSku: 'geracao_extra_familia' };
@@ -194,5 +194,36 @@ describe('PIX com reserva persistida',()=>{
   it('rejeita SKU desconhecido sem criar cobrança',async()=>{
     const res=await POST(request({orderId:'order1',sku:'creditos_pos_compra_1'}));
     expect(res.status).toBe(400);expect(state.provider).not.toHaveBeenCalled();
+  });
+});
+
+describe('pedido sem música (14/12/2026)', () => {
+  it('recusa Pix e cartão da música quando o pedido nunca gerou música', async () => {
+    state.orders.order1 = { id: 'order1', productionStatus: 'ETAPA_2' };
+    for (const createCheckout of [POST, createCardCheckout]) {
+      const res = await createCheckout(request({ orderId: 'order1', sku: 'combo_familia' }));
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('sem_musica');
+    }
+    expect(state.provider).not.toHaveBeenCalled();
+    expect(state.intents).toHaveLength(0);
+  });
+
+  it('deixa pagar enquanto a música está sendo gerada', async () => {
+    state.orders.order1 = { id: 'order1', productionStatus: 'LETRA_GERADA', sunoRequestedAt: '2026-12-14T16:00:00Z' };
+    const res = await POST(request({ orderId: 'order1', sku: 'audio_only' }));
+    expect(res.status).toBe(200);
+  });
+
+  it('voz clonada continua podendo pagar antes de gerar', async () => {
+    state.orders.order1 = { id: 'order1', productionStatus: 'ETAPA_2' };
+    const res = await POST(request({ orderId: 'order1', sku: 'combo_voz' }));
+    expect(res.status).toBe(200);
+  });
+
+  it('add-on não depende de música', async () => {
+    state.orders.order1 = { id: 'order1', productionStatus: 'ETAPA_2' };
+    const res = await POST(request({ orderId: 'order1', sku: 'video_addon' }));
+    expect(res.status).toBe(200);
   });
 });
