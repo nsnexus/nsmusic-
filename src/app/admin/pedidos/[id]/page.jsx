@@ -13,7 +13,7 @@ import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
-import { buildAudioProxySrc } from '@/lib/audioProxy';
+import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
 import OrderWhatsAppFeedbackCard from '@/components/admin/OrderWhatsAppFeedbackCard';
@@ -2421,7 +2421,7 @@ export default function OrderDetailsAdmin() {
                           <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#0f172a' }}>Versão {idx + 1} ({track.status})</span>
                           {track.audio_url ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
-                              <audio src={buildAudioProxySrc(track.audio_url)} controls style={{ width: '100%', maxWidth: '100%', height: '36px', boxSizing: 'border-box' }} />
+                              <AdminAudioPlayer url={track.audio_url} eager />
                               <button 
                                 type="button" 
                                 onClick={() => handleSetTrackAsPrimary(track.audio_url, `Versão Gerada ${idx + 1}`)}
@@ -2663,12 +2663,7 @@ export default function OrderDetailsAdmin() {
                                   </div>
 
                                   {/* Tocador de Áudio */}
-                                  <audio
-                                    src={buildAudioProxySrc(trackUrl)}
-                                    controls
-                                    preload="none"
-                                    style={{ width: '100%', maxWidth: '100%', height: '36px', boxSizing: 'border-box' }}
-                                  />
+                                  <AdminAudioPlayer url={trackUrl} />
 
                                   {/* Botões rápidos de controle da faixa */}
                                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
