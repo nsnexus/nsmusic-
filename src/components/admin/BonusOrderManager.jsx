@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { stylesList, moods } from '@/app/criar/wizardOptions';
 import { getAdminAuthToken } from '@/lib/authClient';
-import { buildAudioProxySrc } from '@/lib/audioProxy';
+import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
 
 export default function BonusOrderManager({
   parentOrder,
@@ -958,7 +958,6 @@ export default function BonusOrderManager({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {tracks.map((trkUrl, sIdx) => {
                   const trackNum = sIdx + 3;
-                  const proxyUrl = buildAudioProxySrc(trkUrl);
                   return (
                     <div
                       key={sIdx}
@@ -1028,11 +1027,7 @@ export default function BonusOrderManager({
                         </div>
                       </div>
 
-                      <audio
-                        src={proxyUrl}
-                        controls
-                        style={{ width: '100%', height: '34px', outline: 'none' }}
-                      />
+                      <AdminAudioPlayer url={trkUrl} />
                     </div>
                   );
                 })}
