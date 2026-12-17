@@ -24,6 +24,8 @@ import {
 
 const INTENCOES = [
   'CADE_MINHA_MUSICA',   // pagou (ou acha que pagou) e quer o arquivo
+  'NAO_CONSIGO_BAIXAR',  // tem a música mas o download não funciona
+  'VIDEO',               // quer fazer o vídeo ou não consegue mandar as fotos
   'PAGUEI_NAO_LIBEROU',  // diz que pagou e o site não liberou
   'AJUSTAR_LETRA',       // quer mudar algo na letra
   'TROCAR_ESTILO',       // quer outro estilo musical
@@ -33,12 +35,23 @@ const INTENCOES = [
   'OUTRO',               // qualquer outra coisa
 ];
 
+// Página aberta dentro do WhatsApp não baixa arquivo nem manda foto direito — é o problema nº 1 de
+// quem escreve para o suporte.
+export const DICA_NAVEGADOR = 'Se a página abrir dentro do WhatsApp e não deixar baixar ou mandar foto, toca nos *3 pontinhos* lá em cima (no iPhone, no ícone da bússola 🧭) e escolhe *Abrir no navegador*.';
+
+function videoLiberado(p = {}) {
+  return Boolean(p.hasVideoAccess || p.videoAddonPaid || p.paymentIntentSku === 'combo'
+    || p.paymentIntentSku === 'video_addon' || p.addons?.wantsVideo || p.selectedPackage === 'combo' || p.includeVideo);
+}
+
 const PROMPT_CLASSIFICADOR = `Você classifica a intenção de UMA mensagem de WhatsApp de um cliente de um estúdio de músicas personalizadas.
 
 Responda APENAS com JSON: {"intencao": "...", "detalhe": "..."}
 
 Intenções possíveis:
-- CADE_MINHA_MUSICA: quer receber/ouvir/baixar a música que já encomendou.
+- CADE_MINHA_MUSICA: quer receber/ouvir a música que já encomendou.
+- NAO_CONSIGO_BAIXAR: diz que não consegue baixar, salvar ou que o download/arquivo não funciona.
+- VIDEO: fala do vídeo/retrospectiva/slideshow: quer fazer, não consegue mandar as fotos, o vídeo não gerou.
 - PAGUEI_NAO_LIBEROU: afirma ter pago e diz que não liberou / continua pedindo pagamento.
 - AJUSTAR_LETRA: quer mudar, corrigir ou acrescentar algo NA LETRA.
 - TROCAR_ESTILO: quer outro estilo/ritmo musical (sertanejo, pagode, gospel...).
@@ -174,6 +187,34 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
     };
   }
 
+  if (intencao === 'NAO_CONSIGO_BAIXAR') {
+    const links = montarLinksDaMusica(pedido);
+    if (!links.temMusica) {
+      return { atendido: true, resposta: `A música ainda está sendo finalizada aqui no estúdio. 🎵 Assim que ficar pronta ela aparece nesta página:\n${resumo.linkEntrega}` };
+    }
+    if (!resumo.pago) {
+      return { atendido: true, resposta: `O download libera assim que o pagamento cai. 💚 Dá pra ouvir a prévia e pagar o Pix nesta página:\n${links.linkEntrega}` };
+    }
+    const baixar = links.downloads.map((l, i) => `Versão ${i + 1}: ${l}`).join('\n');
+    return {
+      atendido: true,
+      resposta: `Vamos resolver! 🙌 Tenta por estes links, que baixam o MP3 direto:\n\n${baixar}\n\n${DICA_NAVEGADOR}`,
+    };
+  }
+
+  if (intencao === 'VIDEO') {
+    if (!resumo.pago) {
+      return { atendido: true, resposta: `O vídeo fica disponível depois que a música é liberada no Pix. 💚 É tudo nesta página:\n${resumo.linkEntrega}` };
+    }
+    const comVideo = videoLiberado(pedido);
+    return {
+      atendido: true,
+      resposta: comVideo
+        ? `O vídeo já tá liberado pra você! 🎬 É só abrir a página do pedido, tocar em *Vídeo* e mandar de 10 a 20 fotos:\n${resumo.linkEntrega}\n\n${DICA_NAVEGADOR}`
+        : `Dá pra transformar a música num vídeo com as fotos de ${resumo.homenageado || 'quem você homenageou'} por R$ 6,90. 🎬 É na página do pedido:\n${resumo.linkEntrega}\n\n${DICA_NAVEGADOR}`,
+    };
+  }
+
   if (intencao === 'CADE_MINHA_MUSICA') {
     // Cliente que volta costuma ter mais de uma homenagem. Responder só sobre a última é entregar
     // pela metade — e é justamente quem comprou várias vezes que merece a resposta completa
@@ -229,6 +270,8 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
     return {
       atendido: true,
       resposta: `Ajustei a letra do seu jeito! Olha como ficou:\n\n${ajuste.letra}\n\nSe gostou, me responde *pode gravar* que eu já mando pro estúdio. Se quiser mudar mais alguma coisa, é só me dizer. 💚`,
+      // Quem atende pelos chips da frota guarda isto para tratar o "pode gravar" seguinte.
+      aguardando: 'gravar_letra',
     };
   }
 

@@ -4,6 +4,8 @@ import { DOMINIO_CANONICO } from './siteUrl.js';
 import { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink } from './whatsappTemplates.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { enviarMusicaProntaCloud, enviarPagamentoConfirmadoCloud, getCloudApiConfig } from './whatsappCloudApi.js';
+import { enviarPelaFrota, responderPeloChip, presencaPeloChip, frotaAtiva, clienteEmConversa, enfileirarAviso, avisosNaFila, tirarDaFila } from './frotaWhatsapp.js';
+import { getSupabaseEdge as getSupabaseEdgeFila } from './supabase-edge.js';
 
 export { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink };
 
@@ -173,6 +175,8 @@ export const sendWhatsAppPresence = async (phone, presence = 'composing', env = 
   if (!formattedNumber) return;
 
   const evoConfig = await getEvolutionConfig(env);
+  // Cliente da frota: o "digitando…" aparece no chip dele, não no número antigo.
+  if (evoConfig.enabled && await presencaPeloChip(env, phone, presence, { evoBase: evoConfig })) return;
   if (evoConfig.enabled) {
     try {
       await fetch(`${evoConfig.baseUrl}/chat/sendPresence/${evoConfig.instanceName}`, {
@@ -272,6 +276,10 @@ export const sendWhatsAppTextMessage = async (phone, message, env = {}) => {
     return { success: false, error: 'Evolution API não configurado na VPS.' };
   }
 
+  // Cliente que conversa com um chip da frota recebe a resposta pelo mesmo chip.
+  const peloChip = await responderPeloChip(env, phone, message, { evoBase: evoConfig });
+  if (peloChip.success) return peloChip;
+
   return await sendEvolutionTextMessage(phone, message, env);
 };
 
@@ -303,6 +311,103 @@ const comFallbackCloudApi = async (resultado, enviar, env = {}) => {
 
   return { success: false, error: `${resultado?.error || 'falha nos provedores principais'} | cloud_api: ${cloud.error}` };
 };
+
+function enviarCloudPorTipo(phone, tipo, dados, env) {
+  return tipo === 'payment'
+    ? enviarPagamentoConfirmadoCloud(phone, dados, env)
+    : enviarMusicaProntaCloud(phone, dados, env);
+}
+
+/**
+ * Ordem de envio dos avisos automáticos (desde 17/12/2026, para cortar o custo da API oficial):
+ *   1. frota de chips (src/lib/frotaWhatsapp.js) — o chip do cliente e, se cair, os outros;
+ *   2. o número antigo da Evolution (EVOLUTION_INSTANCE_NAME), se a frota falhar ou não existir;
+ *   3. a API oficial da Meta, só como última reserva.
+ * Antes era o contrário (oficial primeiro), o que custou ~R$ 4 mil em 18 dias.
+ *
+ * Com a frota ligada, o aviso espera o cliente chamar (botão "Receber pelo WhatsApp" do site) — ver
+ * a fila em src/lib/frotaWhatsapp.js. `esperarCliente: false` é o agendador mandando o que venceu.
+ */
+async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution, cloud }, env = {}, { esperarCliente = true } = {}) {
+  const erros = [];
+  const evoConfig = await getEvolutionConfig(env);
+
+  if (evoConfig.enabled && !isTestOrMockPhone(phone)) {
+    if (esperarCliente && await frotaAtiva(env, evoConfig) && !(await clienteEmConversa(env, phone))) {
+      const naFila = await enfileirarAviso(env, phone, { tipo, textoFrota, textoEvolution, cloud });
+      if (naFila) return { success: true, provider: 'frota_fila', queued: true, phoneUsed: formatToWhatsAppNumber(phone) };
+    }
+    const frota = await enviarPelaFrota(env, phone, textoFrota, { evoBase: evoConfig });
+    if (frota.success) {
+      await recordWhatsAppSentSuccess(phone, tipo, env);
+      return frota;
+    }
+    if (!frota.semFrota) erros.push(frota.error);
+  }
+
+  if (evoConfig.enabled) {
+    const evoRes = await sendEvolutionTextMessage(phone, textoEvolution, env);
+    if (evoRes.success) {
+      await recordWhatsAppSentSuccess(phone, tipo, env);
+      return evoRes;
+    }
+    erros.push(`evolution: ${evoRes.error}`);
+  }
+
+  if (getCloudApiConfig(env).enabled && cloud) {
+    console.warn(`[WhatsApp] Chips e Evolution falharam (${tipo}). Usando a API oficial como reserva.`);
+    const res = await enviarCloudPorTipo(phone, tipo, cloud, env);
+    if (res.success) {
+      await recordWhatsAppSentSuccess(phone, tipo, env);
+      return res;
+    }
+    erros.push(`cloud_api: ${res.error || 'falha'}`);
+  }
+
+  return { success: false, error: erros.join(' | ') || 'Nenhum provedor de WhatsApp configurado (chips / Evolution / Cloud API).' };
+}
+
+/**
+ * Agendador (/api/cron/recover): manda os avisos da fila cujo prazo para o cliente chamar venceu.
+ * Mesma ordem de sempre — chips, Evolution antiga, API oficial.
+ */
+export async function processarFilaDaFrota(env = {}, { prazoMs = 20000 } = {}) {
+  const inicio = Date.now();
+  const supabase = getSupabaseEdgeFila(env);
+  if (!supabase) return { enviados: 0, falhas: 0 };
+  const vencidos = await avisosNaFila(supabase, { soVencidos: true });
+  let enviados = 0;
+  let falhas = 0;
+  for (const item of vencidos) {
+    // O que não couber no tempo fica na fila para o próximo agendamento.
+    if (Date.now() - inicio > prazoMs) break;
+    const v = item.valor;
+    // Tira antes de mandar: se este agendamento e o próximo se sobrepuserem, ninguém manda duas vezes.
+    await tirarDaFila(supabase, item.chave);
+    const r = await enviarComFrotaPrimeiro(v.telefone, v, env, { esperarCliente: false });
+    if (r.success) enviados += 1;
+    else { falhas += 1; console.warn(`[frota] Aviso da fila (${v.tipo}) não saiu:`, r.error); }
+  }
+  return { enviados, falhas };
+}
+
+/**
+ * Webhook do chip: o cliente acabou de escrever. Se havia aviso esperando por ele, sai agora como
+ * resposta na conversa que ELE abriu (o envio mais seguro que existe para o chip).
+ * @returns {Promise<number>} quantos avisos saíram
+ */
+export async function entregarFilaDoCliente(phone, env = {}) {
+  const supabase = getSupabaseEdgeFila(env);
+  if (!supabase) return 0;
+  const itens = await avisosNaFila(supabase, { telefone: phone });
+  let enviados = 0;
+  for (const item of itens) {
+    await tirarDaFila(supabase, item.chave);
+    const r = await enviarComFrotaPrimeiro(phone, item.valor, env, { esperarCliente: false });
+    if (r.success) enviados += 1;
+  }
+  return enviados;
+}
 
 /** Primeiro nome, porque nenhum template da Meta fica bem com nome completo. */
 const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0] || 'Cliente';
@@ -409,46 +514,23 @@ export const sendMusicReadyTemplate = async (phone, { customerName, honoreeName,
   const cfgSite = await lerConfigSite(env).catch(() => ({}));
   const supportPhone = normalizarNumeroWhatsapp(cfgSite?.whatsappSuporte) || WHATSAPP_SUPORTE_PADRAO;
 
-  let cloudError = '';
-  const cloudConfig = getCloudApiConfig(env);
-
-  // 1. Tenta envio oficial via Meta Cloud API Oficial com link do pedido
-  if (cloudConfig.enabled) {
-    console.log(`[WhatsApp] Tentando template de música pronta via Meta Cloud API Oficial para ${phone}...`);
-    const payload = {
-      cliente: primeiroNome(name),
-      homenageado: honoree,
-      link: url,
-    };
-    const res = await enviarMusicaProntaCloud(phone, payload, env);
-    if (res.success) {
-      await recordWhatsAppSentSuccess(phone, 'music_ready', env);
-      return res;
-    }
-    cloudError = res.error || 'falha';
-    console.warn(`[WhatsApp] Meta Cloud API não conseguiu enviar música pronta (${cloudError}). Tentando contingência via Evolution API...`);
-  }
-
-  // 2. Contingência / Envio via Evolution API (VPS própria) com mensagem de texto e link do pedido
-  const evoConfig = await getEvolutionConfig(env);
-  if (evoConfig.enabled) {
-    console.log(`[WhatsApp] Enviando aviso de música pronta via Evolution API para ${phone}...`);
-    const cleanSupport = normalizarNumeroWhatsapp(supportPhone) || WHATSAPP_SUPORTE_PADRAO;
-    const message = `${primeiroNome(name) ? `Oi, ${primeiroNome(name)}! ` : 'Oi! '}A música de ${honoree} ficou pronta. 🎧
+  const cleanSupport = normalizarNumeroWhatsapp(supportPhone) || WHATSAPP_SUPORTE_PADRAO;
+  const message = `${primeiroNome(name) ? `Oi, ${primeiroNome(name)}! ` : 'Oi! '}A música de ${honoree} ficou pronta. 🎧
 
 Gravei 2 versões, com arranjos diferentes, pra você escolher. Dá o play e ouça aqui:
 ${url}
 
-⚠️ *Esta é uma mensagem automática.* Caso precise de suporte ou queira falar conosco, chame o administrador no WhatsApp: https://wa.me/${cleanSupport}`;
-    const evoRes = await sendEvolutionTextMessage(phone, message, env);
-    if (evoRes.success) {
-      await recordWhatsAppSentSuccess(phone, 'music_ready', env);
-      return evoRes;
-    }
-    return { success: false, error: `${cloudError ? `cloud_api: ${cloudError} | ` : ''}evolution: ${evoRes.error}` };
-  }
+Qualquer coisa que precisar (ajustar a letra, mudar o ritmo, baixar), é só me responder por aqui.`;
+  const legacyMessage = `${message.split('\n\nQualquer coisa')[0]}
 
-  return { success: false, error: cloudError ? `cloud_api: ${cloudError}` : 'Nenhum provedor de WhatsApp configurado (Cloud API / Evolution).' };
+⚠️ *Esta é uma mensagem automática.* Caso precise de suporte ou queira falar conosco, chame o administrador no WhatsApp: https://wa.me/${cleanSupport}`;
+
+  return enviarComFrotaPrimeiro(phone, {
+    tipo: 'music_ready',
+    textoFrota: message,
+    textoEvolution: legacyMessage,
+    cloud: { cliente: primeiroNome(name), homenageado: honoree, link: url },
+  }, env);
 };
 
 /**
@@ -487,39 +569,14 @@ export const sendPaymentApprovedTemplate = async (phone, { customerName, honoree
   const v2 = urls[1] ? buildAudioDownloadLink(urls[1], `NS-Music-${honoree}-Versao-2.mp3`) : v1;
   const orderId = orderData?.id || orderData?.orderNumber || (url.match(/orderId=([^&]+)/)?.[1]) || '';
 
-  let cloudError = '';
-  const cloudConfig = getCloudApiConfig(env);
-  if (cloudConfig.enabled) {
-    console.log(`[WhatsApp] Tentando template de pagamento aprovado via Meta Cloud API Oficial para ${phone}...`);
-    const res = await enviarPagamentoConfirmadoCloud(phone, {
-      cliente: primeiroNome(name),
-      homenageado: honoree,
-      link: url,
-      orderId,
-      audio1: v1,
-      audio2: v2,
-    }, env);
-    if (res.success) {
-      await recordWhatsAppSentSuccess(phone, 'payment', env);
-      return res;
-    }
-    cloudError = res.error || 'falha';
-    console.warn(`[WhatsApp] Meta Cloud API não conseguiu enviar pagamento aprovado (${cloudError}). Tentando contingência via Evolution API...`);
-  }
+  const audiosList = urls
+    .map((link, idx) => `🎵 *Download Direto - Versão ${idx + 1}:*\n${buildAudioDownloadLink(link, `NS-Music-${honoree}-Versao-${idx + 1}.mp3`)}`)
+    .join('\n\n');
+  const videoBlock = hasVideoAccess
+    ? `\n\n🎬 *Vídeo Homenagem:* O vídeo também está liberado! É só enviar de 10 a 20 fotos nessa mesma página que sincronizamos com a música. 📸`
+    : `\n\n🎬 *Deseja transformar em Vídeo?* Dá pra transformar em um lindo vídeo emocionante com as fotos de ${honoree} por apenas R$ 6,90 nessa mesma página.`;
 
-  // Contingência / Envio via Evolution API (VPS própria)
-  const evoConfig = await getEvolutionConfig(env);
-  if (evoConfig.enabled) {
-    console.log(`[WhatsApp] Enviando confirmação de pagamento via Evolution API para ${phone}...`);
-    const audiosList = urls
-      .map((link, idx) => `🎵 *Download Direto - Versão ${idx + 1}:*\n${buildAudioDownloadLink(link, `NS-Music-${honoree}-Versao-${idx + 1}.mp3`)}`)
-      .join('\n\n');
-    const userHasVideo = Boolean(hasVideoAccess);
-    const videoBlock = userHasVideo
-      ? `\n\n🎬 *Vídeo Homenagem:* O vídeo também está liberado! É só enviar de 10 a 20 fotos nessa mesma página que sincronizamos com a música. 📸`
-      : `\n\n🎬 *Deseja transformar em Vídeo?* Dá pra transformar em um lindo vídeo emocionante com as fotos de ${honoree} por apenas R$ 6,90 nessa mesma página.`;
-
-    const message = `${primeiroNome(name) ? `Olá, ${primeiroNome(name)}! ` : 'Olá! '}Seu pagamento foi confirmado com sucesso! 🎉 A música de *${honoree}* está 100% liberada.
+  const message = `${primeiroNome(name) ? `Olá, ${primeiroNome(name)}! ` : 'Olá! '}Seu pagamento foi confirmado com sucesso! 🎉 A música de *${honoree}* está 100% liberada.
 
 ${audiosList ? `${audiosList}\n\n` : ''}📱 *Acessar página completa do seu pedido:*
 ${url}${videoBlock}
@@ -528,15 +585,19 @@ ${url}${videoBlock}
 
 Qualquer dúvida ou se precisar de alguma coisa, é só me chamar por aqui! Muito obrigado pela confiança! 💜`;
 
-    const evoRes = await sendEvolutionTextMessage(phone, message, env);
-    if (evoRes.success) {
-      await recordWhatsAppSentSuccess(phone, 'payment', env);
-      return evoRes;
-    }
-    return { success: false, error: `${cloudError ? `cloud_api: ${cloudError} | ` : ''}evolution: ${evoRes.error}` };
-  }
-
-  return { success: false, error: cloudError ? `cloud_api: ${cloudError}` : 'Nenhum provedor de WhatsApp configurado (Cloud API / Evolution).' };
+  return enviarComFrotaPrimeiro(phone, {
+    tipo: 'payment',
+    textoFrota: message,
+    textoEvolution: message,
+    cloud: {
+      cliente: primeiroNome(name),
+      homenageado: honoree,
+      link: url,
+      orderId,
+      audio1: v1,
+      audio2: v2,
+    },
+  }, env);
 };
 
 /**
