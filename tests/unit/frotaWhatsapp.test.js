@@ -4,6 +4,7 @@ import {
 } from '@/lib/frotaWhatsapp';
 import { referenciaDePedido, confirmaGravar, mensagemParaAdm } from '@/lib/atendimentoChip';
 import { lerMensagemDoChip } from '@/app/api/whatsapp/frota/webhook/[segredo]/route';
+import { textoMusicaPronta, textoPagamentoAprovado } from '@/lib/avisosVariados';
 
 const chip = (id, extra = {}) => ({ id, apelido: id, ligado: true, aquecendo: false, limiteDia: 100, ...extra });
 
@@ -47,7 +48,7 @@ describe('normalizarFrota', () => {
     const f = normalizarFrota({ segredo: 'x', chips: [{ id: 'abc12345', limiteDia: '9999', apelido: '  Chip 1  ' }, { id: '../x' }] });
     expect(f.segredo).toBe('');
     expect(f.chips).toHaveLength(1);
-    expect(f.chips[0]).toMatchObject({ id: 'abc12345', apelido: 'Chip 1', limiteDia: 1000, ligado: true, instanceName: 'nsmusic-chip-abc12345' });
+    expect(f.chips[0]).toMatchObject({ id: 'abc12345', apelido: 'Chip 1', limiteDia: 5000, ligado: true, instanceName: 'nsmusic-chip-abc12345' });
   });
 });
 
@@ -97,5 +98,23 @@ describe('lerMensagemDoChip', () => {
   it('marca foto sem legenda (comprovante) e mensagem do dono', () => {
     const m = lerMensagemDoChip(corpo({ id: '2', remoteJid: '5594981262610@s.whatsapp.net', fromMe: true }, { imageMessage: {} }));
     expect(m).toMatchObject({ fromMe: true, temImagem: true, texto: '' });
+  });
+});
+
+describe('avisos variados', () => {
+  it('sempre levam o link e variam entre clientes', () => {
+    const textos = new Set();
+    for (let i = 0; i < 40; i += 1) {
+      const t = textoMusicaPronta({ nome: 'Ana', homenageado: 'Maria', url: 'https://x/entrega?orderId=1' });
+      expect(t).toContain('https://x/entrega?orderId=1');
+      textos.add(t);
+    }
+    expect(textos.size).toBeGreaterThan(10);
+  });
+  it('pagamento aprovado mantém os links de download e da página', () => {
+    const t = textoPagamentoAprovado({ nome: 'Ana', homenageado: 'Maria', url: 'https://x/p', downloads: ['https://x/d1', 'https://x/d2'], temVideo: true });
+    expect(t).toContain('https://x/d1');
+    expect(t).toContain('https://x/d2');
+    expect(t).toContain('https://x/p');
   });
 });

@@ -6,6 +6,7 @@ import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from
 import { enviarMusicaProntaCloud, enviarPagamentoConfirmadoCloud, getCloudApiConfig } from './whatsappCloudApi.js';
 import { enviarPelaFrota, responderPeloChip, presencaPeloChip, frotaAtiva, clienteEmConversa, enfileirarAviso, avisosNaFila, tirarDaFila } from './frotaWhatsapp.js';
 import { getSupabaseEdge as getSupabaseEdgeFila } from './supabase-edge.js';
+import { textoMusicaPronta, textoPagamentoAprovado } from './avisosVariados.js';
 
 export { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink };
 
@@ -527,7 +528,7 @@ Qualquer coisa que precisar (ajustar a letra, mudar o ritmo, baixar), é só me 
 
   return enviarComFrotaPrimeiro(phone, {
     tipo: 'music_ready',
-    textoFrota: message,
+    textoFrota: textoMusicaPronta({ nome: primeiroNome(customerName || ''), homenageado: honoree, url }),
     textoEvolution: legacyMessage,
     cloud: { cliente: primeiroNome(name), homenageado: honoree, link: url },
   }, env);
@@ -587,7 +588,13 @@ Qualquer dúvida ou se precisar de alguma coisa, é só me chamar por aqui! Muit
 
   return enviarComFrotaPrimeiro(phone, {
     tipo: 'payment',
-    textoFrota: message,
+    textoFrota: textoPagamentoAprovado({
+      nome: primeiroNome(customerName || ''),
+      homenageado: honoree,
+      url,
+      downloads: urls.map((link, idx) => buildAudioDownloadLink(link, `NS-Music-${honoree}-Versao-${idx + 1}.mp3`)),
+      temVideo: Boolean(hasVideoAccess),
+    }),
     textoEvolution: message,
     cloud: {
       cliente: primeiroNome(name),

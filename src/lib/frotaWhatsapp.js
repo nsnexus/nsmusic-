@@ -22,7 +22,9 @@ import { tempoDigitando } from './humanizar.js';
 
 export const CHAVE_FROTA = 'whatsapp_frota';
 export const MAX_CHIPS = 12;
-export const LIMITE_DIA_PADRAO = 120;
+// Sem teto prático por padrão (decisão do dono 17/12/2026: prefere arriscar o chip a pagar a Meta).
+// O limite e o aquecimento continuam no painel para quem quiser usar.
+export const LIMITE_DIA_PADRAO = 1000;
 export const LIMITE_AQUECENDO = 20;
 const PREFIXO_INSTANCIA = 'nsmusic-chip-';
 const CACHE_ESTADO_MS = 60 * 1000;
@@ -57,7 +59,7 @@ export function normalizarChip(c) {
     apiKey: typeof v.apiKey === 'string' ? v.apiKey.trim() : '',
     ligado: v.ligado !== false,
     aquecendo: v.aquecendo === true,
-    limiteDia: Number.isFinite(limite) && limite > 0 ? Math.min(limite, 1000) : LIMITE_DIA_PADRAO,
+    limiteDia: Number.isFinite(limite) && limite > 0 ? Math.min(limite, 5000) : LIMITE_DIA_PADRAO,
     numero: String(v.numero || '').replace(/\D/g, '').slice(0, 15),
     criadoEm: typeof v.criadoEm === 'string' ? v.criadoEm : new Date().toISOString(),
   };

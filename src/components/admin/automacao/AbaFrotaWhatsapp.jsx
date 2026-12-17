@@ -41,7 +41,7 @@ function Chip({ chip, ocupado, onSalvar, onConectar, onRemover }) {
       <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <div>
           <label htmlFor={`limite-${chip.id}`} style={estilos.rotulo}>Limite por dia (fora do aquecimento)</label>
-          <input id={`limite-${chip.id}`} type="number" min={1} max={1000} value={limite} onChange={(e) => setLimite(e.target.value)} style={{ ...estilos.campo, width: '120px' }} />
+          <input id={`limite-${chip.id}`} type="number" min={1} max={5000} value={limite} onChange={(e) => setLimite(e.target.value)} style={{ ...estilos.campo, width: '120px' }} />
         </div>
         <button type="button" style={estilos.botao} disabled={ocupado || limite === String(chip.limiteDia)} onClick={() => onSalvar(chip.id, { limiteDia: Number(limite) })}>Salvar limite</button>
       </div>
@@ -170,7 +170,7 @@ export default function AbaFrotaWhatsapp() {
             <input id="apelido-chip" value={apelido} onChange={(e) => setApelido(e.target.value)} maxLength={40} style={{ ...estilos.campo, flex: '1 1 220px' }} />
             <button type="button" style={estilos.botaoPrimario} disabled={ocupado} onClick={adicionar}>{ocupado ? 'Aguarde...' : 'Adicionar e conectar'}</button>
           </div>
-          <p style={{ ...estilos.mudo, margin: '10px 0 0' }}>Chip novo começa aquecendo (até 20 envios por dia). Depois de uns 5 a 7 dias conversando normalmente, desmarque “Aquecendo”.</p>
+          <p style={{ ...estilos.mudo, margin: '10px 0 0' }}>Chip novo entra sem limite. Se quiser poupar um chip, marque “Aquecendo” (até 20 envios por dia) ou baixe o limite por dia.</p>
         </div>
       )}
     </div>

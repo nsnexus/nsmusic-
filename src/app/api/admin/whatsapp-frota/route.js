@@ -81,9 +81,9 @@ export async function POST(req) {
       if (frota.chips.length >= MAX_CHIPS) {
         return NextResponse.json({ error: `A frota já tem o máximo de ${MAX_CHIPS} chips.` }, { status: 400 });
       }
-      // Chip novo entra AQUECENDO (teto baixo por dia) — número recém-ativado mandando muito é o que
-      // mais leva restrição. O dono desliga o aquecimento no painel depois de alguns dias.
-      const chip = normalizarChip({ id: gerarIdChip(), apelido: String(body?.apelido || ''), ligado: true, aquecendo: true });
+      // Chip novo entra sem teto (o dono prefere trocar chip banido a pagar a API oficial). O
+      // aquecimento (até 20 por dia) fica como opção no painel.
+      const chip = normalizarChip({ id: gerarIdChip(), apelido: String(body?.apelido || ''), ligado: true, aquecendo: false });
       frota.chips.push(chip);
       await salvarFrota(supabase, frota);
       const r = await conectarChip(ctx, chip, evoBase, urlDoWebhook(frota, chip.id));
@@ -108,7 +108,7 @@ export async function POST(req) {
       if (typeof body.aquecendo === 'boolean') chip.aquecendo = body.aquecendo;
       if (body.limiteDia !== undefined) {
         const n = Number.parseInt(body.limiteDia, 10);
-        if (!Number.isFinite(n) || n < 1 || n > 1000) return NextResponse.json({ error: 'Limite por dia deve ficar entre 1 e 1000.' }, { status: 400 });
+        if (!Number.isFinite(n) || n < 1 || n > 5000) return NextResponse.json({ error: 'Limite por dia deve ficar entre 1 e 5000.' }, { status: 400 });
         chip.limiteDia = n;
       }
       if (typeof body.apelido === 'string' && body.apelido.trim()) chip.apelido = body.apelido.trim().slice(0, 40);
