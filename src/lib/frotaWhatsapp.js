@@ -1,0 +1,560 @@
+// Frota de chips do WhatsApp (API não oficial, Evolution por QR code) — pedido do dono 17/12/2026.
+//
+// Por quê: a API oficial da Meta custou ~R$ 4 mil entre 20/11 e 08/12/2026 e o dono quer cortá-la.
+// Em vez de um número só (que já foi suspenso duas vezes e derruba tudo junto), vários chips:
+//   - cada cliente fica PRESO a um chip (a conversa não pula de número);
+//   - cliente novo vai para o chip ligado e conectado que menos mandou hoje;
+//   - cada chip tem teto de envios por dia (menor enquanto está "aquecendo");
+//   - se o chip do cliente cair, tenta o próximo; a API oficial só entra quando a frota inteira falha
+//     (quem decide isso é quem chama — ver src/lib/whatsapp.js).
+//
+// Mora na tabela `config`:
+//   whatsapp_frota                → { segredo, chips: [...] } (configuração do painel)
+//   frota_cliente_<telefone>      → { chipId, at } (a que chip o cliente pertence)
+//   frota_uso_<chipId>_<AAAA-MM-DD> → { enviados } (quantos envios automáticos o chip fez no dia, BRT)
+//
+// Este módulo não importa src/lib/whatsapp.js (que importa este): endereço e chave global da
+// Evolution chegam por parâmetro.
+
+import { getSupabaseEdge } from './supabase-edge.js';
+import { formatToWhatsAppNumber } from './whatsappTemplates.js';
+import { tempoDigitando } from './humanizar.js';
+
+export const CHAVE_FROTA = 'whatsapp_frota';
+export const MAX_CHIPS = 12;
+// Sem teto prático por padrão (decisão do dono 17/12/2026: prefere arriscar o chip a pagar a Meta).
+// O limite e o aquecimento continuam no painel para quem quiser usar.
+export const LIMITE_DIA_PADRAO = 1000;
+export const LIMITE_AQUECENDO = 20;
+const PREFIXO_INSTANCIA = 'nsmusic-chip-';
+const CACHE_ESTADO_MS = 60 * 1000;
+
+const estadosEmCache = new Map(); // instanceName → { estado, em }
+
+function idValido(id) {
+  return /^[a-z0-9]{4,16}$/.test(String(id || ''));
+}
+
+export function gerarIdChip() {
+  const bytes = new Uint8Array(5);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 8);
+}
+
+export function gerarSegredoFrota() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function normalizarChip(c) {
+  const v = c && typeof c === 'object' ? c : {};
+  const id = idValido(v.id) ? String(v.id) : '';
+  if (!id) return null;
+  const limite = Number.parseInt(v.limiteDia, 10);
+  return {
+    id,
+    apelido: String(v.apelido || '').trim().slice(0, 40) || `Chip ${id.slice(0, 4)}`,
+    instanceName: `${PREFIXO_INSTANCIA}${id}`,
+    apiKey: typeof v.apiKey === 'string' ? v.apiKey.trim() : '',
+    ligado: v.ligado !== false,
+    aquecendo: v.aquecendo === true,
+    limiteDia: Number.isFinite(limite) && limite > 0 ? Math.min(limite, 5000) : LIMITE_DIA_PADRAO,
+    numero: String(v.numero || '').replace(/\D/g, '').slice(0, 15),
+    criadoEm: typeof v.criadoEm === 'string' ? v.criadoEm : new Date().toISOString(),
+  };
+}
+
+export function normalizarFrota(valor) {
+  const v = valor && typeof valor === 'object' ? valor : {};
+  const chips = (Array.isArray(v.chips) ? v.chips : []).map(normalizarChip).filter(Boolean).slice(0, MAX_CHIPS);
+  return {
+    segredo: /^[a-f0-9]{32,64}$/.test(String(v.segredo || '')) ? String(v.segredo) : '',
+    chips,
+  };
+}
+
+/** Teto de envios automáticos do chip hoje. */
+export function limiteDoChip(chip) {
+  return chip.aquecendo ? Math.min(chip.limiteDia, LIMITE_AQUECENDO) : chip.limiteDia;
+}
+
+/** Dia corrente em Brasília (AAAA-MM-DD). */
+export function diaBr(agora = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora);
+}
+
+/**
+ * Telefone em uma forma só, para as chaves da tabela `config`. O pedido guarda "94 98126-2610" e o
+ * WhatsApp avisa "559481262610@s.whatsapp.net" (conta antiga, sem o 9): os dois têm de cair na mesma
+ * chave, senão a fila e o vínculo do cliente com o chip não se encontram.
+ */
+export function telefoneCanonico(telefone) {
+  const n = String(formatToWhatsAppNumber(telefone) || '').replace(/\D/g, '');
+  // Celular brasileiro sem o 9 (55 + DDD + 8 dígitos começando em 6-9): põe o 9.
+  if (n.length === 12 && n.startsWith('55') && /[6-9]/.test(n[4])) return `${n.slice(0, 4)}9${n.slice(4)}`;
+  return n;
+}
+
+export function chaveCliente(telefone) {
+  return `frota_cliente_${telefoneCanonico(telefone)}`;
+}
+
+export function chaveUso(chipId, dia) {
+  return `frota_uso_${chipId}_${dia}`;
+}
+
+/**
+ * Em que ordem tentar os chips para este cliente (função pura, testada).
+ *   1. o chip a que ele já pertence, se estiver ligado, conectado e abaixo do teto;
+ *   2. os outros chips ligados, conectados e abaixo do teto, do que menos mandou hoje ao que mais mandou.
+ * Chip desligado, desconectado ou no teto do dia fica fora.
+ *
+ * @param {{chips: object[], estados: Record<string,string>, uso: Record<string,number>, vinculoChipId?: string}} p
+ */
+export function ordemDosChips({ chips, estados = {}, uso = {}, vinculoChipId = '' }) {
+  const disponiveis = (chips || []).filter((c) => c.ligado
+    && estados[c.id] === 'open'
+    && (uso[c.id] || 0) < limiteDoChip(c));
+  const vinculado = disponiveis.find((c) => c.id === vinculoChipId);
+  const resto = disponiveis
+    .filter((c) => c.id !== vinculoChipId)
+    .sort((a, b) => ((uso[a.id] || 0) / limiteDoChip(a)) - ((uso[b.id] || 0) / limiteDoChip(b)));
+  return vinculado ? [vinculado, ...resto] : resto;
+}
+
+/** Variantes do número para envio: com e sem o 9 do celular (contas antigas sem o 9). */
+export function variantesDoNumero(telefone) {
+  const n = formatToWhatsAppNumber(telefone);
+  if (!n) return [];
+  const lista = [n];
+  if (n.startsWith('55') && n.length === 13 && n[4] === '9') lista.push(`${n.slice(0, 4)}${n.slice(5)}`);
+  return lista;
+}
+
+export function evolutionDoChip(base, chip) {
+  return {
+    baseUrl: String(base?.baseUrl || '').replace(/\/$/, ''),
+    apiKey: chip.apiKey || base?.token || '',
+    chaveGlobal: base?.token || '',
+    instanceName: chip.instanceName,
+  };
+}
+
+async function chamar(evo, caminho, { method = 'POST', body, chave, timeoutMs = 15000 } = {}) {
+  const res = await fetch(`${evo.baseUrl}${caminho}`, {
+    method,
+    headers: { apikey: chave || evo.apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const json = await res.json().catch(() => null);
+  return { ok: res.ok, status: res.status, json };
+}
+
+export async function estadoDoChip(evo, { usarCache = true } = {}) {
+  const emCache = estadosEmCache.get(evo.instanceName);
+  if (usarCache && emCache && Date.now() - emCache.em < CACHE_ESTADO_MS) return emCache.estado;
+  let estado = 'erro';
+  try {
+    const r = await chamar(evo, `/instance/connectionState/${evo.instanceName}`, { method: 'GET', timeoutMs: 8000 });
+    if (r.status === 404) estado = 'inexistente';
+    else if (r.ok) estado = String(r.json?.instance?.state || r.json?.state || 'desconhecido');
+  } catch (e) {
+    estado = 'erro';
+  }
+  estadosEmCache.set(evo.instanceName, { estado, em: Date.now() });
+  return estado;
+}
+
+function marcarCaido(evo) {
+  estadosEmCache.set(evo.instanceName, { estado: 'falhou', em: Date.now() });
+}
+
+export async function carregarFrota(env = {}) {
+  const supabase = getSupabaseEdge(env);
+  if (!supabase) return { supabase: null, frota: normalizarFrota(null) };
+  const { data, error } = await supabase.from('config').select('valor').eq('chave', CHAVE_FROTA).maybeSingle();
+  if (error) throw new Error('Falha ao ler a frota de chips.');
+  return { supabase, frota: normalizarFrota(data?.valor) };
+}
+
+export async function salvarFrota(supabase, frota) {
+  const { error } = await supabase.from('config').upsert({ chave: CHAVE_FROTA, valor: normalizarFrota(frota), updated_at: new Date().toISOString() });
+  if (error) throw new Error('Falha ao salvar a frota de chips.');
+}
+
+export async function lerUsoDoDia(supabase, chips, dia = diaBr()) {
+  const uso = {};
+  if (!chips.length) return uso;
+  const chaves = chips.map((c) => chaveUso(c.id, dia));
+  const { data } = await supabase.from('config').select('chave, valor').in('chave', chaves);
+  for (const linha of data || []) {
+    const id = String(linha.chave).slice('frota_uso_'.length).split('_')[0];
+    uso[id] = Number(linha?.valor?.enviados) || 0;
+  }
+  return uso;
+}
+
+// Contador aproximado: duas mensagens no mesmo milissegundo podem contar como uma. Serve de teto de
+// segurança contra rajada, não de cobrança — não justifica uma transação a cada envio.
+async function somarUso(supabase, chipId, dia = diaBr()) {
+  try {
+    const chave = chaveUso(chipId, dia);
+    const { data } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
+    const enviados = (Number(data?.valor?.enviados) || 0) + 1;
+    await supabase.from('config').upsert({ chave, valor: { enviados }, updated_at: new Date().toISOString() });
+  } catch (e) {
+    console.warn('[frota] Não deu para somar o uso do chip:', e?.message);
+  }
+}
+
+export async function lerVinculo(supabase, telefone) {
+  try {
+    const { data } = await supabase.from('config').select('valor').eq('chave', chaveCliente(telefone)).maybeSingle();
+    return String(data?.valor?.chipId || '');
+  } catch (e) {
+    return '';
+  }
+}
+
+export async function gravarVinculo(supabase, telefone, chipId) {
+  try {
+    await supabase.from('config').upsert({ chave: chaveCliente(telefone), valor: { chipId, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
+  } catch (e) {
+    console.warn('[frota] Não deu para gravar a que chip o cliente pertence:', e?.message);
+  }
+}
+
+// A Evolution pode avisar no webhook, como "fromMe", a mensagem que o PRÓPRIO robô mandou. Sem
+// distinguir, cada resposta da IA pausaria a IA (o webhook entende fromMe como "o dono assumiu").
+// Guardamos os ids das últimas mensagens do robô por cliente.
+function chaveEco(telefone) {
+  return `frota_eco_${telefoneCanonico(telefone)}`;
+}
+
+async function anotarEco(supabase, telefone, idMensagem) {
+  if (!idMensagem) return;
+  try {
+    const { data } = await supabase.from('config').select('valor').eq('chave', chaveEco(telefone)).maybeSingle();
+    const ids = [idMensagem, ...(Array.isArray(data?.valor?.ids) ? data.valor.ids : [])].slice(0, 15);
+    await supabase.from('config').upsert({ chave: chaveEco(telefone), valor: { ids }, updated_at: new Date().toISOString() });
+  } catch (e) {
+    console.warn('[frota] Não deu para anotar a mensagem do robô:', e?.message);
+  }
+}
+
+/** Esta mensagem "fromMe" foi o robô que mandou? */
+export async function foiORobo(supabase, telefone, idMensagem) {
+  if (!idMensagem) return false;
+  try {
+    const { data } = await supabase.from('config').select('valor').eq('chave', chaveEco(telefone)).maybeSingle();
+    return Array.isArray(data?.valor?.ids) && data.valor.ids.includes(idMensagem);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function enviarTextoNoChip(evo, telefone, texto) {
+  let erro = '';
+  for (const numero of variantesDoNumero(telefone)) {
+    try {
+      const delay = Math.min(tempoDigitando(texto), 3500);
+      const r = await chamar(evo, `/message/sendText/${evo.instanceName}`, { body: { number: numero, text: texto, delay }, timeoutMs: 14000 + delay });
+      if (r.ok) return { ok: true, numero, idMensagem: String(r.json?.key?.id || '') };
+      erro = String(r.json?.response?.message || r.json?.message || `HTTP ${r.status}`).slice(0, 200);
+    } catch (e) {
+      erro = e?.message || 'falha de rede';
+    }
+  }
+  return { ok: false, erro };
+}
+
+/**
+ * Manda um texto para o cliente pela frota.
+ * @param {object} env
+ * @param {string} telefone
+ * @param {string} texto
+ * @param {{evoBase: {baseUrl: string, token: string}}} opcoes endereço e chave global da Evolution
+ * @returns {Promise<{success: boolean, provider?: string, chipId?: string, phoneUsed?: string, error?: string, semFrota?: boolean}>}
+ *   `semFrota: true` quando não há chip ligado — quem chama segue com o fluxo antigo.
+ */
+export async function enviarPelaFrota(env, telefone, texto, { evoBase } = {}) {
+  if (!evoBase?.baseUrl || !evoBase?.token) return { success: false, semFrota: true, error: 'Evolution não configurada.' };
+  let ctx;
+  try {
+    ctx = await carregarFrota(env);
+  } catch (e) {
+    return { success: false, semFrota: true, error: e.message };
+  }
+  const { supabase, frota } = ctx;
+  const ligados = frota.chips.filter((c) => c.ligado);
+  if (!supabase || !ligados.length) return { success: false, semFrota: true, error: 'Nenhum chip ligado na frota.' };
+
+  const estados = {};
+  await Promise.all(ligados.map(async (c) => { estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c)); }));
+  const [uso, vinculoChipId] = await Promise.all([lerUsoDoDia(supabase, ligados), lerVinculo(supabase, telefone)]);
+  const ordem = ordemDosChips({ chips: ligados, estados, uso, vinculoChipId });
+  if (!ordem.length) return { success: false, error: 'Todos os chips da frota estão desconectados ou no limite do dia.' };
+
+  const erros = [];
+  for (const chip of ordem) {
+    const evo = evolutionDoChip(evoBase, chip);
+    const r = await enviarTextoNoChip(evo, telefone, texto);
+    if (r.ok) {
+      await Promise.all([
+        somarUso(supabase, chip.id),
+        chip.id !== vinculoChipId ? gravarVinculo(supabase, telefone, chip.id) : null,
+        anotarEco(supabase, telefone, r.idMensagem),
+      ]);
+      return { success: true, provider: 'frota', chipId: chip.id, phoneUsed: r.numero };
+    }
+    marcarCaido(evo);
+    erros.push(`${chip.apelido}: ${r.erro}`);
+    console.warn(`[frota] Chip ${chip.apelido} não conseguiu enviar; tentando o próximo.`);
+  }
+  return { success: false, error: `frota: ${erros.join(' | ')}` };
+}
+
+/**
+ * Qual chip atende este cliente agora (para o botão "Receber pelo WhatsApp" e para respostas).
+ * Grava o vínculo quando ele ainda não tinha chip.
+ */
+export async function chipDoCliente(env, telefone, { evoBase } = {}) {
+  const { supabase, frota } = await carregarFrota(env);
+  const ligados = frota.chips.filter((c) => c.ligado && c.numero);
+  if (!supabase || !ligados.length || !evoBase?.baseUrl) return null;
+  const estados = {};
+  await Promise.all(ligados.map(async (c) => { estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c)); }));
+  const [uso, vinculoChipId] = await Promise.all([lerUsoDoDia(supabase, ligados), telefone ? lerVinculo(supabase, telefone) : '']);
+  const [chip] = ordemDosChips({ chips: ligados, estados, uso, vinculoChipId });
+  if (!chip) return null;
+  if (telefone && chip.id !== vinculoChipId) await gravarVinculo(supabase, telefone, chip.id);
+  return chip;
+}
+
+// ---------- Conexão (painel) ----------
+
+/** Cria a instância do chip (se faltar), aponta o webhook e devolve o QR code. */
+export async function conectarChip({ supabase, frota }, chip, evoBase, webhookUrl) {
+  const evo = evolutionDoChip(evoBase, chip);
+  let estado = await estadoDoChip(evo, { usarCache: false });
+  let qr = null;
+
+  if (estado === 'inexistente') {
+    const criada = await chamar(evo, '/instance/create', {
+      chave: evo.chaveGlobal,
+      body: { instanceName: evo.instanceName, integration: 'WHATSAPP-BAILEYS', qrcode: true },
+      timeoutMs: 20000,
+    });
+    if (!criada.ok) {
+      return { ok: false, erro: criada.status === 401 || criada.status === 403
+        ? 'A chave da Evolution salva no site não tem permissão para criar instâncias.'
+        : `A Evolution recusou a criação do chip (HTTP ${criada.status}).` };
+    }
+    const token = typeof criada.json?.hash === 'string' ? criada.json.hash : criada.json?.hash?.apikey;
+    if (token) {
+      const alvo = frota.chips.find((c) => c.id === chip.id);
+      if (alvo) alvo.apiKey = token;
+      await salvarFrota(supabase, frota);
+      evo.apiKey = token;
+    }
+    qr = criada.json?.qrcode?.base64 || null;
+    estado = 'connecting';
+  }
+
+  const eventos = ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'];
+  let wh = await chamar(evo, `/webhook/set/${evo.instanceName}`, {
+    body: { webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: eventos } },
+  });
+  if (!wh.ok) {
+    wh = await chamar(evo, `/webhook/set/${evo.instanceName}`, {
+      body: { enabled: true, url: webhookUrl, webhook_by_events: false, webhook_base64: false, events: eventos },
+    });
+  }
+
+  if (estado !== 'open' && !qr) {
+    const con = await chamar(evo, `/instance/connect/${evo.instanceName}`, { method: 'GET' });
+    qr = con.json?.base64 || con.json?.qrcode?.base64 || null;
+  }
+  estadosEmCache.delete(evo.instanceName);
+  return { ok: true, estado, qr, webhookOk: wh.ok };
+}
+
+/** Número que o chip usa (depois de conectado), para montar o link wa.me. */
+export async function numeroDoChip(evo) {
+  try {
+    const r = await chamar(evo, `/instance/fetchInstances?instanceName=${encodeURIComponent(evo.instanceName)}`, { method: 'GET', chave: evo.chaveGlobal, timeoutMs: 8000 });
+    const item = Array.isArray(r.json) ? r.json[0] : r.json;
+    const jid = item?.ownerJid || item?.instance?.owner || item?.owner || '';
+    return String(jid).split('@')[0].replace(/\D/g, '');
+  } catch (e) {
+    return '';
+  }
+}
+
+export async function removerInstancia(evo) {
+  try {
+    await chamar(evo, `/instance/logout/${evo.instanceName}`, { method: 'DELETE', timeoutMs: 10000 });
+  } catch (e) { /* já desconectado */ }
+  try {
+    await chamar(evo, `/instance/delete/${evo.instanceName}`, { method: 'DELETE', chave: evo.chaveGlobal, timeoutMs: 10000 });
+  } catch (e) {
+    console.warn('[frota] Não deu para apagar a instância na Evolution:', e?.message);
+  }
+  estadosEmCache.delete(evo.instanceName);
+}
+
+/**
+ * Resposta dentro de uma conversa (o cliente escreveu para o chip): sai pelo chip a que ele
+ * pertence, se esse chip estiver ligado e conectado. Não conta no teto do dia nem troca de chip —
+ * resposta a quem chamou é o envio de menor risco, e pular de número no meio da conversa confunde.
+ * @returns {Promise<{success: boolean, provider?: string, chipId?: string, phoneUsed?: string, error?: string, semChip?: boolean}>}
+ *   `semChip: true` quando o cliente não tem chip disponível — quem chama usa o número antigo.
+ */
+export async function responderPeloChip(env, telefone, texto, { evoBase } = {}) {
+  if (!evoBase?.baseUrl || !evoBase?.token) return { success: false, semChip: true };
+  try {
+    const { supabase, frota } = await carregarFrota(env);
+    if (!supabase) return { success: false, semChip: true };
+    const chipId = await lerVinculo(supabase, telefone);
+    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    if (!chip) return { success: false, semChip: true };
+    const evo = evolutionDoChip(evoBase, chip);
+    if ((await estadoDoChip(evo)) !== 'open') return { success: false, semChip: true };
+    const r = await enviarTextoNoChip(evo, telefone, texto);
+    if (r.ok) {
+      await anotarEco(supabase, telefone, r.idMensagem);
+      return { success: true, provider: 'frota', chipId: chip.id, phoneUsed: r.numero };
+    }
+    marcarCaido(evo);
+    return { success: false, semChip: true, error: r.erro };
+  } catch (e) {
+    return { success: false, semChip: true, error: e?.message };
+  }
+}
+
+/** Presença ("digitando…") pelo chip do cliente, quando ele tem um. Devolve false se não tem. */
+export async function presencaPeloChip(env, telefone, presenca, { evoBase } = {}) {
+  try {
+    const { supabase, frota } = await carregarFrota(env);
+    if (!supabase || !evoBase?.baseUrl) return false;
+    const chipId = await lerVinculo(supabase, telefone);
+    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    if (!chip) return false;
+    const evo = evolutionDoChip(evoBase, chip);
+    const [numero] = variantesDoNumero(telefone);
+    if (!numero) return false;
+    await chamar(evo, `/chat/sendPresence/${evo.instanceName}`, { body: { number: numero, presence: presenca, delay: 1200 }, timeoutMs: 4000 }).catch(() => {});
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// ---------- Fila: dar tempo de o cliente chamar primeiro ----------
+//
+// Escrever primeiro para quem nunca falou com o número é o que mais derruba chip. Por isso o aviso de
+// "música pronta" / "pagamento aprovado" não sai na hora: entra numa fila e o site mostra o botão
+// "Receber pelo WhatsApp" (abre conversa com o chip do cliente). Se o cliente chamar, o aviso sai
+// como RESPOSTA na conversa que ele abriu. Se não chamar em ESPERA_CLIENTE_MS, o agendador
+// (/api/cron/recover, a cada 15 min) manda assim mesmo. Decisão do dono em 17/12/2026 ("os dois").
+
+export const ESPERA_CLIENTE_MS = 10 * 60 * 1000;
+const PREFIXO_FILA = 'frota_fila_';
+const JANELA_CONVERSA_MS = 24 * 60 * 60 * 1000;
+
+export function chaveFila(telefone, tipo) {
+  return `${PREFIXO_FILA}${telefoneCanonico(telefone)}_${tipo}`;
+}
+
+/**
+ * A frota tem algum chip ligado E conectado? Só então vale segurar o aviso esperando o cliente chamar —
+ * com a frota toda fora, o aviso sai na hora pela reserva em vez de ficar parado na fila.
+ */
+export async function frotaAtiva(env, evoBase) {
+  try {
+    const { supabase, frota } = await carregarFrota(env);
+    const ligados = frota.chips.filter((c) => c.ligado && c.numero);
+    if (!supabase || !ligados.length || !evoBase?.baseUrl) return false;
+    for (const c of ligados) {
+      if ((await estadoDoChip(evolutionDoChip(evoBase, c))) === 'open') return true;
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** O cliente escreveu para um chip nas últimas 24 h? (então mandar agora é resposta, não abordagem) */
+export async function clienteEmConversa(env, telefone) {
+  const supabase = getSupabaseEdge(env);
+  if (!supabase) return false;
+  try {
+    const { data } = await supabase.from('config').select('valor').eq('chave', chaveCliente(telefone)).maybeSingle();
+    const em = Date.parse(data?.valor?.clienteEscreveuEm || '');
+    return !Number.isNaN(em) && Date.now() - em < JANELA_CONVERSA_MS;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Chamado pelo webhook do chip: este cliente pertence a este chip e acabou de escrever. */
+export async function registrarClienteEscreveu(supabase, telefone, chipId) {
+  try {
+    await supabase.from('config').upsert({
+      chave: chaveCliente(telefone),
+      valor: { chipId, at: new Date().toISOString(), clienteEscreveuEm: new Date().toISOString() },
+      updated_at: new Date().toISOString(),
+    });
+  } catch (e) {
+    console.warn('[frota] Não deu para registrar a mensagem do cliente:', e?.message);
+  }
+}
+
+/**
+ * Põe o aviso na fila. `cloud` guarda o que for preciso para a API oficial mandar o template, caso
+ * chips e Evolution falhem quando a fila for processada.
+ */
+export async function enfileirarAviso(env, telefone, { tipo, textoFrota, textoEvolution, cloud }) {
+  const supabase = getSupabaseEdge(env);
+  if (!supabase) return false;
+  const agora = Date.now();
+  try {
+    // Pagamento aprovado já leva o link da música: o "ficou pronta" pendente vira redundante.
+    if (tipo === 'payment') await supabase.from('config').delete().eq('chave', chaveFila(telefone, 'music_ready'));
+    const { error } = await supabase.from('config').upsert({
+      chave: chaveFila(telefone, tipo),
+      valor: {
+        telefone: telefoneCanonico(telefone),
+        tipo, textoFrota, textoEvolution, cloud,
+        criadoEm: new Date(agora).toISOString(),
+        enviarEm: new Date(agora + ESPERA_CLIENTE_MS).toISOString(),
+      },
+      updated_at: new Date(agora).toISOString(),
+    });
+    return !error;
+  } catch (e) {
+    console.warn('[frota] Não deu para pôr o aviso na fila:', e?.message);
+    return false;
+  }
+}
+
+export async function avisosNaFila(supabase, { telefone = '', soVencidos = false, limite = 30 } = {}) {
+  const padrao = telefone ? `${PREFIXO_FILA}${telefoneCanonico(telefone)}_%` : `${PREFIXO_FILA}%`;
+  const { data, error } = await supabase.from('config').select('chave, valor').like('chave', padrao).limit(limite);
+  if (error) return [];
+  const agora = Date.now();
+  return (data || [])
+    .filter((l) => l?.valor?.telefone && l?.valor?.textoFrota)
+    .filter((l) => !soVencidos || Date.parse(l.valor.enviarEm || '') <= agora)
+    .sort((a, b) => (a.valor.tipo === 'music_ready' ? -1 : 1) - (b.valor.tipo === 'music_ready' ? -1 : 1));
+}
+
+export async function tirarDaFila(supabase, chave) {
+  try {
+    await supabase.from('config').delete().eq('chave', chave);
+  } catch (e) {
+    console.warn('[frota] Não deu para tirar o aviso da fila:', e?.message);
+  }
+}

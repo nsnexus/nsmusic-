@@ -6,6 +6,7 @@ import { runAbandonedPixRecovery } from '@/lib/abandonedPixRecovery';
 import { executarAutomacao } from '@/lib/instagramAutomacao';
 import { executarPublicacao } from '@/lib/instagramPublicacao';
 import { executarDm } from '@/lib/dmAutomacao';
+import { processarFilaDaFrota } from '@/lib/whatsapp';
 
 export const runtime = 'edge';
 
@@ -55,6 +56,15 @@ async function handleRecover(req) {
     // Executa a régua de recuperação de PIX abandonado via Meta Cloud API Oficial
     const recoveryResult = await runAbandonedPixRecovery({ env });
 
+    // Avisos de música pronta / pagamento que esperavam o cliente chamar no chip (frota de
+    // WhatsApp). Os que venceram saem agora. Isolado: falha aqui não afeta o resto.
+    let filaWhatsapp = null;
+    try {
+      filaWhatsapp = await processarFilaDaFrota(env, { prazoMs: 18000 });
+    } catch (e) {
+      console.warn('[cron/recover] Erro na fila dos chips de WhatsApp:', e.message);
+    }
+
     // Instagram, de carona neste agendamento (a cada 15 min) porque o Cloudflare Pages não tem cron
     // próprio. Roda por último e isolado: uma falha aqui nunca pode atrapalhar a recuperação de PIX
     // acima. Com as automações desligadas no painel, cada uma sai na hora.
@@ -95,6 +105,7 @@ async function handleRecover(req) {
     return NextResponse.json({
       success: true,
       dm,
+      filaWhatsapp,
       referralRewardsReconciled,
       recovery: recoveryResult,
       instagram,

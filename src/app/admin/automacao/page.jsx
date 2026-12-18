@@ -9,6 +9,7 @@ import AbaAutomacao from '@/components/admin/automacao/AbaAutomacao';
 import AbaConexao from '@/components/admin/automacao/AbaConexao';
 import AbaPublicacoes from '@/components/admin/automacao/AbaPublicacoes';
 import AbaWhatsappAdm from '@/components/admin/automacao/AbaWhatsappAdm';
+import AbaFrotaWhatsapp from '@/components/admin/automacao/AbaFrotaWhatsapp';
 import AbaDirect from '@/components/admin/automacao/AbaDirect';
 
 const ABAS = [
@@ -17,6 +18,7 @@ const ABAS = [
   { id: 'direct', rotulo: 'Direct (DM)' },
   { id: 'publicacoes', rotulo: 'Publicações' },
   { id: 'whatsapp', rotulo: 'WhatsApp ADM' },
+  { id: 'frota', rotulo: 'Chips WhatsApp' },
   { id: 'conexao', rotulo: 'Conexão' },
 ];
 
@@ -101,6 +103,7 @@ export default function AdminAutomacaoPage() {
         {aba === 'direct' && <AbaDirect />}
         {aba === 'publicacoes' && <AbaPublicacoes />}
         {aba === 'whatsapp' && <AbaWhatsappAdm />}
+        {aba === 'frota' && <AbaFrotaWhatsapp />}
         {aba === 'conexao' && <AbaConexao />}
       </div>
     </div>

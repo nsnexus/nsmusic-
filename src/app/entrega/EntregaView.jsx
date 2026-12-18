@@ -37,6 +37,7 @@ import { trackFbPurchase } from '@/lib/metaPixel';
 import { isOrderFromMeta, isOrderFromTikTok } from '@/lib/trafficSource';
 import { seloRedes, SeloRedesEstilo } from '@/lib/deliveryPackages';
 import OfertaLivroInfantil from '@/components/delivery/OfertaLivroInfantil';
+import ReceberPeloWhatsapp from '@/components/delivery/ReceberPeloWhatsapp';
 import { useNovaVersaoGravando } from '@/components/delivery/useNovaVersaoGravando';
 import DeliveryExperience from '@/components/delivery/DeliveryExperience';
 import InAppBrowserBanner from '@/components/delivery/InAppBrowserBanner';
@@ -2209,6 +2210,7 @@ function EntregaContent() {
           onApproved={refreshDelivery}
           supportUrl={linkWhatsapp(whatsappSuporte, `Olá! Preciso de ajuda com o pedido ${activeOrder?.orderNumber || activeOrderId || orderId}.`)}
         />
+        <ReceberPeloWhatsapp orderId={orderId} temMusica={Boolean(order?.audioUrl || order?.audioFiles?.length)} />
         <OfertaLivroInfantil order={order} orderId={orderId} pago={isPaid} />
         <CoverCropperModal
           isOpen={cropperModalOpen}
