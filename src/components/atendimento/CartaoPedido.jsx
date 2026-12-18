@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Play, Pause, Share2, Download, Send, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift, Info } from 'lucide-react';
+import { Play, Pause, Share2, Download, Send, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift, Info, Eye } from 'lucide-react';
 import { copiarTexto } from '@/lib/copiarTexto';
-import { urlDaFaixa, compartilharFaixa, faixaJaBaixada } from '@/lib/atendimentoCliente';
+import { urlDaFaixa, compartilharFaixa, faixaJaBaixada, compartilharFaixas, faixasJaBaixadas } from '@/lib/atendimentoCliente';
 
 const cores = {
   card: '#111c33', borda: '#1e2a47', texto: '#f1f5f9', fraco: '#94a3b8',
@@ -64,6 +64,38 @@ function LinhaFaixa({ faixa, tocando, onTocar, avisar }) {
         <Download size={16} />
       </a>
     </div>
+  );
+}
+
+// Um toque baixa todas as faixas e abre o compartilhar do Android com os MP3 juntos: escolhe o
+// WhatsApp e o cliente. O número do cliente vai para a área de transferência no mesmo toque, para
+// colar na busca de contatos do WhatsApp. (Pedido do dono 18/12/2026.)
+function CompartilharTodas({ faixas, rotulo, telefone, avisar }) {
+  const [estado, setEstado] = useState('');
+  if (faixas.length < 2) return null;
+
+  const compartilhar = async () => {
+    const digitos = String(telefone || '').replace(/\D/g, '');
+    if (digitos && !faixasJaBaixadas(faixas)) copiarTexto(digitos).catch(() => {});
+    setEstado('baixando');
+    try {
+      const r = await compartilharFaixas(faixas);
+      if (r === 'toque_de_novo') { setEstado('pronto'); avisar('Músicas prontas — toque de novo para enviar.'); return; }
+      setEstado('');
+      if (r === 'sem_suporte') avisar('Este navegador não compartilha arquivos. Use Baixar em cada faixa.');
+    } catch (err) {
+      setEstado('');
+      avisar('Não consegui baixar as músicas. Tente de novo.');
+    }
+  };
+
+  const pronto = estado === 'pronto' || faixasJaBaixadas(faixas);
+  return (
+    <button type="button" onClick={compartilhar} disabled={estado === 'baixando'}
+      style={{ ...botao, width: '100%', minHeight: '48px', marginTop: '8px', fontSize: '0.95rem', background: pronto ? cores.verde : '#0b1324', color: pronto ? '#04130a' : cores.texto, borderColor: cores.verde, opacity: estado === 'baixando' ? 0.7 : 1 }}>
+      <Share2 size={18} />
+      {estado === 'baixando' ? `Baixando ${faixas.length} músicas…` : pronto ? `Enviar as ${faixas.length} ${rotulo}` : `Compartilhar as ${faixas.length} ${rotulo}`}
+    </button>
   );
 }
 
@@ -269,6 +301,13 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             {faixas.map((f) => (
               <LinhaFaixa key={`${f.orderId}:${f.faixa}`} faixa={f} tocando={tocando} onTocar={onTocar} avisar={avisar} />
             ))}
+            <CompartilharTodas faixas={pedido.faixas} rotulo="músicas" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
+            <CompartilharTodas faixas={pedido.bonus} rotulo="músicas bônus" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
+            {pedido.faixas.length >= 2 && (pedido.whatsapp || pedido.telefone) && (
+              <p style={{ fontSize: '0.74rem', color: cores.fraco, margin: '6px 0 0' }}>
+                O número do cliente já vai copiado: no WhatsApp, cole na busca de contatos.
+              </p>
+            )}
           </div>
 
           {pedido.video.url && (
@@ -276,6 +315,11 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
               <Video size={16} /> Abrir vídeo
             </a>
           )}
+
+          <a href={`/entrega?orderId=${encodeURIComponent(pedido.id)}&visao=equipe`} target="_blank" rel="noopener noreferrer"
+            style={{ ...botao, width: '100%', marginTop: '10px', borderColor: `${cores.azul}88`, color: cores.azul }}>
+            <Eye size={16} /> Abrir a página do cliente (vídeo, downloads)
+          </a>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '10px' }}>
             {pedido.whatsapp ? (

@@ -516,7 +516,10 @@ function EntregaContent() {
       // (src/lib/avisosAtrasados.js). Uma vez por visita.
       const chave = `entregaVista_${orderId}`;
       try {
-        if (!sessionStorage.getItem(chave)) {
+        // Aberto pela equipe (app de atendimento, "Abrir a página do cliente"): não marca como visto,
+        // senão a prova de entrega (usada em pedido de devolução) e o aviso de pagamento ficam errados.
+        const daEquipe = new URLSearchParams(window.location.search).get('visao') === 'equipe';
+        if (!daEquipe && !sessionStorage.getItem(chave)) {
           sessionStorage.setItem(chave, '1');
           fetch('/api/orders/client-update', {
             method: 'POST',
