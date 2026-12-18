@@ -1,0 +1,27 @@
+import { describe, it, expect, vi } from 'vitest';
+import { compartilharFaixas, faixasJaBaixadas } from '@/lib/atendimentoCliente';
+
+const faixa = (n) => ({ orderId: 'pedido1', faixa: n, versao: 'v1', nomeArquivo: `Musica-Versao-${n + 1}.mp3` });
+const fetcherOk = vi.fn(async () => ({ ok: true, blob: async () => new Blob([new Uint8Array(2000)], { type: 'audio/mpeg' }) }));
+
+describe('compartilharFaixas', () => {
+  it('baixa as duas e abre o compartilhar com os dois MP3 juntos', async () => {
+    const share = vi.fn(async () => {});
+    const nav = { share, canShare: () => true };
+    const r = await compartilharFaixas([faixa(0), faixa(1)], { nav, fetcher: fetcherOk });
+    expect(r).toBe('enviado');
+    expect(share).toHaveBeenCalledTimes(1);
+    const { files } = share.mock.calls[0][0];
+    expect(files.map((f) => f.name)).toEqual(['Musica-Versao-1.mp3', 'Musica-Versao-2.mp3']);
+    expect(faixasJaBaixadas([faixa(0), faixa(1)])).toBe(true);
+  });
+
+  it('pede um toque novo quando o Android recusa por demora', async () => {
+    const nav = { share: vi.fn(async () => { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; }), canShare: () => true };
+    expect(await compartilharFaixas([faixa(0), faixa(1)], { nav, fetcher: fetcherOk })).toBe('toque_de_novo');
+  });
+
+  it('avisa quando o navegador não compartilha arquivos', async () => {
+    expect(await compartilharFaixas([faixa(0), faixa(1)], { nav: {}, fetcher: fetcherOk })).toBe('sem_suporte');
+  });
+});

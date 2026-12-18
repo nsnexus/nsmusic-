@@ -48,3 +48,28 @@ export async function compartilharFaixa(f, { nav = globalThis.navigator, fetcher
     throw err;
   }
 }
+
+/**
+ * Abre o compartilhar do celular com VÁRIOS MP3 de uma vez (pedido do dono 18/12/2026: em vez de
+ * tocar em cada faixa, um botão que já manda as duas músicas para o cliente no WhatsApp).
+ * Baixa todas em paralelo; mesmas respostas de compartilharFaixa.
+ * @returns {Promise<'enviado'|'cancelado'|'toque_de_novo'|'sem_suporte'>}
+ */
+export async function compartilharFaixas(faixas, { nav = globalThis.navigator, fetcher = fetch } = {}) {
+  const lista = (faixas || []).filter(Boolean);
+  if (!lista.length) return 'sem_suporte';
+  const files = await Promise.all(lista.map((f) => baixarArquivo(f, fetcher)));
+  if (!nav?.share || !nav.canShare?.({ files })) return 'sem_suporte';
+  try {
+    await nav.share({ files, title: files.map((a) => a.name).join(', ') });
+    return 'enviado';
+  } catch (err) {
+    if (err?.name === 'AbortError') return 'cancelado';
+    if (err?.name === 'NotAllowedError') return 'toque_de_novo';
+    throw err;
+  }
+}
+
+export function faixasJaBaixadas(faixas) {
+  return (faixas || []).length > 0 && faixas.every((f) => arquivos.has(chave(f)));
+}
