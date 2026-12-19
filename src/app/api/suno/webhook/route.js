@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getTask, updateTaskResult } from '@/lib/db';
 import { getRequestContext } from '@cloudflare/next-on-pages';
-import { maybeAutoRetrySunoFailure } from '@/lib/suno';
+import { maybeAutoRetrySunoFailure, recordSunoFailure, encerrarRegeracaoSemSucesso, motivoDaKie, falhaJaTratadaPorOutraVia } from '@/lib/suno';
 
 export const runtime = 'edge';
 
@@ -119,6 +119,27 @@ export async function POST(req) {
     // e antes de finalizar o MP3 no CDN definitivo (tempfile.aiquickdraw.com). Processar esses
     // callbacks prematuros fazia o sistema arquivar streams sem cabeçalho Xing (frames=0 / cortados).
     const callbackType = String(data?.data?.callbackType || data?.callbackType || '').toLowerCase().trim();
+
+    // Falha avisada pela Kie (callbackType "error" ou code diferente de 200). Antes isto ia para
+    // updateTaskResult, que marcava a tarefa como COMPLETED sem música e não tentava de novo
+    // (19/12/2026). Agora retenta pelo outro provedor e, sem jeito, grava o motivo que a Kie deu.
+    const codigoKie = Number(data?.code);
+    if (callbackType === 'error' || (Number.isFinite(codigoKie) && codigoKie !== 200 && codigoKie !== 0)) {
+      const task = await getTask(taskId, env);
+      const orderId = task?.orderId || null;
+      const explicacao = motivoDaKie(data);
+      console.warn(`[Webhook Suno] Kie avisou falha na tarefa ${taskId} (código ${data?.code}).`);
+      if (orderId) {
+        const motivo = `kie_status_CALLBACK_${Number.isFinite(codigoKie) ? codigoKie : 'erro'}`;
+        const retry = await maybeAutoRetrySunoFailure({ taskId, orderId, env, reason: motivo });
+        if (!retry.retried && !falhaJaTratadaPorOutraVia(retry.reason)) {
+          await recordSunoFailure(orderId, `${motivo}_${retry.reason}${explicacao ? `: ${explicacao}` : ''}`, env);
+          await encerrarRegeracaoSemSucesso(orderId, env);
+        }
+      }
+      return NextResponse.json({ success: true, code: 200, msg: 'success', handled: 'kie_error_callback' }, { status: 200 });
+    }
+
     if (callbackType === 'text' || callbackType === 'first') {
       console.log(`[Webhook Suno] Callback intermediário (${callbackType}) da tarefa ${taskId} ignorado para aguardar conclusão final.`);
       return NextResponse.json(

@@ -19,8 +19,14 @@ vi.mock('@/lib/db', () => ({
   getTask: (...args) => getTaskMock(...args),
 }));
 
+const retryMock = vi.fn(async () => ({ retried: true }));
+const recordMock = vi.fn(async () => {});
 vi.mock('@/lib/suno', () => ({
-  maybeAutoRetrySunoFailure: vi.fn(async () => ({ retried: true })),
+  maybeAutoRetrySunoFailure: (...a) => retryMock(...a),
+  recordSunoFailure: (...a) => recordMock(...a),
+  encerrarRegeracaoSemSucesso: vi.fn(async () => false),
+  motivoDaKie: (d) => String(d?.msg || ''),
+  falhaJaTratadaPorOutraVia: (r) => r === 'ja_resolvido' || r === 'reservado_por_outra_chamada',
 }));
 
 describe('POST /api/suno/webhook', () => {
@@ -148,5 +154,20 @@ describe('POST /api/suno/webhook', () => {
     const res = await POST(req);
     expect(res.status).toBe(401);
     expect(updateTaskResultMock).not.toHaveBeenCalled();
+  });
+
+  it('falha avisada pela Kie: tenta de novo e não marca a tarefa como concluída', async () => {
+    getTaskMock.mockResolvedValueOnce({ orderId: 'pedido-1' });
+    retryMock.mockResolvedValueOnce({ retried: false, reason: 'nova_tentativa_falhou' });
+    const req = new Request('https://nsmusic.nsnexus.com.br/api/suno/webhook?secret=kie-secret-123', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 531, msg: 'Generation failed', data: { callbackType: 'error', task_id: 'kie-task-err' } }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(updateTaskResultMock).not.toHaveBeenCalled();
+    expect(retryMock).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'kie-task-err', orderId: 'pedido-1' }));
+    expect(recordMock).toHaveBeenCalledWith('pedido-1', 'kie_status_CALLBACK_531_nova_tentativa_falhou: Generation failed', expect.anything());
   });
 });

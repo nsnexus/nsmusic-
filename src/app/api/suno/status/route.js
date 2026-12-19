@@ -8,11 +8,12 @@ import { consultarSalpx } from '@/lib/salpx';
 const SALPX_TRAVADO_MS = 5 * 60 * 1000;
 import {
   resolveLatestTaskId,
+  motivoDaKie,
+  falhaJaTratadaPorOutraVia,
   maybeAutoRetrySunoFailure,
   recordSunoFailure,
   encerrarRegeracaoSemSucesso,
   PROVIDER_KIE,
-  PROVIDER_UNIFICALLY,
   PROVIDER_SUNO_LOCAL,
   PROVIDER_SALPX,
   resolvePrimaryProvider,
@@ -320,13 +321,15 @@ export async function GET(req) {
 
       if (rawStatus.includes('FAIL') || rawStatus.includes('ERROR')) {
         const motivo = `kie_status_${rawStatus}`;
+        const explicacaoKie = motivoDaKie(kieData);
+        // Sem provedor fixo: a retentativa escolhe sozinha (Salpx, se configurada; senão Unifically).
+        // Antes ia sempre para a Unifically, mesmo sem chave dela (19/12/2026).
         const retry = orderId
           ? await maybeAutoRetrySunoFailure({
               taskId: effectiveTaskId,
               orderId,
               env,
               reason: motivo,
-              preferredProvider: PROVIDER_UNIFICALLY
             })
           : { retried: false, reason: 'sem_order_id' };
 
@@ -339,8 +342,8 @@ export async function GET(req) {
           });
         }
 
-        if (orderId) {
-          await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+        if (orderId && !falhaJaTratadaPorOutraVia(retry.reason)) {
+          await recordSunoFailure(orderId, `${motivo}_${retry.reason}${explicacaoKie ? `: ${explicacaoKie}` : ''}`, env);
           await encerrarRegeracaoSemSucesso(orderId, env);
         }
 
@@ -462,7 +465,7 @@ export async function GET(req) {
           });
         }
 
-        if (orderId) {
+        if (orderId && !falhaJaTratadaPorOutraVia(retry.reason)) {
           await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
           await encerrarRegeracaoSemSucesso(orderId, env);
         }
@@ -503,7 +506,7 @@ export async function GET(req) {
           return NextResponse.json({ status: "PROCESSING", providerStatus: "RETRYING" });
         }
         if (r.estado === 'falhou' || retry.reason === 'limite_esgotado') {
-          if (orderId) {
+          if (orderId && !falhaJaTratadaPorOutraVia(retry.reason)) {
           await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
           await encerrarRegeracaoSemSucesso(orderId, env);
         }

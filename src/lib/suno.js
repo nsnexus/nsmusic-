@@ -328,6 +328,10 @@ async function persistirGeracao({ orderId, taskId, provider, kieJobsApi = false 
         productionStatus: 'GERANDO_AUDIO',
         sunoRequestedAt: nowIso,
         sunoError: null,
+        // Geração nova começa com o orçamento de retentativas cheio. Antes o contador nunca zerava:
+        // depois de 3 falhas na vida do pedido, toda geração pedida pelo painel morria sem tentar de
+        // novo (19/12/2026). A retentativa automática regrava o contador logo depois (ver abaixo).
+        sunoAutoRetryCount: 0,
         sunoTaskId: taskId,
         sunoProvider: provider,
         sunoGenerationCount,
@@ -621,6 +625,25 @@ export async function requestSunoCover({ orderId, prompt, tags, uploadUrl }, env
 //
 // Limitado a poucos saltos: o cap de MAX_AUTO_RETRIES já impede cadeias longas de acontecer de
 // verdade; o limite aqui é só para nunca entrar em loop se algum bug de auto-referência escapar.
+/**
+ * Motivo que a Kie devolveu numa tarefa que falhou ("errorMessage" / "msg"), limpo para guardar no
+ * pedido e o painel mostrar. Sem ele o painel só via "GENERATE_AUDIO_FAILED" (19/12/2026).
+ */
+export function motivoDaKie(kieData) {
+  const bruto = kieData?.data?.errorMessage || kieData?.data?.response?.errorMessage || kieData?.errorMessage
+    || (kieData?.code && kieData.code !== 200 ? kieData?.msg : '') || '';
+  return String(bruto).replace(/[\r\n|→]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+/**
+ * A retentativa não aconteceu porque OUTRA chamada já cuidou da falha (o polling do painel e o
+ * agendador olham a mesma tarefa ao mesmo tempo). Nesses casos não se grava falha: a outra chamada
+ * já gravou o motivo de verdade, e regravar apagava esse motivo com um genérico ("ja_resolvido").
+ */
+export function falhaJaTratadaPorOutraVia(motivoDaRetentativa) {
+  return motivoDaRetentativa === 'ja_resolvido' || motivoDaRetentativa === 'reservado_por_outra_chamada';
+}
+
 export async function resolveLatestTaskId(taskId, env = {}) {
   let current = taskId;
   for (let hop = 0; hop < MAX_AUTO_RETRIES + 1; hop++) {
