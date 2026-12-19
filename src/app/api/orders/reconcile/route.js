@@ -7,7 +7,7 @@ import { applyPaymentApproval } from '@/lib/payments';
 import { getChargeStatus } from '@/lib/efi';
 import { SKU_AJUSTE, AJUSTES_CONFERIDOS_DESDE } from '@/lib/ajustePago';
 import { requireAdmin } from '@/lib/auth';
-import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE, PROVIDER_SALPX } from '@/lib/suno';
+import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE, PROVIDER_SALPX, motivoDaKie, falhaJaTratadaPorOutraVia } from '@/lib/suno';
 import { consultarSalpx } from '@/lib/salpx';
 import { fetchKie } from '@/lib/kieFetch';
 
@@ -43,7 +43,7 @@ async function authorize(req, env) {
   return { ok: false, status: admin.status || 401, error: admin.error || 'Não autorizado.' };
 }
 
-async function forceStuckRetry(orderId, effectiveTaskId, env, result, motivo, preferredProvider = null) {
+async function forceStuckRetry(orderId, effectiveTaskId, env, result, motivo, preferredProvider = null, detalhe = '') {
   const retry = await maybeAutoRetrySunoFailure({
     taskId: effectiveTaskId,
     orderId,
@@ -53,9 +53,9 @@ async function forceStuckRetry(orderId, effectiveTaskId, env, result, motivo, pr
   });
   if (retry.retried) {
     result.retried++;
-  } else {
+  } else if (!falhaJaTratadaPorOutraVia(retry.reason)) {
     result.failed++;
-    await recordSunoFailure(orderId, `${motivo}_${retry.reason}`, env);
+    await recordSunoFailure(orderId, `${motivo}_${retry.reason}${detalhe ? `: ${detalhe}` : ''}`, env);
   }
 }
 
@@ -230,7 +230,7 @@ async function reconcileStuckAudio(env) {
         }
 
         if (rawStatus.includes('FAIL') || rawStatus.includes('ERROR')) {
-          await forceStuckRetry(orderData.id, effectiveTaskId, env, result, `kie_status_${rawStatus}`);
+          await forceStuckRetry(orderData.id, effectiveTaskId, env, result, `kie_status_${rawStatus}`, null, motivoDaKie(kieData));
           continue;
         }
 
