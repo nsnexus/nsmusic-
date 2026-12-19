@@ -55,13 +55,16 @@ export async function compartilharFaixa(f, { nav = globalThis.navigator, fetcher
  * Baixa todas em paralelo; mesmas respostas de compartilharFaixa.
  * @returns {Promise<'enviado'|'cancelado'|'toque_de_novo'|'sem_suporte'>}
  */
-export async function compartilharFaixas(faixas, { nav = globalThis.navigator, fetcher = fetch } = {}) {
+export async function compartilharFaixas(faixas, { texto = '', nav = globalThis.navigator, fetcher = fetch } = {}) {
   const lista = (faixas || []).filter(Boolean);
   if (!lista.length) return 'sem_suporte';
   const files = await Promise.all(lista.map((f) => baixarArquivo(f, fetcher)));
   if (!nav?.share || !nav.canShare?.({ files })) return 'sem_suporte';
+  // Com a mensagem junto, o WhatsApp põe o texto como legenda. Se o celular não aceitar arquivo +
+  // texto no mesmo envio, manda só os arquivos (melhor que não mandar nada).
+  const dados = texto && nav.canShare({ files, text: texto }) ? { files, text: texto } : { files };
   try {
-    await nav.share({ files, title: files.map((a) => a.name).join(', ') });
+    await nav.share({ ...dados, title: files.map((a) => a.name).join(', ') });
     return 'enviado';
   } catch (err) {
     if (err?.name === 'AbortError') return 'cancelado';
@@ -72,4 +75,20 @@ export async function compartilharFaixas(faixas, { nav = globalThis.navigator, f
 
 export function faixasJaBaixadas(faixas) {
   return (faixas || []).length > 0 && faixas.every((f) => arquivos.has(chave(f)));
+}
+
+export const INSTAGRAM_NSMUSIC = 'https://instagram.com/_nsmusic';
+
+/** Mensagem que vai junto com as músicas no "Compartilhar as 2 músicas" (pedido do dono 19/12/2026). */
+export function mensagemDeAgradecimento({ cliente = '', homenageado = '' } = {}) {
+  const nome = String(cliente || '').trim().split(/\s+/)[0];
+  const para = homenageado ? ` para ${homenageado}` : '';
+  return [
+    `Oi${nome ? `, ${nome}` : ''}! 💜 Muito obrigado por escolher a NS Music!`,
+    '',
+    `Aqui estão as suas músicas${para}. Espero que emocione muito! 🎶`,
+    '',
+    `Se puder, segue a gente no Instagram: ${INSTAGRAM_NSMUSIC}`,
+    'E se gravar a reação de quem recebeu, manda pra gente! 🥹',
+  ].join('\n');
 }

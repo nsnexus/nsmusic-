@@ -25,3 +25,23 @@ describe('compartilharFaixas', () => {
     expect(await compartilharFaixas([faixa(0), faixa(1)], { nav: {}, fetcher: fetcherOk })).toBe('sem_suporte');
   });
 });
+
+describe('mensagem de agradecimento junto com as músicas', () => {
+  it('vai como texto do compartilhar, com o Instagram', async () => {
+    const { mensagemDeAgradecimento } = await import('@/lib/atendimentoCliente');
+    const msg = mensagemDeAgradecimento({ cliente: 'Maria Souza', homenageado: 'Talita' });
+    expect(msg).toContain('Oi, Maria!');
+    expect(msg).toContain('para Talita');
+    expect(msg).toContain('instagram.com/_nsmusic');
+    const share = vi.fn(async () => {});
+    const nav = { share, canShare: () => true };
+    await compartilharFaixas([faixa(0), faixa(1)], { texto: msg, nav, fetcher: fetcherOk });
+    expect(share.mock.calls[0][0].text).toBe(msg);
+  });
+  it('se o celular não aceita arquivo + texto, manda só as músicas', async () => {
+    const share = vi.fn(async () => {});
+    const nav = { share, canShare: (d) => !d.text };
+    expect(await compartilharFaixas([faixa(0), faixa(1)], { texto: 'oi', nav, fetcher: fetcherOk })).toBe('enviado');
+    expect(share.mock.calls[0][0].text).toBeUndefined();
+  });
+});

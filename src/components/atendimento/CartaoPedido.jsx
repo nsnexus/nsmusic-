@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Play, Pause, Share2, Download, Send, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift, Info, Eye } from 'lucide-react';
+import { Play, Pause, Share2, Download, MessageCircle, Link2, FileText, ExternalLink, ChevronDown, Video, Gift, Info, Eye } from 'lucide-react';
 import { copiarTexto } from '@/lib/copiarTexto';
-import { urlDaFaixa, compartilharFaixa, faixaJaBaixada, compartilharFaixas, faixasJaBaixadas } from '@/lib/atendimentoCliente';
+import { urlDaFaixa, compartilharFaixa, faixaJaBaixada, compartilharFaixas, faixasJaBaixadas, mensagemDeAgradecimento } from '@/lib/atendimentoCliente';
 
 const cores = {
   card: '#111c33', borda: '#1e2a47', texto: '#f1f5f9', fraco: '#94a3b8',
@@ -70,7 +70,7 @@ function LinhaFaixa({ faixa, tocando, onTocar, avisar }) {
 // Um toque baixa todas as faixas e abre o compartilhar do Android com os MP3 juntos: escolhe o
 // WhatsApp e o cliente. O número do cliente vai para a área de transferência no mesmo toque, para
 // colar na busca de contatos do WhatsApp. (Pedido do dono 18/12/2026.)
-function CompartilharTodas({ faixas, rotulo, telefone, avisar }) {
+function CompartilharTodas({ faixas, rotulo, telefone, mensagem, avisar }) {
   const [estado, setEstado] = useState('');
   if (faixas.length < 2) return null;
 
@@ -79,7 +79,7 @@ function CompartilharTodas({ faixas, rotulo, telefone, avisar }) {
     if (digitos && !faixasJaBaixadas(faixas)) copiarTexto(digitos).catch(() => {});
     setEstado('baixando');
     try {
-      const r = await compartilharFaixas(faixas);
+      const r = await compartilharFaixas(faixas, { texto: mensagem });
       if (r === 'toque_de_novo') { setEstado('pronto'); avisar('Músicas prontas — toque de novo para enviar.'); return; }
       setEstado('');
       if (r === 'sem_suporte') avisar('Este navegador não compartilha arquivos. Use Baixar em cada faixa.');
@@ -219,18 +219,8 @@ function ProvasDeEntrega({ entrega, pago }) {
   );
 }
 
-export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar, onMandar, avisar, chamarApi }) {
-  const [confirmando, setConfirmando] = useState(false);
-  const [mandando, setMandando] = useState(false);
+export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar, avisar, chamarApi }) {
   const faixas = [...pedido.faixas, ...pedido.bonus];
-  const podeMandar = pedido.pago && faixas.length > 0 && Boolean(pedido.whatsapp);
-
-  const mandar = async () => {
-    if (!confirmando) { setConfirmando(true); setTimeout(() => setConfirmando(false), 4000); return; }
-    setConfirmando(false);
-    setMandando(true);
-    try { await onMandar(pedido); } finally { setMandando(false); }
-  };
 
   const copiar = async (texto, ok) => {
     avisar((await copiarTexto(texto)) ? ok : 'Não consegui copiar.');
@@ -266,17 +256,6 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
 
       {aberto && (
         <div style={{ padding: '0 14px 14px' }}>
-          <button type="button" onClick={mandar} disabled={!podeMandar || mandando}
-            style={{ ...botao, width: '100%', minHeight: '50px', fontSize: '0.98rem', border: 'none', background: podeMandar ? (confirmando ? '#15803d' : cores.verde) : '#1e293b', color: podeMandar ? '#04130a' : cores.fraco, cursor: podeMandar ? 'pointer' : 'not-allowed' }}>
-            <Send size={18} />
-            {mandando ? 'Mandando…' : confirmando ? `Confirmar: mandar para ${pedido.telefone}` : 'Mandar no WhatsApp do cliente'}
-          </button>
-          {!podeMandar && (
-            <p style={{ fontSize: '0.78rem', color: cores.fraco, margin: '6px 0 0' }}>
-              {!pedido.pago ? 'Pedido não pago — o envio automático fica bloqueado.' : !faixas.length ? 'Ainda não tem música para mandar.' : 'Sem celular válido no pedido — use Compartilhar.'}
-            </p>
-          )}
-
           {pedido.status.codigo === 'falha' && pedido.motivoFalha && (
             <p style={{ fontSize: '0.8rem', color: cores.vermelho, margin: '10px 0 0' }}>
               Por que falhou: {pedido.motivoFalha}
@@ -301,11 +280,13 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             {faixas.map((f) => (
               <LinhaFaixa key={`${f.orderId}:${f.faixa}`} faixa={f} tocando={tocando} onTocar={onTocar} avisar={avisar} />
             ))}
-            <CompartilharTodas faixas={pedido.faixas} rotulo="músicas" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
-            <CompartilharTodas faixas={pedido.bonus} rotulo="músicas bônus" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
+            <CompartilharTodas faixas={pedido.faixas} rotulo="músicas" telefone={pedido.whatsapp || pedido.telefone}
+              mensagem={mensagemDeAgradecimento({ cliente: pedido.cliente, homenageado: pedido.homenageado })} avisar={avisar} />
+            <CompartilharTodas faixas={pedido.bonus} rotulo="músicas bônus" telefone={pedido.whatsapp || pedido.telefone}
+              mensagem={mensagemDeAgradecimento({ cliente: pedido.cliente })} avisar={avisar} />
             {pedido.faixas.length >= 2 && (pedido.whatsapp || pedido.telefone) && (
               <p style={{ fontSize: '0.74rem', color: cores.fraco, margin: '6px 0 0' }}>
-                O número do cliente já vai copiado: no WhatsApp, cole na busca de contatos.
+                Vai junto uma mensagem de agradecimento com o nosso Instagram. O número do cliente já vai copiado: no WhatsApp, cole na busca de contatos.
               </p>
             )}
           </div>

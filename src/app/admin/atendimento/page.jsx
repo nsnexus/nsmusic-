@@ -112,20 +112,6 @@ export default function AtendimentoPage() {
     audio.play().then(() => setTocando(chave)).catch(() => { setTocando(''); avisar('Não consegui tocar esta faixa.'); });
   }, [tocando, avisar]);
 
-  const mandar = useCallback(async (pedido) => {
-    try {
-      const json = await chamarApi('/api/admin/atendimento/enviar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: pedido.id }),
-      });
-      if (!json) return;
-      avisar(json.enviando ? `Mandando ${json.musicas} música(s) para ${pedido.telefone}. Chega em 1–2 min.` : (json.ok ? 'Músicas enviadas.' : 'O envio falhou.'));
-    } catch (err) {
-      avisar(err.message);
-    }
-  }, [chamarApi, avisar]);
-
   if (semLogin) {
     return (
       <main style={{ minHeight: '100vh', background: fundo, color: texto, display: 'grid', placeItems: 'center', padding: '24px', textAlign: 'center' }}>
@@ -199,7 +185,7 @@ export default function AtendimentoPage() {
         )}
         {resultados.map((p) => (
           <CartaoPedido key={p.id} pedido={p} aberto={aberto === p.id} onAbrir={() => setAberto(aberto === p.id ? '' : p.id)}
-            tocando={tocando} onTocar={tocar} onMandar={mandar} avisar={avisar} chamarApi={chamarApi} />
+            tocando={tocando} onTocar={tocar} avisar={avisar} chamarApi={chamarApi} />
         ))}
       </section>
 
