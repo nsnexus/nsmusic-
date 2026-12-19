@@ -202,3 +202,33 @@ describe('busca com a mensagem do cliente colada inteira', () => {
     expect(classificar('Maria Silva')).toMatchObject({ tipo: 'nome', valor: 'Maria Silva' });
   });
 });
+
+describe('pedidos do mesmo número (comprovante de outra música)', () => {
+  const p = (id, extra = {}) => ({ id, orderNumber: `NS-${id}`, honoreeName: id, createdAt: '2026-12-19T10:00:00Z', paymentStatus: 'AGUARDANDO_PAGAMENTO', audioFiles: ['x'], ...extra });
+
+  it('separa pagos e não pagos e avisa quando o buscado não está pago', async () => {
+    const { pedidosDoNumero } = await import('@/lib/atendimentoApp');
+    const r = pedidosDoNumero([
+      p('a', { paymentStatus: 'PAGAMENTO_APROVADO', paidAt: '2026-12-19T09:00:00Z' }),
+      p('b'),
+      p('c', { paymentStatus: 'PAGO' }),
+      p('bonus', { parentOrderId: 'a' }),
+    ], 'b');
+    expect(r.total).toBe(3);
+    expect(r.pagos.map((x) => x.id).sort()).toEqual(['a', 'c']);
+    expect(r.naoPagos.map((x) => x.id)).toEqual(['b']);
+    expect(r.naoPagos[0].buscado).toBe(true);
+    expect(r.alerta).toBe(true);
+  });
+
+  it('sem alerta quando o buscado já está pago', async () => {
+    const { pedidosDoNumero } = await import('@/lib/atendimentoApp');
+    expect(pedidosDoNumero([p('a', { paymentStatus: 'PAGO' }), p('b')], 'a').alerta).toBe(false);
+  });
+
+  it('usa os 8 últimos dígitos do telefone', async () => {
+    const { finalDoTelefone } = await import('@/lib/atendimentoApp');
+    expect(finalDoTelefone('(16) 98805-7199')).toBe('88057199');
+    expect(finalDoTelefone('123')).toBe('');
+  });
+});

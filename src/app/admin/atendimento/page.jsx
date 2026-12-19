@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Search, X, Download, RefreshCw } from 'lucide-react';
 import { getAdminAuthToken } from '@/lib/authClient';
 import CartaoPedido from '@/components/atendimento/CartaoPedido';
+import PedidosDoNumero from '@/components/atendimento/PedidosDoNumero';
 
 // App de atendimento (instalável no celular): achar o pedido do cliente e mandar as músicas rápido.
 const ESPERA_DIGITACAO_MS = 350;
@@ -20,6 +21,7 @@ export default function AtendimentoPage() {
   const [curto, setCurto] = useState(false);
   const [pix, setPix] = useState(null);
   const [aviso2, setAviso2] = useState('');
+  const [doMesmoNumero, setDoMesmoNumero] = useState(null);
   const [semLogin, setSemLogin] = useState(false);
   const [aberto, setAberto] = useState('');
   const [tocando, setTocando] = useState('');
@@ -68,6 +70,7 @@ export default function AtendimentoPage() {
         setCurto(json.tipo === 'curto');
         setPix(json.pix || null);
         setAviso2(json.aviso || '');
+        setDoMesmoNumero(json.doMesmoNumero || null);
         const lista = json.resultados || [];
         setAberto((atual) => (lista.length === 1 ? lista[0].id : lista.some((p) => p.id === atual) ? atual : ''));
       } catch (err) {
@@ -183,6 +186,7 @@ export default function AtendimentoPage() {
             {curto ? 'Digite pelo menos 2 letras ou 4 números.' : 'Nenhum pedido encontrado.'}
           </p>
         )}
+        {!carregando && termo.trim() && <PedidosDoNumero resumo={doMesmoNumero} onBuscar={(numero) => setTermo(numero)} />}
         {resultados.map((p) => (
           <CartaoPedido key={p.id} pedido={p} aberto={aberto === p.id} onAbrir={() => setAberto(aberto === p.id ? '' : p.id)}
             tocando={tocando} onTocar={tocar} avisar={avisar} chamarApi={chamarApi} />
