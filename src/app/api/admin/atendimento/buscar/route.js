@@ -5,9 +5,13 @@ import { ajusteAindaGravando } from '@/lib/suporteChat';
 import { consultarPixPorE2e, getChargeStatus, pedidoDaDescricaoDaCobranca } from '@/lib/efi';
 import {
   COLUNAS_BUSCA, LIMITE_RESULTADOS, classificarBusca, filtroDaBusca, pedidoDaLinha, agruparResultados, resumirPedido, janelaDoE2e,
+  pedidosDoNumero, finalDoTelefone,
 } from '@/lib/atendimentoApp';
 
 export const runtime = 'edge';
+
+// Colunas mínimas para a lista de pedidos do mesmo telefone (sem letra nem extras).
+const COLUNAS_DO_NUMERO = 'id,order_number,honoree_name,customer_phone,payment_status,paid_at,created_at,audio_url,audio_files,parent_order_id:extras->>parentOrderId';
 export const dynamic = 'force-dynamic';
 
 // Busca do app de atendimento: número do pedido, telefone ou nome → cartões prontos para a tela.
@@ -105,7 +109,32 @@ async function buscar(req) {
       ajuste: ajusteAindaGravando(principal, agora),
     }));
 
-    return NextResponse.json({ ok: true, tipo: busca.tipo, ...(pix ? { pix } : {}), ...(aviso ? { aviso } : {}), resultados }, { headers: { 'Cache-Control': 'no-store' } });
+    // Busca por um pedido (número ou Pix): mostra também os outros pedidos do mesmo telefone,
+    // separados em pagos e não pagos, para o dono não liberar o pedido errado (19/12/2026).
+    let doMesmoNumero = null;
+    const buscadoPrincipal = (busca.tipo === 'pedido' || idDoPix) && pedidos.length >= 1
+      ? (pedidos.find((p) => !p.parentOrderId) || pedidos[0]) : null;
+    const final = finalDoTelefone(buscadoPrincipal?.customerPhone);
+    if (final) {
+      try {
+        const r = await supabase.from('orders').select(COLUNAS_DO_NUMERO)
+          .is('deleted_at', null)
+          .neq('production_status', 'CONFIG')
+          // Gravado só com dígitos ou formatado "(16) 98805-7199": cobre os dois jeitos.
+          .or(`customer_phone_digits.like.*${final},customer_phone.like.*${final.slice(0, 4)}-${final.slice(4)},customer_phone.like.*${final}`)
+          .order('created_at', { ascending: false })
+          .limit(30);
+        if (!r.error && Array.isArray(r.data)) {
+          const lista = r.data.filter((row) => row?.id && !String(row.id).startsWith('session_')).map(pedidoDaLinha).filter(Boolean);
+          const resumo = pedidosDoNumero(lista, buscadoPrincipal.id);
+          if (resumo.total > 1) doMesmoNumero = resumo;
+        }
+      } catch (e) {
+        console.warn('[admin/atendimento/buscar] Não deu para listar os pedidos do mesmo número:', e?.message);
+      }
+    }
+
+    return NextResponse.json({ ok: true, tipo: busca.tipo, ...(pix ? { pix } : {}), ...(aviso ? { aviso } : {}), ...(doMesmoNumero ? { doMesmoNumero } : {}), resultados }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('[admin/atendimento/buscar] Erro:', err?.message);
     return NextResponse.json({ error: 'A busca falhou. Tente de novo.' }, { status: 500 });

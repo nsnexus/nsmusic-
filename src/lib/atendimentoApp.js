@@ -305,3 +305,43 @@ export function pedidoDoClienteNaConversa(conversas, pagoEm, { horasAntes = 6, m
     .slice(-max)
     .map(({ texto, em }) => ({ texto, em }));
 }
+
+/**
+ * Todos os pedidos do mesmo telefone, separados em pagos e não pagos (pedido do dono 19/12/2026:
+ * duas vezes no mesmo dia o cliente mandou o comprovante citando um pedido NÃO pago, e era de outra
+ * música — o dono liberou achando que tinha sido erro). Só pedidos principais (o bônus vai junto do
+ * pai). Função pura, para a rota e o teste.
+ * @param {object[]} pedidos  pedidos já convertidos por pedidoDaLinha
+ * @param {string} idBuscado  o pedido que o dono procurou
+ */
+export function pedidosDoNumero(pedidos, idBuscado = '') {
+  const vistos = new Set();
+  const lista = (pedidos || [])
+    .filter((p) => p?.id && !p.parentOrderId && !vistos.has(p.id) && vistos.add(p.id))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .map((p) => ({
+      id: p.id,
+      numero: p.orderNumber || String(p.id).slice(0, 8),
+      homenageado: p.honoreeName || '',
+      criadoEm: p.createdAt || '',
+      pagoEm: p.paidAt || '',
+      pago: STATUS_PAGO.has(String(p.paymentStatus || '').toUpperCase()),
+      temMusica: Boolean(p.audioUrl || (p.audioFiles || []).length),
+      buscado: p.id === idBuscado,
+    }));
+  const buscado = lista.find((p) => p.buscado) || null;
+  const pagos = lista.filter((p) => p.pago);
+  return {
+    total: lista.length,
+    pagos,
+    naoPagos: lista.filter((p) => !p.pago),
+    // O alerta que faltou: o pedido citado não está pago, mas o mesmo número tem pedido pago.
+    alerta: Boolean(buscado && !buscado.pago && pagos.length > 0),
+  };
+}
+
+/** Últimos 8 dígitos do telefone: casa o número com e sem o 9 e com ou sem o 55. */
+export function finalDoTelefone(telefone) {
+  const d = String(telefone || '').replace(/\D/g, '');
+  return d.length >= 8 ? d.slice(-8) : '';
+}
