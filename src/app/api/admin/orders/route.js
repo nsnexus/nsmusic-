@@ -1,3 +1,4 @@
+import { termoDeBusca } from '@/lib/numeroDoPedido';
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
@@ -120,7 +121,8 @@ export async function GET(req) {
   const { searchParams } = new URL(req.url);
   const dateFrom = searchParams.get('dateFrom') || '';
   const dateTo = searchParams.get('dateTo') || '';
-  const search = (searchParams.get('search') || '').trim();
+  // Mensagem do cliente colada inteira: busca só pelo número do pedido que estiver nela.
+  const search = termoDeBusca(searchParams.get('search') || '');
   const paymentStatus = searchParams.get('paymentStatus') || 'ALL';
   const productionStatus = searchParams.get('productionStatus') || 'ALL';
   const generationType = (searchParams.get('generationType') || 'MAIN').toUpperCase(); // 'MAIN' | 'BONUS' | 'ALL'
