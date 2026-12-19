@@ -70,7 +70,7 @@ function LinhaFaixa({ faixa, tocando, onTocar, avisar }) {
 // Um toque baixa todas as faixas e abre o compartilhar do Android com os MP3 juntos: escolhe o
 // WhatsApp e o cliente. O número do cliente vai para a área de transferência no mesmo toque, para
 // colar na busca de contatos do WhatsApp. (Pedido do dono 18/12/2026.)
-function CompartilharTodas({ faixas, rotulo, telefone, mensagem, avisar }) {
+function CompartilharTodas({ faixas, rotulo, telefone, avisar }) {
   const [estado, setEstado] = useState('');
   if (faixas.length < 2) return null;
 
@@ -79,7 +79,7 @@ function CompartilharTodas({ faixas, rotulo, telefone, mensagem, avisar }) {
     if (digitos && !faixasJaBaixadas(faixas)) copiarTexto(digitos).catch(() => {});
     setEstado('baixando');
     try {
-      const r = await compartilharFaixas(faixas, { texto: mensagem });
+      const r = await compartilharFaixas(faixas);
       if (r === 'toque_de_novo') { setEstado('pronto'); avisar('Músicas prontas — toque de novo para enviar.'); return; }
       setEstado('');
       if (r === 'sem_suporte') avisar('Este navegador não compartilha arquivos. Use Baixar em cada faixa.');
@@ -280,14 +280,22 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             {faixas.map((f) => (
               <LinhaFaixa key={`${f.orderId}:${f.faixa}`} faixa={f} tocando={tocando} onTocar={onTocar} avisar={avisar} />
             ))}
-            <CompartilharTodas faixas={pedido.faixas} rotulo="músicas" telefone={pedido.whatsapp || pedido.telefone}
-              mensagem={mensagemDeAgradecimento({ cliente: pedido.cliente, homenageado: pedido.homenageado })} avisar={avisar} />
-            <CompartilharTodas faixas={pedido.bonus} rotulo="músicas bônus" telefone={pedido.whatsapp || pedido.telefone}
-              mensagem={mensagemDeAgradecimento({ cliente: pedido.cliente })} avisar={avisar} />
+            <CompartilharTodas faixas={pedido.faixas} rotulo="músicas" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
+            <CompartilharTodas faixas={pedido.bonus} rotulo="músicas bônus" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
             {pedido.faixas.length >= 2 && (pedido.whatsapp || pedido.telefone) && (
               <p style={{ fontSize: '0.74rem', color: cores.fraco, margin: '6px 0 0' }}>
-                Vai junto uma mensagem de agradecimento com o nosso Instagram. O número do cliente já vai copiado: no WhatsApp, cole na busca de contatos.
+                O número do cliente já vai copiado: no WhatsApp, cole na busca de contatos.
               </p>
+            )}
+            {/* O WhatsApp joga fora o texto quando recebe vários arquivos de uma vez (testado pelo dono
+                19/12/2026). Por isso o agradecimento vai por aqui: abre a conversa do cliente com a
+                mensagem já escrita, é só tocar em enviar. */}
+            {pedido.whatsapp && faixas.length > 0 && (
+              <a href={`https://wa.me/${pedido.whatsapp}?text=${encodeURIComponent(mensagemDeAgradecimento({ cliente: pedido.cliente, homenageado: pedido.homenageado }))}`}
+                target="_blank" rel="noopener noreferrer"
+                style={{ ...botao, width: '100%', minHeight: '46px', marginTop: '8px', borderColor: cores.verde, color: cores.verde }}>
+                <MessageCircle size={18} /> Mandar o agradecimento (Instagram)
+              </a>
             )}
           </div>
 
