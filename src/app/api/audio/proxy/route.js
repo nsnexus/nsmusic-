@@ -166,10 +166,12 @@ export async function GET(req) {
     const downloadSolicitado = isIosWebView(req.headers.get('user-agent')) ? null : searchParams.get('download');
 
     let effectiveOrderId = searchParams.get('orderId') || '';
-    if (!effectiveOrderId && rawUrl) {
-      const matchOrder = rawUrl.match(/audios\/([^\/]+)\//);
-      if (matchOrder) effectiveOrderId = matchOrder[1];
-    }
+    // Arquivo guardado no R2 em audios/<pedido>/…: o dono do áudio é esse pedido. As tags do
+    // download (capa, título, letra) seguem ele, mesmo que a página tenha mandado o id de outro
+    // pedido (1ª × 2ª canção na mesma página — relato do dono 19/12/2026).
+    const pedidoDoArquivo = rawUrl ? (rawUrl.match(/audios\/([^\/?]+)\//)?.[1] || '') : '';
+    if (!effectiveOrderId && pedidoDoArquivo) effectiveOrderId = pedidoDoArquivo;
+    const pedidoDasTags = pedidoDoArquivo || effectiveOrderId;
 
     // Forma opaca: ?orderId=X&faixa=0, sem expor o endereço da CDN na barra de endereços nem no
     // DevTools (pedido 21/09/2026, depois de o dono ver a URL original do MP3 no inspetor).
@@ -250,7 +252,7 @@ export async function GET(req) {
           // Download com tags ID3 (foto de capa do cliente, título, artista, direitos autorais e letra)
           if (downloadNameR2) {
             const rawBuf = await obj.arrayBuffer();
-            const taggedBytes = await aplicarTagsId3ParaDownload(rawBuf, effectiveOrderId, env);
+            const taggedBytes = await aplicarTagsId3ParaDownload(rawBuf, pedidoDasTags, env);
             headers.set('Content-Length', String(taggedBytes.byteLength));
             return new Response(taggedBytes, { status: 200, headers });
           }
@@ -528,7 +530,7 @@ export async function GET(req) {
 
       // Embute tags ID3 (foto de capa, direitos autorais, artista, título) se for download
       if (audioBuffer) {
-        audioBuffer = await aplicarTagsId3ParaDownload(audioBuffer, effectiveOrderId, env);
+        audioBuffer = await aplicarTagsId3ParaDownload(audioBuffer, pedidoDasTags, env);
       }
     }
 
