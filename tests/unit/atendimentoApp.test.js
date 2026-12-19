@@ -188,3 +188,17 @@ describe('o que o cliente pediu no ajuste (botão ⓘ, 06/12/2026)', () => {
     expect(pedidoDoClienteNaConversa(conversas, null)).toEqual([]);
   });
 });
+
+describe('busca com a mensagem do cliente colada inteira', () => {
+  it('acha só o número do pedido', async () => {
+    const { classificarBusca: classificar } = await import('@/lib/atendimentoApp');
+    expect(classificar('Olá! Vim do chat de suporte do site. Pedido NS-MXQZWKY9-2119-2026'))
+      .toMatchObject({ tipo: 'pedido', valor: 'NS-MXQZWKY9-2119-2026' });
+    expect(classificar('oi, meu pedido é ns-mxqzwky9-2119-2026, não consigo baixar'))
+      .toMatchObject({ tipo: 'pedido', valor: 'NS-MXQZWKY9-2119-2026' });
+  });
+  it('sem número de pedido no texto, continua buscando como antes', async () => {
+    const { classificarBusca: classificar } = await import('@/lib/atendimentoApp');
+    expect(classificar('Maria Silva')).toMatchObject({ tipo: 'nome', valor: 'Maria Silva' });
+  });
+});

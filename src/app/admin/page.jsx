@@ -1,5 +1,6 @@
 'use client';
 
+import { termoDeBusca } from '@/lib/numeroDoPedido';
 import React, { useState, useEffect, useMemo } from 'react';
 import RegerarFalhas from '@/components/admin/RegerarFalhas';
 import { useRouter } from 'next/navigation';
@@ -583,7 +584,8 @@ export default function AdminDashboard() {
     // Busca por texto: telefone, nome do cliente, homenageado ou código do pedido.
     // String() garante que customerPhone numérico não quebre o .replace().
     if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
+      // Mensagem do cliente colada inteira: filtra só pelo número do pedido que estiver nela.
+      const q = termoDeBusca(searchQuery).toLowerCase();
       const qDigits = q.replace(/\D/g, '');
       const qDigitsNo55 = qDigits.startsWith('55') && qDigits.length >= 12
         ? qDigits.substring(2)

@@ -3,6 +3,7 @@
 //
 // Funções puras: a rota /api/admin/atendimento/buscar e os testes usam. Nada aqui fala com o banco.
 
+import { termoDeBusca } from './numeroDoPedido.js';
 import { explicarFalhaGeracao } from './motivoFalhaGeracao.js';
 import { isBonusOrder } from './trafficSource.js';
 import { assinaturaAudio } from './assinaturaAudio.js';
@@ -33,7 +34,8 @@ export const COLUNAS_BUSCA = [
  * @returns {{ tipo: 'recentes'|'pedido'|'telefone'|'final'|'nome'|'curto', valor?: string, id?: string }}
  */
 export function classificarBusca(texto) {
-  const q = String(texto || '').trim().slice(0, 80);
+  // Mensagem inteira colada ("Olá! Vim do chat… Pedido NS-…"): busca só pelo número do pedido.
+  const q = termoDeBusca(texto).slice(0, 80);
   if (!q) return { tipo: 'recentes' };
   // ID do Pix (fim a fim), o que vem no comprovante e no pedido de devolução (MED) da Efí.
   const e2e = q.replace(/\s+/g, '');
