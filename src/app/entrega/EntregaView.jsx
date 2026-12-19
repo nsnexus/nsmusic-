@@ -899,19 +899,25 @@ function EntregaContent() {
   // Acrescenta ?download=<nome>&orderId=<orderId> à URL do proxy: é o que faz o servidor mandar Content-Disposition,
   // embutir a foto de capa do cliente (ID3v2 APIC), título, artista, direitos autorais no MP3, e
   // o navegador BAIXAR em vez de tocar (ver src/app/api/audio/proxy/route.js).
-  const withDownloadFlag = (url, filename) => {
+  //
+  // `idDoPedidoDaFaixa`: a página mostra a 1ª e a 2ª canção (bônus) juntas, e cada uma é de um pedido.
+  // Sem ele, o MP3 da 1ª canção saía com a capa e o nome da 2ª quando a página era aberta pelo link
+  // do pedido bônus (relato do dono 19/12/2026: "Musica_M1_Talita" tocando como "Canção para Tales").
+  const withDownloadFlag = (url, filename, idDoPedidoDaFaixa = '') => {
     if (!url) return '';
     const safeName = (filename || 'musica.mp3').replace(/[^\w.\- ]/g, '_');
-    const orderParam = orderId ? `&orderId=${encodeURIComponent(orderId)}` : '';
+    const idTags = idDoPedidoDaFaixa || orderId;
+    const jaTemPedido = /[?&]orderId=/.test(url);
+    const orderParam = idTags && !jaTemPedido ? `&orderId=${encodeURIComponent(idTags)}` : '';
     const base = url.startsWith('/api/') || url.startsWith('blob:')
       ? url
       : `/api/audio/proxy?url=${encodeURIComponent(url)}`;
-    return `${base}${base.includes('?') ? '&' : '?'}${orderParam.replace(/^&/, '')}&download=${encodeURIComponent(safeName)}`;
+    return `${base}${base.includes('?') ? '&' : '?'}${orderParam ? `${orderParam.slice(1)}&` : ''}download=${encodeURIComponent(safeName)}`;
   };
 
-  const handleDownload = (url, filename, slot = 'primary') => {
+  const handleDownload = (url, filename, slot = 'primary', idDoPedidoDaFaixa = '') => {
     if (downloadingSlot) return;
-    const downloadUrl = withDownloadFlag(url, filename);
+    const downloadUrl = withDownloadFlag(url, filename, idDoPedidoDaFaixa);
     if (!downloadUrl) return;
 
     setDownloadingSlot(slot);

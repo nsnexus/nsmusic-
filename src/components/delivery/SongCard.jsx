@@ -206,7 +206,9 @@ export default function SongCard({
             onClick={() => onDownload(
               source,
               `Musica_M${index + 1 + trackOffset}_${(order?.honoreeName || 'Homenagem').replace(/[^\w]/g, '_')}.mp3`,
-              currentSlot
+              currentSlot,
+              // Pedido DESTA música (a 1ª ou a 2ª canção): é dele que o MP3 baixado leva capa, título e letra.
+              order?.id || orderId
             )}
             style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
           >
