@@ -45,3 +45,16 @@ describe('mensagem de agradecimento junto com as músicas', () => {
     expect(share.mock.calls[0][0].text).toBeUndefined();
   });
 });
+
+describe('mensagem com as músicas para o "Mandar direto pro cliente"', () => {
+  it('leva agradecimento, links das versões, página e Instagram', async () => {
+    const { mensagemComMusicas } = await import('@/lib/atendimentoCliente');
+    const msg = mensagemComMusicas({ cliente: 'Ana Paula', homenageado: 'Bia', links: ['https://x/1', 'https://x/2'], pagina: 'https://x/p' });
+    expect(msg).toContain('Oi, Ana!');
+    expect(msg).toContain('para Bia');
+    expect(msg).toContain('🎵 Versão 1: https://x/1');
+    expect(msg).toContain('🎵 Versão 2: https://x/2');
+    expect(msg).toContain('https://x/p');
+    expect(msg).toContain('instagram.com/_nsmusic');
+  });
+});
