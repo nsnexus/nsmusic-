@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { chamarAdmin, estilos } from './apiAutomacao';
+import { ApiOficialCard, AlertaBanidos, SaudeDoChip } from './FrotaSaude';
 
 const ROTA = '/api/admin/whatsapp-frota';
 
@@ -15,7 +16,9 @@ const ESTADOS = {
 
 function Chip({ chip, ocupado, onSalvar, onConectar, onRemover }) {
   const [limite, setLimite] = useState(String(chip.limiteDia));
-  const estado = ESTADOS[chip.estado] || { texto: chip.estado, cor: '#fbbf24' };
+  const estado = chip.problema?.tipo === 'banido'
+    ? { texto: 'Banido', cor: '#ef4444' }
+    : (ESTADOS[chip.estado] || { texto: chip.estado, cor: '#fbbf24' });
   const cheio = chip.enviadosHoje >= chip.limiteHoje;
 
   return (
@@ -28,6 +31,8 @@ function Chip({ chip, ocupado, onSalvar, onConectar, onRemover }) {
         <span>Número: {chip.numero ? `+${chip.numero}` : '—'}</span>
         <span style={{ color: cheio ? '#f87171' : '#94a3b8' }}>Hoje: {chip.enviadosHoje} de {chip.limiteHoje} envios</span>
       </div>
+
+      <SaudeDoChip chip={chip} />
 
       <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', cursor: 'pointer' }}>
         <input type="checkbox" checked={chip.ligado} disabled={ocupado} onChange={(e) => onSalvar(chip.id, { ligado: e.target.checked })} style={{ width: '18px', height: '18px', accentColor: '#22c55e' }} />
@@ -118,14 +123,22 @@ export default function AbaFrotaWhatsapp() {
       <div style={estilos.cartao}>
         <h2 style={{ margin: '0 0 6px', fontSize: '16px' }}>Frota de chips (WhatsApp não oficial)</h2>
         <p style={{ ...estilos.mudo, margin: '0 0 10px' }}>
-          Os avisos de música pronta e de pagamento aprovado saem por estes chips. Cada cliente fica sempre no mesmo chip; cliente novo vai para o chip que menos mandou hoje. Se o chip dele cair, vai pelo próximo. A API oficial da Meta só é usada se todos os chips estiverem fora.
+          Com a API oficial desligada, os avisos de música pronta e de pagamento aprovado saem por estes chips. Cada cliente fica sempre no mesmo chip; cliente novo vai para o chip que menos mandou hoje. Se o chip dele cair, vai pelo próximo. A saúde de cada chip é uma estimativa (entregas, respostas, falhas e quedas da semana): chip fraco, desligue e deixe os outros trabalharem.
         </p>
         <div style={conectados > 0 ? estilos.sucesso : estilos.aviso}>
           {conectados > 0
-            ? `${conectados} chip(s) ligado(s) e conectado(s) — a API oficial fica só de reserva.`
-            : 'Nenhum chip conectado: os avisos continuam saindo pela API oficial.'}
+            ? `${conectados} chip(s) ligado(s) e conectado(s).`
+            : 'Nenhum chip conectado.'}
         </div>
       </div>
+
+      <ApiOficialCard
+        apiOficial={dados.apiOficial}
+        ocupado={ocupado}
+        onSalvar={(v) => enviar({ action: 'api_oficial', ...v }, v.ativa ? 'API oficial ligada: ela manda a prévia e o pagamento.' : 'API oficial desligada: os chips mandam a prévia e o pagamento.')}
+      />
+
+      <AlertaBanidos chips={dados.chips} />
 
       {src && (
         <div style={estilos.cartao}>

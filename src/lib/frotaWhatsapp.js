@@ -19,6 +19,7 @@
 import { getSupabaseEdge } from './supabase-edge.js';
 import { formatToWhatsAppNumber } from './whatsappTemplates.js';
 import { tempoDigitando } from './humanizar.js';
+import { somarSinal } from './saudeChip.js';
 
 export const CHAVE_FROTA = 'whatsapp_frota';
 export const MAX_CHIPS = 12;
@@ -62,6 +63,10 @@ export function normalizarChip(c) {
     limiteDia: Number.isFinite(limite) && limite > 0 ? Math.min(limite, 5000) : LIMITE_DIA_PADRAO,
     numero: String(v.numero || '').replace(/\D/g, '').slice(0, 15),
     criadoEm: typeof v.criadoEm === 'string' ? v.criadoEm : new Date().toISOString(),
+    // Último problema de conexão informado pelo WhatsApp: { tipo: 'banido'|'deslogado', codigo, em }.
+    problema: v.problema && ['banido', 'deslogado'].includes(v.problema.tipo)
+      ? { tipo: v.problema.tipo, codigo: Number(v.problema.codigo) || null, em: String(v.problema.em || '') }
+      : null,
   };
 }
 
@@ -71,6 +76,8 @@ export function normalizarFrota(valor) {
   return {
     segredo: /^[a-f0-9]{32,64}$/.test(String(v.segredo || '')) ? String(v.segredo) : '',
     chips,
+    // Versão dos eventos do webhook já aplicada nos chips (2 = com confirmação de entrega).
+    webhookVersao: Number(v.webhookVersao) || 1,
   };
 }
 
@@ -244,6 +251,24 @@ async function anotarEco(supabase, telefone, idMensagem) {
   }
 }
 
+export const WEBHOOK_VERSAO = 2;
+// MESSAGES_UPDATE traz a confirmação de entrega/leitura (saúde do chip); CONNECTION_UPDATE traz a
+// queda e o motivo (403 = banido).
+const EVENTOS_WEBHOOK = ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'];
+
+/** Aponta o webhook do chip para o site (formato da Evolution v2 e, se recusar, o da v1). */
+export async function definirWebhookDoChip(evo, webhookUrl) {
+  let wh = await chamar(evo, `/webhook/set/${evo.instanceName}`, {
+    body: { webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: EVENTOS_WEBHOOK } },
+  });
+  if (!wh.ok) {
+    wh = await chamar(evo, `/webhook/set/${evo.instanceName}`, {
+      body: { enabled: true, url: webhookUrl, webhook_by_events: false, webhook_base64: false, events: EVENTOS_WEBHOOK },
+    });
+  }
+  return wh;
+}
+
 /** Esta mensagem "fromMe" foi o robô que mandou? */
 export async function foiORobo(supabase, telefone, idMensagem) {
   if (!idMensagem) return false;
@@ -304,12 +329,14 @@ export async function enviarPelaFrota(env, telefone, texto, { evoBase } = {}) {
     if (r.ok) {
       await Promise.all([
         somarUso(supabase, chip.id),
+        somarSinal(supabase, chip.id, 'enviados'),
         chip.id !== vinculoChipId ? gravarVinculo(supabase, telefone, chip.id) : null,
         anotarEco(supabase, telefone, r.idMensagem),
       ]);
       return { success: true, provider: 'frota', chipId: chip.id, phoneUsed: r.numero };
     }
     marcarCaido(evo);
+    await somarSinal(supabase, chip.id, 'falhas');
     erros.push(`${chip.apelido}: ${r.erro}`);
     console.warn(`[frota] Chip ${chip.apelido} não conseguiu enviar; tentando o próximo.`);
   }
@@ -363,15 +390,7 @@ export async function conectarChip({ supabase, frota }, chip, evoBase, webhookUr
     estado = 'connecting';
   }
 
-  const eventos = ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'];
-  let wh = await chamar(evo, `/webhook/set/${evo.instanceName}`, {
-    body: { webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: eventos } },
-  });
-  if (!wh.ok) {
-    wh = await chamar(evo, `/webhook/set/${evo.instanceName}`, {
-      body: { enabled: true, url: webhookUrl, webhook_by_events: false, webhook_base64: false, events: eventos },
-    });
-  }
+  const wh = await definirWebhookDoChip(evo, webhookUrl);
 
   if (estado !== 'open' && !qr) {
     const con = await chamar(evo, `/instance/connect/${evo.instanceName}`, { method: 'GET' });

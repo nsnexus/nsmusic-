@@ -4,6 +4,7 @@ import { DOMINIO_CANONICO } from './siteUrl.js';
 import { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink } from './whatsappTemplates.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { enviarMusicaProntaCloud, enviarPagamentoConfirmadoCloud, getCloudApiConfig } from './whatsappCloudApi.js';
+import { lerApiOficial } from './apiOficialConfig.js';
 import { enviarPelaFrota, responderPeloChip, presencaPeloChip, frotaAtiva, clienteEmConversa, enfileirarAviso, avisosNaFila, tirarDaFila } from './frotaWhatsapp.js';
 import { getSupabaseEdge as getSupabaseEdgeFila } from './supabase-edge.js';
 import { textoMusicaPronta, textoPagamentoAprovado } from './avisosVariados.js';
@@ -323,7 +324,8 @@ function enviarCloudPorTipo(phone, tipo, dados, env) {
  * Ordem de envio dos avisos automáticos (desde 17/12/2026, para cortar o custo da API oficial):
  *   1. frota de chips (src/lib/frotaWhatsapp.js) — o chip do cliente e, se cair, os outros;
  *   2. o número antigo da Evolution (EVOLUTION_INSTANCE_NAME), se a frota falhar ou não existir;
- *   3. a API oficial da Meta, só como última reserva.
+ *   3. a API oficial da Meta, só como última reserva (se a "reserva" estiver ligada no painel).
+ * Com a API oficial LIGADA no painel, ela vai primeiro e a frota vira a reserva.
  * Antes era o contrário (oficial primeiro), o que custou ~R$ 4 mil em 18 dias.
  *
  * Com a frota ligada, o aviso espera o cliente chamar (botão "Receber pelo WhatsApp" do site) — ver
@@ -331,6 +333,20 @@ function enviarCloudPorTipo(phone, tipo, dados, env) {
  */
 async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution, cloud }, env = {}, { esperarCliente = true } = {}) {
   const erros = [];
+  const cloudPronta = Boolean(cloud) && getCloudApiConfig(env).enabled;
+  // Interruptor do painel (src/lib/apiOficialConfig.js): API oficial ligada = ela manda primeiro.
+  const oficial = await lerApiOficial(env);
+  if (oficial.ativa && cloudPronta) {
+    const res = await enviarCloudPorTipo(phone, tipo, cloud, env);
+    if (res.success) {
+      await recordWhatsAppSentSuccess(phone, tipo, env);
+      return res;
+    }
+    erros.push(`cloud_api: ${res.error || 'falha'}`);
+    console.warn(`[WhatsApp] API oficial (ligada no painel) falhou (${tipo}). Tentando pelos chips.`);
+    // Não espera o cliente chamar: o aviso já está atrasado.
+    esperarCliente = false;
+  }
   const evoConfig = await getEvolutionConfig(env);
 
   if (evoConfig.enabled && !isTestOrMockPhone(phone)) {
@@ -355,7 +371,7 @@ async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution,
     erros.push(`evolution: ${evoRes.error}`);
   }
 
-  if (getCloudApiConfig(env).enabled && cloud) {
+  if (cloudPronta && !oficial.ativa && oficial.reserva) {
     console.warn(`[WhatsApp] Chips e Evolution falharam (${tipo}). Usando a API oficial como reserva.`);
     const res = await enviarCloudPorTipo(phone, tipo, cloud, env);
     if (res.success) {
