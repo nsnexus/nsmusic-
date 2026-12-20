@@ -119,8 +119,31 @@ export async function renderSlideshowVideo({
   imageFiles,
   audioFile,
   outputFilePath,
-  onProgress = null
+  onProgress = null,
+  assSubtitleFilePath = null
 }) {
+  // Com letra: primeiro o slideshow normal, depois uma segunda passada queimando a legenda.
+  // (O concat de fotos entrega um quadro por foto com timestamps irregulares; a legenda num
+  // vídeo já em 25 fps fica exata e o caminho sem letra continua idêntico ao de antes.)
+  if (assSubtitleFilePath) {
+    const semLetra = outputFilePath.replace(/\.mp4$/, '') + '_sem_letra.mp4';
+    const base = await renderSlideshowVideo({
+      imageFiles,
+      audioFile,
+      outputFilePath: semLetra,
+      onProgress: onProgress ? (p) => onProgress(Math.round(p * 0.6)) : null,
+    });
+    await burnSubtitles({
+      inputPath: semLetra,
+      assSubtitleFilePath,
+      outputFilePath,
+      duration: base.duration,
+      onProgress: onProgress ? (p) => onProgress(60 + Math.round(p * 0.4)) : null,
+    });
+    await fs.rm(semLetra, { force: true }).catch(() => {});
+    return { outputPath: outputFilePath, duration: base.duration };
+  }
+
   const duration = await getAudioDuration(audioFile);
   const workDir = path.dirname(audioFile);
   const concatPath = path.join(workDir, 'concat.txt');
@@ -255,5 +278,43 @@ export async function renderPreviewVideo({
       console.error('[FFmpeg-Preview] Erro ao spawnar processo:', err);
       reject(new Error(`FFmpeg não encontrado ou falhou ao executar: ${err.message}`));
     });
+  });
+}
+
+/** Queima uma legenda .ass num vídeo pronto (letra sincronizada), copiando o áudio. */
+export function buildBurnSubtitlesArgs({ inputPath, assSubtitleFilePath, outputFilePath }) {
+  const ass = String(assSubtitleFilePath).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+  return [
+    '-y',
+    '-i', inputPath.replace(/\\/g, '/'),
+    '-vf', `drawbox=x=0:y=ih*0.70:w=iw:h=ih*0.30:color=black@0.28:t=fill,subtitles='${ass}',format=yuv420p`,
+    '-c:v', 'libx264',
+    '-preset', 'fast',
+    '-crf', '23',
+    '-c:a', 'copy',
+    '-movflags', '+faststart',
+    outputFilePath.replace(/\\/g, '/'),
+  ];
+}
+
+export function burnSubtitles({ inputPath, assSubtitleFilePath, outputFilePath, duration = 0, onProgress = null }) {
+  const args = buildBurnSubtitlesArgs({ inputPath, assSubtitleFilePath, outputFilePath });
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', args);
+    let stderr = '';
+    proc.stderr.on('data', (data) => {
+      const msg = data.toString();
+      stderr = (stderr + msg).slice(-4000);
+      const match = msg.match(/time=(\d{2}):(\d{2}):(\d{2}\.\d{2})/);
+      if (match && onProgress && duration > 0) {
+        const secs = parseFloat(match[1]) * 3600 + parseFloat(match[2]) * 60 + parseFloat(match[3]);
+        onProgress(Math.min(99, Math.round((secs / duration) * 100)));
+      }
+    });
+    proc.on('close', (code) => {
+      if (code === 0) return resolve(outputFilePath);
+      reject(new Error(`Falha ao queimar a letra no vídeo (código ${code}): ${stderr.slice(-300)}`));
+    });
+    proc.on('error', (err) => reject(new Error(`FFmpeg não encontrado: ${err.message}`)));
   });
 }

@@ -21,7 +21,7 @@ const { POST } = await import('@/app/api/video/render/route');
 
 describe('POST /api/video/render', () => {
   beforeEach(() => {
-    mockEnv = {};
+    mockEnv = { VIDEO_RENDER_ON_VPS: 'true' };
     mockOrders = {};
     vi.restoreAllMocks();
   });
@@ -37,6 +37,17 @@ describe('POST /api/video/render', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.vpsEnabled).toBe(false);
+  });
+
+  it('retorna vpsEnabled: false quando VIDEO_RENDER_ON_VPS não está ligado', async () => {
+    mockEnv = { VPS_VIDEO_URL: 'https://vps.example.com' };
+    const req = new Request('http://localhost/api/video/render', {
+      method: 'POST',
+      body: JSON.stringify({ orderId: 'ord-1' }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect((await res.json()).vpsEnabled).toBe(false);
   });
 
   it('retorna 400 se orderId for inválido', async () => {

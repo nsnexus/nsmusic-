@@ -94,4 +94,14 @@ describe('Server API Endpoints', () => {
     assert.equal(data.success, true);
     assert.equal(data.orderId, 'valid-order-999');
   });
+  test('POST /separate exige token e campos', async () => {
+    const semToken = await fetch(`${baseUrl}/separate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(semToken.status, 401);
+    const semAudio = await fetch(`${baseUrl}/separate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${testSecret}` },
+      body: JSON.stringify({ orderId: 'x' }),
+    });
+    assert.equal(semAudio.status, 400);
+  });
 });

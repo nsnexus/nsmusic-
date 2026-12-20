@@ -43,10 +43,13 @@ export async function triggerKaraokeRender(orderId, optionsOrEnv = {}, maybeEnv 
     ? options.trackIndex
     : (audioFiles.indexOf(audioUrl) !== -1 ? audioFiles.indexOf(audioUrl) : null);
 
+  const audioIds = Array.isArray(order.audioIds) ? order.audioIds : [];
+  const audioId = options.audioId || (chosenTrackIndex !== null ? audioIds[chosenTrackIndex] : null) || null;
+
   const playbackUrl = order.playbackUrl || null;
   const coverUrl = order.coverUrl || (Array.isArray(order.slideshowImages) && order.slideshowImages[0]) || null;
   const lyrics = order.lyrics || '';
-  const title = `Karaokê - ${order.honoreeName || order.customerName || 'Música'}`;
+  const title = `Canção para ${order.honoreeName || order.recipientName || order.customerName || 'você'}`;
 
   const nowIso = new Date().toISOString();
   await updateOrder(orderId, {
@@ -80,6 +83,10 @@ export async function triggerKaraokeRender(orderId, optionsOrEnv = {}, maybeEnv 
         coverUrl,
         lyrics,
         title,
+        // a VPS pede ao Kie o tempo de cada palavra (Suno); sem isso, cai no Whisper
+        sunoTaskId: order.sunoTaskId || null,
+        sunoProvider: order.sunoProvider || null,
+        audioId,
       }),
       signal: AbortSignal.timeout(15000),
     });
