@@ -14,6 +14,7 @@ import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
+import EnviarMusicasAoCliente from '@/components/admin/EnviarMusicasAoCliente';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
 import OrderWhatsAppFeedbackCard from '@/components/admin/OrderWhatsAppFeedbackCard';
@@ -2439,6 +2440,9 @@ export default function OrderDetailsAdmin() {
                   </div>
                 )}
               </div>
+
+              {/* Mandar as músicas ao cliente (compartilhar os MP3 / conversa dele com os links) */}
+              <EnviarMusicasAoCliente order={order} />
 
               {/* Card de Gerenciamento da 2ª Geração / Músicas Bônus do Pacote */}
               <BonusOrderManager

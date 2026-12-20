@@ -92,3 +92,30 @@ export function mensagemDeAgradecimento({ cliente = '', homenageado = '' } = {})
     'E se gravar a reação de quem recebeu, manda pra gente! 🥹',
   ].join('\n');
 }
+
+/**
+ * Texto do "Mandar direto pro cliente" (pedido do dono 20/12/2026): abre a conversa do cliente no
+ * WhatsApp já com o agradecimento e os links das músicas. O WhatsApp não deixa um site anexar
+ * arquivo numa conversa escolhida — por isso aqui as músicas vão como link para baixar.
+ * @param {{cliente?: string, homenageado?: string, links?: string[], pagina?: string}} p
+ */
+export function mensagemComMusicas({ cliente = '', homenageado = '', links = [], pagina = '' } = {}) {
+  const nome = String(cliente || '').trim().split(/\s+/)[0];
+  const para = homenageado ? ` para ${homenageado}` : '';
+  const linhas = [
+    `Oi${nome ? `, ${nome}` : ''}! 💜 Muito obrigado por escolher a NS Music!`,
+    '',
+    `Aqui estão as suas músicas${para} 🎶`,
+    '',
+    ...links.map((l, i) => `🎵 Versão ${i + 1}: ${l}`),
+  ];
+  if (pagina) linhas.push('', `Página completa (vídeo e mais): ${pagina}`);
+  linhas.push(
+    '',
+    '💡 Se o link abrir dentro do WhatsApp e não baixar, toque nos 3 pontinhos e escolha *Abrir no navegador*.',
+    '',
+    `Se puder, segue a gente no Instagram: ${INSTAGRAM_NSMUSIC}`,
+    'E se gravar a reação de quem recebeu, manda pra gente! 🥹',
+  );
+  return linhas.join('\n');
+}
