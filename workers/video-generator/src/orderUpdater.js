@@ -43,6 +43,17 @@ export function buildOrderUpdates(params = {}) {
     updates.has_karaoke_access = params.hasKaraokeAccess;
   }
 
+  // Playback (separação de voz com Demucs)
+  if (params.playbackStatus !== undefined) {
+    updates.playback_status = params.playbackStatus;
+  }
+  if (params.playbackUrl !== undefined) {
+    updates.playback_url = params.playbackUrl;
+  }
+  if (params.playbackError !== undefined) {
+    updates.playback_error = params.playbackError ? String(params.playbackError) : null;
+  }
+
   return updates;
 }
 
@@ -81,14 +92,15 @@ export async function updateOrderStatus(orderId, params, config = process.env) {
   }
 
   try {
-    if (params.previewVideoUrl !== undefined || params.previewVideoStatus !== undefined) {
+    const extrasPatch = {
+      ...(params.previewVideoUrl !== undefined ? { previewVideoUrl: params.previewVideoUrl } : {}),
+      ...(params.previewVideoStatus !== undefined ? { previewVideoStatus: params.previewVideoStatus } : {}),
+      ...(params.extras && typeof params.extras === 'object' ? params.extras : {}),
+    };
+    if (Object.keys(extrasPatch).length) {
       const { data: cur } = await supabase.from('orders').select('extras').eq('id', orderId).maybeSingle();
       const curExtras = (cur?.extras && typeof cur.extras === 'object') ? cur.extras : {};
-      updates.extras = {
-        ...curExtras,
-        ...(params.previewVideoUrl !== undefined ? { previewVideoUrl: params.previewVideoUrl } : {}),
-        ...(params.previewVideoStatus !== undefined ? { previewVideoStatus: params.previewVideoStatus } : {}),
-      };
+      updates.extras = { ...curExtras, ...extrasPatch };
     }
 
     const isOrderNumber = typeof orderId === 'string' && orderId.startsWith('NS-');

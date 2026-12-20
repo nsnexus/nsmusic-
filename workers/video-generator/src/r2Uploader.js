@@ -140,3 +140,32 @@ export async function uploadVideoToR2(filePath, orderId, config = process.env, o
   console.log(`[R2Uploader] Upload para R2 via Pages concluído com sucesso: ${data.url}`);
   return data.url;
 }
+
+/**
+ * Upload genérico (MP3 do playback, versão "com voz" do karaokê etc.). Exige as credenciais S3
+ * do R2 na VPS — a rota /api/video/upload do site só aceita vídeo do próprio pedido.
+ *
+ * @param {string} filePath - arquivo local
+ * @param {string} key - caminho no bucket (ex.: playback/ID-123.mp3)
+ * @param {string} contentType - ex.: audio/mpeg
+ */
+export async function uploadFileToR2(filePath, key, contentType, config = process.env) {
+  if (!filePath || !key || !contentType) throw new Error('filePath, key e contentType são obrigatórios');
+  if (contentType === 'video/mp4' && !(config.R2_ACCOUNT_ID && config.R2_ACCESS_KEY_ID && config.R2_SECRET_ACCESS_KEY)) {
+    const id = key.replace(/^.*\//, '').replace(/-\d+\.mp4$/, '').replace(/\.mp4$/, '');
+    return uploadVideoToR2(filePath, id, config);
+  }
+  const s3 = getS3Client(config);
+  const stat = await fsPromises.stat(filePath);
+  if (stat.size === 0) throw new Error('Arquivo vazio (0 bytes)');
+  const bucketName = config.R2_BUCKET_NAME || 'nsmusic-media';
+  const publicBaseUrl = config.R2_PUBLIC_URL || 'https://pub-e90fb1c45fb048ee8e1136c9ee7a1463.r2.dev';
+  await s3.send(new PutObjectCommand({
+    Bucket: bucketName,
+    Key: key,
+    Body: fs.createReadStream(filePath),
+    ContentType: contentType,
+    ContentLength: stat.size,
+  }));
+  return constructPublicUrl(publicBaseUrl, key);
+}

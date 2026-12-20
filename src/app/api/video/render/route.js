@@ -20,8 +20,12 @@ export async function POST(req) {
     const vpsVideoUrl = String(env?.VPS_VIDEO_URL || process.env.VPS_VIDEO_URL || '').trim();
     const vpsSecret = String(env?.VPS_VIDEO_SECRET || process.env.VPS_VIDEO_SECRET || '').trim();
 
+    // Vídeo de fotos só vai para a VPS com VIDEO_RENDER_ON_VPS=true (liga depois que a VPS de
+    // vídeo estiver no ar). Desligado, o cliente gera no próprio aparelho, como hoje.
+    const renderNaVps = String(env?.VIDEO_RENDER_ON_VPS || process.env.VIDEO_RENDER_ON_VPS || '').trim().toLowerCase() === 'true';
+
     // Se a VPS ainda não estiver configurada no ambiente, retorna gracefully
-    if (!vpsVideoUrl) {
+    if (!vpsVideoUrl || !renderNaVps) {
       return NextResponse.json({
         success: false,
         vpsEnabled: false,
@@ -56,9 +60,13 @@ export async function POST(req) {
     }
 
     // Seleciona a faixa de áudio (v1 ou v2)
-    const audioUrl = (selectedVideoTrack === 'v2' && order.secondAudioUrl)
+    const usaV2 = selectedVideoTrack === 'v2' && Boolean(order.secondAudioUrl);
+    const audioUrl = usaV2
       ? order.secondAudioUrl
       : (order.audioUrl || order.audio_url || '');
+    // audioId da mesma faixa: a VPS usa para pedir ao Kie o tempo de cada palavra da letra
+    const audioIds = Array.isArray(order.audioIds) ? order.audioIds : [];
+    const audioId = audioIds[usaV2 ? 1 : 0] || null;
 
     if (!audioUrl) {
       return NextResponse.json({ error: 'Nenhuma música encontrada para este pedido.' }, { status: 400 });
@@ -91,6 +99,11 @@ export async function POST(req) {
         imageUrls: cleanUrls,
         audioUrl,
         title: `Homenagem - ${order.customerName || order.recipientName || order.id || orderId}`,
+        // letra sincronizada por cima das fotos
+        lyrics: order.lyrics || '',
+        sunoTaskId: order.sunoTaskId || null,
+        sunoProvider: order.sunoProvider || null,
+        audioId,
       }),
       signal: AbortSignal.timeout(15000),
     });
