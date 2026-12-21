@@ -302,7 +302,8 @@ async function enviarTextoNoChip(evo, telefone, texto) {
   for (const numero of variantesDoNumero(telefone)) {
     try {
       const delay = Math.min(tempoDigitando(texto), 3500);
-      const r = await chamar(evo, `/message/sendText/${evo.instanceName}`, { body: { number: numero, text: texto, delay }, timeoutMs: 14000 + delay });
+      // Sem a prévia gigante do link (imagem + título do site): parece mensagem de gente, não de robô.
+      const r = await chamar(evo, `/message/sendText/${evo.instanceName}`, { body: { number: numero, text: texto, delay, linkPreview: false }, timeoutMs: 14000 + delay });
       if (r.ok) return { ok: true, numero, idMensagem: String(r.json?.key?.id || '') };
       erro = String(r.json?.response?.message || r.json?.message || `HTTP ${r.status}`).slice(0, 200);
     } catch (e) {

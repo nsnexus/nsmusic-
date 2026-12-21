@@ -301,8 +301,20 @@ async function acaoJaPaguei(pedido, env, ctx = null) {
       aguardar: { tipo: 'pagamento', txid: pedido.paymentIntentId || null, kind: 'pedido' },
     };
   }
+  // Pagou um pedido novo do mesmo número (e não este): mostra o que foi pago em vez de alarmar.
+  const { avisarDono, outroPedidoPago } = await import('./agentTools.js');
+  const outro = await outroPedidoPago(pedido, env);
+  if (outro) {
+    const pago = await acaoPago(outro.id, env);
+    return {
+      ...pago,
+      mensagens: [
+        texto(`Achei seu pagamento! ✅ Ele caiu no pedido *${outro.orderNumber || outro.id}*${outro.honoreeName ? ` (música de ${outro.honoreeName})` : ''}, que já está liberado.`),
+        ...(pago?.mensagens || []),
+      ],
+    };
+  }
   if (conf.estado === 'sem_cobranca') return acaoPagamento(pedido, env);
-  const { avisarDono } = await import('./agentTools.js');
   await avisarDono(pedido, 'cliente diz que pagou (chat de suporte)', env).catch(() => {});
   return {
     mensagens: [
