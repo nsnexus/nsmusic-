@@ -17,7 +17,8 @@ import { pauseAgentForPhone, isAgentPausedForPhone, resumeAgentForPhone } from '
 import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvolutionConfig } from './whatsapp.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { getSupabaseEdge } from './supabase-edge.js';
-import { dormir, entre } from './humanizar.js';
+import { dormir, entre, variar } from './humanizar.js';
+import { numeroDoDono } from './ownerPhone.js';
 import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
@@ -73,9 +74,22 @@ async function responder(telefone, texto, env) {
   return r;
 }
 
+/**
+ * O que a IA não resolve vai para uma pessoa — NA MESMA conversa (os números de atendimento são os
+ * do dono; 21/12/2026). O robô sai da conversa por 12 h e o dono recebe um aviso com o número.
+ */
 async function passarParaAdm(telefone, env) {
-  await responder(telefone, mensagemParaAdm(await numeroAdm(env)), env);
+  await responder(telefone, variar([
+    'Isso eu vou passar pra uma pessoa da nossa equipe resolver com você. 🙏 Já já te respondem aqui mesmo.',
+    'Vou chamar alguém da equipe pra te ajudar com isso, tá? 🙏 Te respondem aqui nesta conversa.',
+    'Deixa eu passar isso pra nossa equipe. 🙏 Daqui a pouco uma pessoa te responde por aqui.',
+  ]), env);
   await pauseAgentForPhone(telefone, env);
+  try {
+    await sendWhatsAppTextMessage(numeroDoDono(env), `🙋 Cliente precisa de atendimento\n\nWhatsApp: +${telefoneCanonico(telefone)}\nO robô saiu da conversa por 12 h. Responda pelo número em que ele chamou.`, env);
+  } catch (e) {
+    console.warn('[atendimentoChip] Aviso ao dono não saiu:', e?.message);
+  }
   return 'adm';
 }
 

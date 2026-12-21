@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { lerConfigSite, WHATSAPP_SUPORTE_PADRAO, normalizarNumeroWhatsapp } from '@/lib/configSite';
+import { linkDeAtendimento } from '@/lib/frotaWhatsapp';
 
 export const runtime = 'edge';
 
@@ -21,10 +22,15 @@ export async function GET(req) {
 
   const { searchParams } = new URL(req.url);
   const pedido = searchParams.get('pedido') || searchParams.get('id') || searchParams.get('orderId');
-  const texto = pedido
+  // `t`: mensagem pronta vinda dos botões do site (src/lib/useWhatsappSuporte.js:linkWhatsapp).
+  const proprio = String(searchParams.get('t') || '').slice(0, 500);
+  const texto = proprio || (pedido
     ? `Olá! Preciso de ajuda com o meu pedido #${pedido} no NS Music.`
-    : 'Olá! Preciso de ajuda com o meu pedido no NS Music.';
+    : 'Olá! Preciso de ajuda com o meu pedido no NS Music.');
 
-  const destino = `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+  // Os atendimentos rodam entre os números de atendimento conectados no painel (Automação → Chips);
+  // sem nenhum conectado, vai para o número de suporte do painel.
+  const destino = await linkDeAtendimento(env, { texto })
+    || `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   return NextResponse.redirect(destino, 307);
 }

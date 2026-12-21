@@ -19,6 +19,7 @@
 import { getSupabaseEdge } from './supabase-edge.js';
 import { formatToWhatsAppNumber } from './whatsappTemplates.js';
 import { tempoDigitando, tempoGravando, tempoAnexo } from './humanizar.js';
+import { numeroDoDono } from './ownerPhone.js';
 import { somarSinal } from './saudeChip.js';
 
 export const CHAVE_FROTA = 'whatsapp_frota';
@@ -322,8 +323,23 @@ async function enviarTextoNoChip(evo, telefone, texto) {
  * @returns {Promise<{success: boolean, provider?: string, chipId?: string, phoneUsed?: string, error?: string, semFrota?: boolean}>}
  *   `semFrota: true` quando não há chip ligado — quem chama segue com o fluxo antigo.
  */
+/**
+ * Regra de ouro dos chips (21/12/2026, depois que 2 chips foram restritos por "puxar conversa"):
+ * chip NUNCA começa conversa. Só manda para quem escreveu para ele nas últimas 24 h — ou para o
+ * dono, que manda um "oi" para cada chip ao conectar. O resto (avisos de prévia e pagamento) é
+ * da API oficial.
+ */
+export async function podeMandarPeloChip(env, telefone) {
+  const alvo = telefoneCanonico(telefone);
+  if (alvo && alvo === telefoneCanonico(numeroDoDono(env))) return true;
+  return clienteEmConversa(env, telefone);
+}
+
 export async function enviarPelaFrota(env, telefone, texto, { evoBase } = {}) {
   if (!evoBase?.baseUrl || !evoBase?.token) return { success: false, semFrota: true, error: 'Evolution não configurada.' };
+  if (!(await podeMandarPeloChip(env, telefone))) {
+    return { success: false, semFrota: true, soResponde: true, error: 'Chip só responde: o cliente não escreveu para nenhum chip nas últimas 24 h.' };
+  }
   let ctx;
   try {
     ctx = await carregarFrota(env);
@@ -633,5 +649,23 @@ export async function tirarDaFila(supabase, chave) {
     await supabase.from('config').delete().eq('chave', chave);
   } catch (e) {
     console.warn('[frota] Não deu para tirar o aviso da fila:', e?.message);
+  }
+}
+
+/**
+ * Link do WhatsApp de atendimento: um dos números conectados da frota (o do cliente, se ele já tem
+ * um; senão o menos usado do dia — assim os atendimentos vão rodando entre os números). Sem nenhum
+ * conectado, devolve '' e quem chama usa o número de suporte do painel.
+ */
+export async function linkDeAtendimento(env, { telefone = '', texto = '' } = {}) {
+  try {
+    const { getEvolutionConfig } = await import('./whatsapp.js');
+    const evoBase = await getEvolutionConfig(env);
+    const chip = await chipDoCliente(env, telefone, { evoBase });
+    if (!chip?.numero) return '';
+    return `https://wa.me/${chip.numero}${texto ? `?text=${encodeURIComponent(texto)}` : ''}`;
+  } catch (e) {
+    console.warn('[frota] Sem link de atendimento pela frota:', e?.message);
+    return '';
   }
 }

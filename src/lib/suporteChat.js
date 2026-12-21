@@ -119,6 +119,11 @@ export function acaoPrevia(pedido, { pronta = false } = {}) {
 }
 
 async function linkAtendente(pedido, env, mensagem = '') {
+  const msgChip = (mensagem || `Olá! Vim do chat de suporte do site. Pedido ${pedido?.orderNumber || ''}`).trim();
+  // Números de atendimento da frota primeiro (rodando entre eles); sem nenhum, o número do painel.
+  const { linkDeAtendimento } = await import('./frotaWhatsapp.js');
+  const pelaFrota = await linkDeAtendimento(env, { telefone: pedido?.customerPhone || '', texto: msgChip });
+  if (pelaFrota) return pelaFrota;
   let numero = WHATSAPP_SUPORTE_PADRAO;
   try {
     numero = normalizarNumeroWhatsapp((await lerConfigSite(env))?.whatsappSuporte) || numero;
@@ -693,18 +698,6 @@ export function dadosDoCliente(pedido) {
  * Sem chip conectado, cai no ADM.
  */
 async function linkDoChip(pedido, env) {
-  try {
-    const { getEvolutionConfig } = await import('./whatsapp.js');
-    const { chipDoCliente } = await import('./frotaWhatsapp.js');
-    const evoBase = await getEvolutionConfig(env);
-    const chip = await chipDoCliente(env, pedido?.customerPhone || '', { evoBase });
-    if (chip?.numero) {
-      const msg = `Olá! Vim do chat de suporte do site. Pedido ${pedido?.orderNumber || pedido?.id || ''}`.trim();
-      return `https://wa.me/${chip.numero}?text=${encodeURIComponent(msg)}`;
-    }
-  } catch (err) {
-    console.warn('[suporteChat] Sem chip para o atendimento, usando o ADM:', err?.message);
-  }
   return linkAtendente(pedido, env);
 }
 

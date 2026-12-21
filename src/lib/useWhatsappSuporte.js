@@ -25,8 +25,12 @@ export function useWhatsappSuporte() {
 
 // Monta o link completo já com a mensagem pronta. Centraliza o encodeURIComponent, que estava
 // repetido em todos os 10 pontos que montavam esse link à mão.
+//
+// Desde 21/12/2026 passa por /whatsapp, que escolhe um dos números de atendimento conectados (eles
+// vão rodando) e cai no número do painel se não houver nenhum. `numero` fica na assinatura porque
+// todos os botões já o passam.
 export function linkWhatsapp(numero, mensagem) {
-  const destino = normalizarNumeroWhatsapp(numero) || WHATSAPP_SUPORTE_PADRAO;
-  if (!mensagem) return `https://wa.me/${destino}`;
-  return `https://wa.me/${destino}?text=${encodeURIComponent(mensagem)}`;
+  void numero;
+  if (!mensagem) return '/whatsapp';
+  return `/whatsapp?t=${encodeURIComponent(mensagem)}`;
 }
