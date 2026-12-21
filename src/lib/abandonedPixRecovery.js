@@ -6,6 +6,49 @@ import { formatToWhatsAppNumber } from './whatsappTemplates.js';
 import { resolverSiteUrl } from './siteUrl.js';
 import { hasOrderGeneratedPix } from './pixCheckout.js';
 import { getPhoneMatchKey, arePhonesMatching } from './trafficSource.js';
+import { variar } from './humanizar.js';
+
+/**
+ * Texto da recuperação pelos chips (variado, para não ser sempre a mesma mensagem). Desde
+ * 20/12/2026 a recuperação sai pelos chips; a API oficial (R$ 0,30 por mensagem de marketing) só
+ * entra como reserva, se estiver marcada no painel.
+ */
+export function textoRecuperacaoPix({ nome = '', homenageado = 'alguém especial', link }) {
+  const oi = variar([`Oi${nome ? `, ${nome}` : ''}!`, `Olá${nome ? `, ${nome}` : ''}!`, `Oii${nome ? `, ${nome}` : ''}, tudo bem?`]);
+  const corpo = variar([
+    `A música de *${homenageado}* tá prontinha te esperando 🎶 Vi que o Pix não foi concluído.`,
+    `Ficou linda a música de *${homenageado}*! 🎧 Só faltou concluir o Pix pra liberar.`,
+    `A homenagem pra *${homenageado}* tá pronta aqui 🎵 Notei que o pagamento não chegou a ser feito.`,
+  ]);
+  const acao = variar([`Pra ouvir e liberar, é por aqui:\n${link}`, `Dá pra ouvir a prévia e liberar neste link:\n${link}`, `Se quiser liberar, é só abrir:\n${link}`]);
+  const fecho = variar(['Qualquer dúvida, é só responder aqui. 💜', 'Se travou em alguma parte, me chama aqui que eu te ajudo. 💜', 'Precisando de ajuda, responde aqui. 💜']);
+  return `${oi} ${corpo}\n\n${acao}\n\n${fecho}`;
+}
+
+/** Recuperação: chips primeiro; API oficial só se a reserva estiver marcada no painel. */
+async function enviarRecuperacao(order, { primeiroNome, homenageado, linkPedido }, env) {
+  try {
+    const { getEvolutionConfig } = await import('./whatsapp.js');
+    const { enviarPelaFrota } = await import('./frotaWhatsapp.js');
+    const evoBase = await getEvolutionConfig(env);
+    const texto = textoRecuperacaoPix({ nome: primeiroNome === 'Cliente' ? '' : primeiroNome, homenageado, link: linkPedido });
+    const frota = await enviarPelaFrota(env, order.customer_phone, texto, { evoBase });
+    if (frota.success) return { ...frota, provider: 'frota' };
+    const { lerApiOficial } = await import('./apiOficialConfig.js');
+    const oficial = await lerApiOficial(env);
+    if (!oficial.ativa && !oficial.reserva) return { success: false, error: frota.error || 'Sem chip disponível e a API oficial não está como reserva.' };
+  } catch (e) {
+    console.warn('[recuperacao] Falha ao tentar pelos chips:', e?.message);
+  }
+  const cloud = await enviarRecuperacaoCarrinhoCloud(order.customer_phone, {
+    cliente: primeiroNome,
+    homenageado,
+    link: linkPedido,
+    // Suporte pelo chat do site, já no pedido (id longo: o número NS- não identifica lá).
+    linkSuporte: linkSuporteDoPedido(order.id, env),
+  }, env);
+  return { ...cloud, provider: 'cloud_api' };
+}
 
 /**
  * Verifica se um pedido já foi pago ou possui recursos pagos concedidos.
@@ -208,24 +251,14 @@ export async function runAbandonedPixRecovery({ env = {}, maxBatch = 15, force =
   let sentCount = 0;
   let failedCount = 0;
 
-  // 6. Envio das mensagens via Meta Cloud API Oficial com limite de lote
+  // 6. Envio das mensagens (chips primeiro, API oficial de reserva) com limite de lote
   for (const order of finalQueue) {
     const primeiroNome = String(order.customer_name || 'Cliente').trim().split(/\s+/)[0] || 'Cliente';
     const homenageado = String(order.honoree_name || 'alguém especial').trim();
     const linkPedido = `${baseUrl}/entrega?orderId=${encodeURIComponent(order.order_number || order.id)}`;
 
     try {
-      const dispatch = await enviarRecuperacaoCarrinhoCloud(
-        order.customer_phone,
-        {
-          cliente: primeiroNome,
-          homenageado,
-          link: linkPedido,
-          // Suporte pelo chat do site, já no pedido (id longo: o número NS- não identifica lá).
-          linkSuporte: linkSuporteDoPedido(order.id, env),
-        },
-        env
-      );
+      const dispatch = await enviarRecuperacao(order, { primeiroNome, homenageado, linkPedido }, env);
 
       if (dispatch.success) {
         sentCount++;
@@ -233,7 +266,7 @@ export async function runAbandonedPixRecovery({ env = {}, maxBatch = 15, force =
           abandoned_pix_recovery_sent: true,
           abandoned_pix_recovery_sent_at: new Date().toISOString(),
           abandoned_pix_recovery_phone: dispatch.phoneUsed || order.customer_phone,
-          abandoned_pix_recovery_provider: 'cloud_api'
+          abandoned_pix_recovery_provider: dispatch.provider || 'cloud_api'
         }, env);
 
         results.push({
@@ -249,7 +282,7 @@ export async function runAbandonedPixRecovery({ env = {}, maxBatch = 15, force =
           orderNumber: order.order_number,
           customerName: order.customer_name,
           status: 'FAILED',
-          error: dispatch.error || 'Erro desconhecido na Meta Cloud API',
+          error: dispatch.error || 'Erro desconhecido no envio',
         });
       }
 
