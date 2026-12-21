@@ -12,8 +12,7 @@ import { updateOrderStatus } from './src/orderUpdater.js';
 import fs from 'node:fs/promises';
 import { uploadFileToR2 } from './src/r2Uploader.js';
 import { getSyncedLyrics } from './src/lyricsTiming.js';
-import { buildSlideshowLyricsAss, pickAccent } from './src/assLyrics.js';
-import { renderKaraokeVideo, swapAudio, separateVocals, getAverageColor } from './src/karaokeRenderer.js';
+import { renderKaraokeVideo, swapAudio, separateVocals } from './src/karaokeRenderer.js';
 
 /** Baixa um arquivo para o disco (áudio extra, playback já pronto etc.). */
 async function downloadTo(url, filePath) {
@@ -71,7 +70,7 @@ export function createApp(config = process.env) {
 
   // Endpoint de solicitação de renderização
   app.post('/render', authMiddleware, async (req, res) => {
-    const { orderId, imageUrls, audioUrl, title, lyrics } = req.body || {};
+    const { orderId, imageUrls, audioUrl, title } = req.body || {};
 
     if (!orderId) {
       return res.status(400).json({ error: 'orderId é obrigatório' });
@@ -114,19 +113,7 @@ export function createApp(config = process.env) {
         assetContext = await downloadJobAssets(orderId, imageUrls, audioUrl);
         await updateOrderStatus(orderId, { status: 'GERANDO', progress: 30 }, config);
 
-        // 3. Letra sincronizada (opcional): sem letra ou sem como sincronizar, o vídeo sai só com fotos
-        let assSubtitleFilePath = null;
-        if (typeof lyrics === 'string' && lyrics.trim()) {
-          const synced = await getSyncedLyrics({ lyrics, audioFilePath: assetContext.audioFile, config });
-          console.log(`[Job:${orderId}] Letra: ${synced.lines.length} linhas (fonte: ${synced.source})`);
-          if (synced.lines.length) {
-            const accent = pickAccent(await getAverageColor(assetContext.imageFiles[0]));
-            assSubtitleFilePath = path.join(assetContext.workDir, 'letra.ass');
-            await fs.writeFile(assSubtitleFilePath, buildSlideshowLyricsAss({ lines: synced.lines, accent }), 'utf8');
-          }
-        }
-
-        // 4. Renderização com FFmpeg
+        // 3. Renderização com FFmpeg (vídeo normal de fotos sai limpo, sem texto/legenda; letra fica só no karaokê)
         const outputMp4Path = path.join(assetContext.workDir, `video_${orderId}.mp4`);
         console.log(`[Job:${orderId}] Iniciando renderização FFmpeg...`);
 
@@ -134,7 +121,6 @@ export function createApp(config = process.env) {
           imageFiles: assetContext.imageFiles,
           audioFile: assetContext.audioFile,
           outputFilePath: outputMp4Path,
-          assSubtitleFilePath,
           onProgress: async (percent) => {
             if (jobFinalized) return;
             // Converte progresso do FFmpeg (0-100) para escala global (30% - 85%)

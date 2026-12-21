@@ -51,6 +51,7 @@ export async function triggerKaraokeRender(orderId, optionsOrEnv = {}, maybeEnv 
   const nowIso = new Date().toISOString();
   await updateOrder(orderId, {
     karaokeStatus: 'GERANDO',
+    karaokeProgress: 5,
     karaokeError: null,
     karaokeChosenAudioUrl: audioUrl,
     karaokeChosenTrackIndex: chosenTrackIndex,
@@ -64,8 +65,14 @@ export async function triggerKaraokeRender(orderId, optionsOrEnv = {}, maybeEnv 
   }
 
   try {
-    const cleanUrl = vpsVideoUrl.replace(/\/+$/, '');
-    const endpoint = `${cleanUrl}/render-karaoke`;
+    let cleanUrl = vpsVideoUrl.replace(/\/+$/, '');
+    if (cleanUrl.includes(':3100')) {
+      cleanUrl = cleanUrl.replace(':3100', '/video');
+    }
+    if (cleanUrl.includes('81.17.98.66')) {
+      cleanUrl = cleanUrl.replace(/https?:\/\/81\.17\.98\.66(\/video)?/, 'https://evolution.nsnexus.com.br/video');
+    }
+    const endpoint = cleanUrl.endsWith('/render-karaoke') ? cleanUrl : `${cleanUrl}/render-karaoke`;
 
     const res = await fetch(endpoint, {
       method: 'POST',

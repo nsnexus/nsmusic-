@@ -4,13 +4,22 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { playbackTravado } from '@/lib/playbackVps';
 import { requestPixCharge } from '@/lib/pixCheckout';
 import { buildAudioProxySrc } from '@/lib/audioProxy';
-import PixQrCode from './PixQrCode';
 import { copiarTexto, selecionarCampo } from '@/lib/copiarTexto';
 import { useWhatsappSuporte, linkWhatsapp } from '@/lib/useWhatsappSuporte';
+import {
+  GenerationCard,
+  GenerationTrackPicker,
+  GenerationProgressBox,
+  GenerationErrorBox,
+  GenerationPixOffer,
+  GEN_BTN_PRIMARY,
+  GEN_BTN_SUCCESS,
+  GEN_BTN_SECONDARY,
+} from '@/components/delivery/GenerationShell';
 
 const MAX_PIX_ATTEMPTS = 3;
 const PIX_POLLING_MAX_ATTEMPTS = 150; // ~10min a cada 4s
-const AUDIO_POLLING_MAX_ATTEMPTS = 60; // ~4min a cada 4s
+const AUDIO_POLLING_MAX_ATTEMPTS = 75; // ~5min a cada 4s
 
 export default function PlaybackAddonCard({ orderId, order }) {
   const whatsappSuporte = useWhatsappSuporte();
@@ -21,7 +30,51 @@ export default function PlaybackAddonCard({ orderId, order }) {
   const [pollingTimedOut, setPollingTimedOut] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
 
-  // Só mostra "Copiado!" se copiou mesmo (ver src/lib/copiarTexto.js).
+  const [localPlaybackStatus, setLocalPlaybackStatus] = useState(order?.playbackStatus || null);
+  const [localPlaybackUrl, setLocalPlaybackUrl] = useState(order?.playbackUrl || null);
+  const [localVocalUrl, setLocalVocalUrl] = useState(order?.extras?.vocalUrl || order?.vocalUrl || null);
+  const [isTriggering, setIsTriggering] = useState(false);
+  const [checkingNow, setCheckingNow] = useState(false);
+  const [generationError, setGenerationError] = useState(order?.playbackError || '');
+  const [separacaoTravada, setSeparacaoTravada] = useState(false);
+  const retentativaAutomatica = useRef(false);
+
+  const faixas = useMemo(() => (Array.isArray(order?.audioIds) ? order.audioIds : []), [order?.audioIds]);
+  const arquivosFaixas = useMemo(() => {
+    if (!Array.isArray(order?.audioFiles)) return order?.audioUrl ? [order.audioUrl] : [];
+    return order.audioFiles.map((f) => (typeof f === 'string' ? f : f?.url)).filter(Boolean);
+  }, [order?.audioFiles, order?.audioUrl]);
+  const totalFaixas = Math.max(faixas.length, arquivosFaixas.length);
+  const temEscolha = totalFaixas > 1;
+
+  const [faixaEscolhida, setFaixaEscolhida] = useState(() => {
+    if (order?.playbackChosenAudioId && Array.isArray(order?.audioIds)) {
+      const idx = order.audioIds.indexOf(order.playbackChosenAudioId);
+      if (idx !== -1) return idx;
+    }
+    return 0;
+  });
+
+  useEffect(() => {
+    if (order?.playbackUrl && order.playbackUrl !== localPlaybackUrl) {
+      setLocalPlaybackUrl(order.playbackUrl);
+    }
+    if (order?.playbackStatus && order.playbackStatus !== localPlaybackStatus && !isTriggering) {
+      setLocalPlaybackStatus(order.playbackStatus);
+    }
+  }, [order?.playbackUrl, order?.playbackStatus, localPlaybackUrl, localPlaybackStatus, isTriggering]);
+
+  const hasAccess = unlocked || order?.hasPlaybackAccess || order?.playbackAddonPaid;
+  const identificacao = order?.orderNumber || orderId;
+  const currentPlaybackStatus = localPlaybackStatus || order?.playbackStatus;
+  const currentPlaybackUrl = localPlaybackUrl || order?.playbackUrl;
+  const currentVocalUrl = localVocalUrl || order?.extras?.vocalUrl || order?.vocalUrl;
+
+  const supportHref = linkWhatsapp(
+    whatsappSuporte,
+    `Olá! Preciso de ajuda com o Playback do pedido ${identificacao}.`
+  );
+
   const copiarPix = async () => {
     if (!pixInfo?.qrCode) return;
     const ok = await copiarTexto(pixInfo.qrCode);
@@ -32,40 +85,6 @@ export default function PlaybackAddonCard({ orderId, order }) {
       selecionarCampo(document.getElementById('pix-copia-cola-playback'));
     }
   };
-
-  // Estados locais para a separação vocal por IA
-  const [localPlaybackStatus, setLocalPlaybackStatus] = useState(order?.playbackStatus || null);
-  const [localPlaybackUrl, setLocalPlaybackUrl] = useState(order?.playbackUrl || null);
-  const [localVocalUrl, setLocalVocalUrl] = useState(order?.extras?.vocalUrl || order?.vocalUrl || null);
-  const [isTriggering, setIsTriggering] = useState(false);
-  const [generationError, setGenerationError] = useState('');
-  // A VPS às vezes perde o trabalho e o pedido fica em GERANDO para sempre. Quando isso é
-  // detectado, a página tenta de novo sozinha UMA vez; se travar de novo, mostra o botão.
-  const [separacaoTravada, setSeparacaoTravada] = useState(false);
-  const retentativaAutomatica = useRef(false);
-
-  // Faixa escolhida pelo cliente
-  const faixas = useMemo(() => Array.isArray(order?.audioIds) ? order.audioIds : [], [order?.audioIds]);
-  const arquivosFaixas = useMemo(() => {
-    if (!Array.isArray(order?.audioFiles)) return order?.audioUrl ? [order.audioUrl] : [];
-    return order.audioFiles.map(f => typeof f === 'string' ? f : f?.url).filter(Boolean);
-  }, [order?.audioFiles, order?.audioUrl]);
-  const totalFaixas = Math.max(faixas.length, arquivosFaixas.length);
-  const temEscolha = totalFaixas > 1;
-  const [faixaEscolhida, setFaixaEscolhida] = useState(() => {
-    if (order?.playbackChosenAudioId && Array.isArray(order?.audioIds)) {
-      const idx = order.audioIds.indexOf(order.playbackChosenAudioId);
-      if (idx !== -1) return idx;
-    }
-    return 0;
-  });
-
-  const hasAccess = unlocked || order?.hasPlaybackAccess || order?.playbackAddonPaid;
-  const identificacao = order?.orderNumber || orderId;
-
-  const currentPlaybackStatus = localPlaybackStatus || order?.playbackStatus;
-  const currentPlaybackUrl = localPlaybackUrl || order?.playbackUrl;
-  const currentVocalUrl = localVocalUrl || order?.extras?.vocalUrl || order?.vocalUrl;
 
   const handleGeneratePix = async () => {
     if (!orderId) return;
@@ -127,15 +146,18 @@ export default function PlaybackAddonCard({ orderId, order }) {
     return () => clearInterval(interval);
   }, [orderId, pixInfo.paymentId, hasAccess]);
 
-  // Função para acionar a separação por IA na VPS com a faixa escolhida
+  // Disparo com feedback imediato
   const triggerAiSeparation = useCallback(async (chosenIdx = faixaEscolhida) => {
     if (!orderId || isTriggering) return;
     setIsTriggering(true);
     setGenerationError('');
     setSeparacaoTravada(false);
+    setLocalPlaybackStatus('GERANDO');
 
     try {
-      const targetAudioId = faixas[chosenIdx] || (temEscolha && faixas[faixaEscolhida] ? faixas[faixaEscolhida] : (order?.playbackChosenAudioId || null));
+      const targetAudioId =
+        faixas[chosenIdx] ||
+        (temEscolha && faixas[faixaEscolhida] ? faixas[faixaEscolhida] : (order?.playbackChosenAudioId || null));
       const targetAudioUrl = arquivosFaixas[chosenIdx] || arquivosFaixas[faixaEscolhida] || null;
 
       const res = await fetch('/api/playback/generate', {
@@ -157,17 +179,50 @@ export default function PlaybackAddonCard({ orderId, order }) {
           setLocalPlaybackStatus('GERANDO');
         }
       } else {
+        setLocalPlaybackStatus('FAILED');
         setGenerationError(data?.error || 'Não foi possível iniciar a separação vocal agora.');
       }
     } catch (err) {
       console.warn('[PlaybackAddonCard] Erro ao disparar separação vocal:', err?.message);
+      setLocalPlaybackStatus('FAILED');
       setGenerationError('Falha na comunicação com o servidor. Tente novamente.');
     } finally {
       setIsTriggering(false);
     }
   }, [orderId, isTriggering, temEscolha, faixas, faixaEscolhida, arquivosFaixas, order?.playbackChosenAudioId]);
 
-  // Polling de status enquanto estiver GERANDO
+  const consultarStatusAgora = useCallback(async () => {
+    if (!orderId) return 'idle';
+    setCheckingNow(true);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        const freshOrder = data?.order || data;
+        if (freshOrder?.playbackStatus === 'READY' && freshOrder?.playbackUrl) {
+          setLocalPlaybackUrl(freshOrder.playbackUrl);
+          setLocalVocalUrl(freshOrder.extras?.vocalUrl || freshOrder.vocalUrl || null);
+          setLocalPlaybackStatus('READY');
+          return 'done';
+        }
+        if (freshOrder?.playbackStatus === 'FAILED') {
+          setLocalPlaybackStatus('FAILED');
+          setGenerationError(freshOrder.playbackError || 'Não foi possível processar o áudio. Tente novamente.');
+          return 'done';
+        }
+        if (playbackTravado(freshOrder)) {
+          return 'stuck';
+        }
+      }
+    } catch (err) {
+      console.warn('[PlaybackAddonCard] Polling do áudio falhou:', err?.message);
+    } finally {
+      setCheckingNow(false);
+    }
+    return 'pending';
+  }, [orderId]);
+
+  // Polling enquanto estiver GERANDO
   useEffect(() => {
     if (!hasAccess || currentPlaybackStatus !== 'GERANDO' || (currentPlaybackStatus === 'READY' && currentPlaybackUrl)) {
       return;
@@ -183,378 +238,187 @@ export default function PlaybackAddonCard({ orderId, order }) {
         setSeparacaoTravada(true);
       }
     };
+
     const interval = setInterval(async () => {
       attempts += 1;
       if (attempts >= AUDIO_POLLING_MAX_ATTEMPTS) {
         travou();
         return;
       }
-
-      try {
-        const res = await fetch(`/api/orders/${orderId}`, { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          const freshOrder = data?.order;
-          if (freshOrder?.playbackStatus === 'READY' && freshOrder?.playbackUrl) {
-            setLocalPlaybackUrl(freshOrder.playbackUrl);
-            setLocalVocalUrl(freshOrder.extras?.vocalUrl || freshOrder.vocalUrl || null);
-            setLocalPlaybackStatus('READY');
-            clearInterval(interval);
-          } else if (freshOrder?.playbackStatus === 'FAILED') {
-            setLocalPlaybackStatus('FAILED');
-            setGenerationError(freshOrder.playbackError || 'Erro ao processar o áudio.');
-            clearInterval(interval);
-          } else if (playbackTravado(freshOrder)) {
-            travou();
-          }
-        }
-      } catch (err) {
-        console.warn('[PlaybackAddonCard] Polling do áudio falhou:', err?.message);
-      }
+      const estado = await consultarStatusAgora();
+      if (estado === 'done') clearInterval(interval);
+      else if (estado === 'stuck') travou();
     }, 4000);
 
     return () => clearInterval(interval);
-  }, [hasAccess, currentPlaybackStatus, currentPlaybackUrl, orderId, triggerAiSeparation, faixaEscolhida]);
+  }, [hasAccess, currentPlaybackStatus, currentPlaybackUrl, consultarStatusAgora, triggerAiSeparation, faixaEscolhida]);
 
-  const estiloCartao = {
-    padding: '24px',
-    borderRadius: '20px',
-    background: '#ffffff',
-    border: '1.5px solid #e2e8f0',
-    marginTop: '16px',
-    color: '#0f172a',
-    boxSizing: 'border-box',
-    width: '100%',
-    maxWidth: '100%',
-    overflow: 'hidden',
-    boxShadow: '0 4px 20px -2px rgba(0, 0, 0, 0.05)',
-  };
-
-  // 1. Tela de Compra / PIX (Quando ainda não pagou)
+  // 1. Não pago: oferta + PIX no padrão único
   if (!hasAccess) {
     return (
-      <div style={estiloCartao}>
-        {pixInfo.paymentId ? (
-          <div style={{ textAlign: 'center' }}>
-            <p style={{ fontSize: '1rem', fontWeight: '800', marginBottom: '10px', color: '#0f172a' }}>
-              Escaneie pra liberar o Playback (Instrumental)
-            </p>
-            <PixQrCode payload={pixInfo.qrCode} size={180} label="QR Code para pagamento do Playback via PIX" />
-            <div style={{ margin: '12px 0 10px', textAlign: 'left' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label htmlFor="pix-copia-cola-playback" style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '600', cursor: 'pointer' }}>
-                  Ou use o código PIX Copia e Cola:
-                </label>
-                <span style={{ fontSize: '0.72rem', color: pixCopied ? '#7c3aed' : '#64748b', fontWeight: '600' }}>
-                  {pixCopied ? '✅ Copiado!' : '👆 Clique na caixa para copiar'}
-                </span>
-              </div>
-              <textarea
-                id="pix-copia-cola-playback"
-                readOnly
-                value={pixInfo.qrCode}
-                onClick={() => copiarPix()}
-                title="Clique para copiar o código Pix"
-                style={{
-                  width: '100%',
-                  height: '60px',
-                  background: pixCopied ? '#f5f3ff' : '#f8fafc',
-                  color: '#0f172a',
-                  border: `1.5px solid ${pixCopied ? '#7c3aed' : '#cbd5e1'}`,
-                  borderRadius: '8px',
-                  padding: '10px',
-                  fontSize: '0.72rem',
-                  fontFamily: 'monospace',
-                  resize: 'none',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => copiarPix()}
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '12px', borderRadius: '10px', fontWeight: 'bold', border: 'none', cursor: 'pointer', background: 'linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)', color: '#ffffff' }}
-            >
-              {pixCopied ? '✅ Código PIX Copiado!' : '📋 Copiar Código PIX (R$ 4,99)'}
-            </button>
-            <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '10px' }}>
-              Assim que o pagamento for identificado, a nossa IA inicia a separação instrumental automaticamente!
-            </p>
-            {pollingTimedOut && (
-              <p style={{ fontSize: '0.8rem', color: '#d97706', marginTop: '10px' }}>
-                Ainda não identificamos o pagamento. Se já pagou, aguarde mais um instante — a confirmação
-                pode demorar alguns segundos.
-              </p>
-            )}
-          </div>
-        ) : (
-          <div style={{ textAlign: 'center' }}>
-            <h4 style={{ fontSize: '1.15rem', marginBottom: '6px', fontFamily: 'var(--font-family-title)', color: '#0f172a', fontWeight: '800' }}>
-              🎧 Gerar Playback (Instrumental)
-            </h4>
-            <p style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '14px', lineHeight: '1.5' }}>
-              A versão da sua música sem voz, com arranjo instrumental isolado em estúdio por IA — por apenas <strong style={{ color: '#059669', fontSize: '1.05rem' }}>R$ 4,99</strong>.
-              <br />
-              <span style={{ fontSize: '0.82rem', color: '#7c3aed', fontWeight: '600' }}>
-                ✨ Você também ganha o download da faixa vocal acapella isolada!
-              </span>
-            </p>
-            {temEscolha && (
-              <div style={{ marginBottom: '14px', textAlign: 'left' }}>
-                <p style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '8px', textAlign: 'center', color: '#0f172a' }}>
-                  Qual das 2 versões você quer transformar em playback?
-                </p>
-                {faixas.map((id, i) => (
-                  <label
-                    key={id}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: faixaEscolhida === i ? '2px solid #7c3aed' : '1.5px solid #e2e8f0',
-                      backgroundColor: faixaEscolhida === i ? '#faf5ff' : '#f8fafc',
-                      marginBottom: '8px',
-                      cursor: 'pointer',
-                      boxSizing: 'border-box',
-                      width: '100%',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <input
-                        type="radio"
-                        name="playback-faixa"
-                        checked={faixaEscolhida === i}
-                        onChange={() => setFaixaEscolhida(i)}
-                      />
-                      <span style={{ fontSize: '0.88rem', fontWeight: '700', color: faixaEscolhida === i ? '#7c3aed' : '#1e293b' }}>Faixa {i + 1}</span>
-                    </div>
-                    {arquivosFaixas[i] && (
-                      <audio controls src={buildAudioProxySrc(arquivosFaixas[i])} style={{ width: '100%', maxWidth: '100%', height: '36px' }} />
-                    )}
-                  </label>
-                ))}
-              </div>
-            )}
-            {pixError && (
-              <p style={{ fontSize: '0.8rem', color: 'var(--error, #ef4444)', marginBottom: '10px' }}>{pixError}</p>
-            )}
-            <button
-              type="button"
-              onClick={handleGeneratePix}
-              disabled={loading}
-              className="btn btn-primary"
-              style={{ padding: '10px 20px', fontSize: '0.88rem', fontWeight: 'bold', border: 'none', cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.7 : 1 }}
-            >
-              {loading ? 'Gerando cobrança...' : 'Liberar Playback — R$ 4,99'}
-            </button>
-          </div>
-        )}
-      </div>
+      <GenerationCard
+        badge="Áudio instrumental"
+        title="Playback da sua música"
+        subtitle="A melodia completa sem a voz original, pronta para cantar ou usar como trilha."
+      >
+        <GenerationPixOffer
+          price="R$ 4,99"
+          ctaLabel="Adicionar Playback — R$ 4,99"
+          description="Separamos a voz do arranjo instrumental em estúdio para você cantar junto ou usar a base da música onde quiser."
+          features={[
+            'Playback instrumental completo em MP3',
+            'Bônus: faixa vocal isolada (acapella)',
+            'Download liberado para ouvir e compartilhar',
+          ]}
+          loading={loading}
+          error={pixError}
+          pixCode={pixInfo.qrCode}
+          pixCopied={pixCopied}
+          onCopyPix={copiarPix}
+          onGeneratePix={handleGeneratePix}
+          pollingTimedOut={pollingTimedOut}
+          supportHref={supportHref}
+          pixTextareaId="pix-copia-cola-playback"
+        >
+          <GenerationTrackPicker
+            tracks={arquivosFaixas}
+            selectedIndex={faixaEscolhida}
+            onSelect={setFaixaEscolhida}
+            disabled={loading || Boolean(pixInfo.qrCode)}
+            name="playback-faixa-unpaid"
+            label="Qual versão você quer transformar em Playback?"
+          />
+        </GenerationPixOffer>
+      </GenerationCard>
     );
   }
 
-  // 2. Playback Pronto (Sucesso!)
+  // 2. Pronto
   if ((currentPlaybackStatus === 'READY' || order?.playbackStatus === 'READY') && currentPlaybackUrl) {
     return (
-      <div style={{ ...estiloCartao, textAlign: 'center' }}>
-        <div style={{ display: 'inline-block', background: '#ecfdf5', border: '1px solid #10b981', borderRadius: '20px', padding: '4px 14px', fontSize: '0.8rem', color: '#047857', fontWeight: '700', marginBottom: '12px' }}>
-          ✨ Playback Concluído
-        </div>
-        <h4 style={{ fontSize: '1.2rem', marginBottom: '8px', fontFamily: 'var(--font-family-title)', color: '#0f172a', fontWeight: '800' }}>
-          🎧 Seu Playback Instrumental está pronto!
-        </h4>
-        <p style={{ fontSize: '0.86rem', color: '#475569', marginBottom: '14px' }}>
-          Áudio sem a voz original, pronto para você cantar junto ou usar como trilha:
-        </p>
-        <audio controls src={buildAudioProxySrc(currentPlaybackUrl)} style={{ width: '100%', marginBottom: '12px' }} />
+      <GenerationCard
+        badge="Playback pronto"
+        badgeTone="success"
+        title="Seu Playback Instrumental está pronto!"
+        subtitle="Áudio sem a voz original, pronto para você cantar junto ou usar como trilha."
+      >
+        <audio
+          controls
+          src={buildAudioProxySrc(currentPlaybackUrl)}
+          style={{ width: '100%', marginBottom: '16px', display: 'block' }}
+        />
+
         <a
           href={`/api/audio/proxy?url=${encodeURIComponent(currentPlaybackUrl)}&download=${encodeURIComponent(`playback-${identificacao}.mp3`)}`}
           download={`playback-${identificacao}.mp3`}
-          className="btn btn-primary"
-          style={{ padding: '12px 22px', fontSize: '0.9rem', textDecoration: 'none', display: 'inline-block', marginBottom: currentVocalUrl ? '16px' : '0', background: 'linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)', color: '#ffffff', borderRadius: '10px', fontWeight: '700' }}
+          style={GEN_BTN_SUCCESS}
         >
-          💾 Baixar Playback (Instrumental)
+          Baixar Playback (Instrumental)
         </a>
 
-        {/* Faixa vocal acapella isolada (bônus de estúdio) */}
         {currentVocalUrl && (
-          <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #e2e8f0', textAlign: 'center' }}>
-            <p style={{ fontSize: '0.88rem', fontWeight: '700', color: '#7c3aed', marginBottom: '6px' }}>
-              🎤 Faixa Vocal Isolada (Acapella Bônus)
+          <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #f0eaf2' }}>
+            <p style={{ margin: '0 0 10px', fontSize: '0.92rem', fontWeight: 700, color: '#29232d' }}>
+              Faixa Vocal Isolada (Bônus)
             </p>
-            <audio controls src={buildAudioProxySrc(currentVocalUrl)} style={{ width: '100%', marginBottom: '10px' }} />
+            <audio
+              controls
+              src={buildAudioProxySrc(currentVocalUrl)}
+              style={{ width: '100%', marginBottom: '12px', display: 'block' }}
+            />
             <a
               href={`/api/audio/proxy?url=${encodeURIComponent(currentVocalUrl)}&download=${encodeURIComponent(`vocal-${identificacao}.mp3`)}`}
               download={`vocal-${identificacao}.mp3`}
-              className="btn btn-secondary"
-              style={{ padding: '8px 16px', fontSize: '0.82rem', textDecoration: 'none', display: 'inline-block', borderRadius: '8px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', fontWeight: '600' }}
+              style={GEN_BTN_SECONDARY}
             >
-              💾 Baixar Faixa Vocal
+              Baixar Faixa Vocal
             </a>
           </div>
         )}
-      </div>
+      </GenerationCard>
     );
   }
 
-  // 3a. Separação travou (VPS perdeu o trabalho e a retentativa automática também não voltou)
+  // 3a. Travado
   if (currentPlaybackStatus === 'GERANDO' && separacaoTravada && !isTriggering) {
     return (
-      <div style={{ ...estiloCartao, textAlign: 'center' }}>
-        <div style={{ fontSize: '2.2rem', marginBottom: '10px' }}>⚠️</div>
-        <h4 style={{ fontSize: '1.15rem', marginBottom: '8px', fontFamily: 'var(--font-family-title)', color: '#0f172a', fontWeight: '800' }}>
-          A separação demorou mais que o normal
-        </h4>
-        <p style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '16px', lineHeight: 1.5 }}>
-          Seu pagamento está garantido. Toque abaixo para tentar de novo — leva cerca de 1 minuto.
-        </p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => triggerAiSeparation(faixaEscolhida)}
-            className="btn btn-primary"
-            style={{ padding: '12px 24px', fontSize: '0.95rem', fontWeight: 'bold', border: 'none', cursor: 'pointer' }}
-          >
-            🔄 Tentar de novo
-          </button>
-          <a
-            href={linkWhatsapp(whatsappSuporte, `Olá! Paguei o Playback do pedido ${identificacao} e a separação não terminou.`)}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ fontSize: '0.85rem', color: '#16a34a', fontWeight: '700', textDecoration: 'underline' }}
-          >
-            💬 Falar com o suporte no WhatsApp
-          </a>
-        </div>
-      </div>
+      <GenerationCard
+        badge="Atenção"
+        badgeTone="error"
+        title="A separação demorou mais que o normal"
+        subtitle="Seu pagamento está garantido. Toque abaixo para gerar novamente."
+      >
+        <GenerationErrorBox
+          message="O servidor demorou para responder. Você pode tentar novamente agora sem pagar nada a mais."
+          onRetry={() => triggerAiSeparation(faixaEscolhida)}
+          retryLabel="Gerar Playback novamente"
+          supportHref={supportHref}
+        />
+      </GenerationCard>
     );
   }
 
-  // 3. Em Processamento / Gerando na VPS
+  // 3b. Gerando
   if (currentPlaybackStatus === 'GERANDO' || isTriggering) {
     return (
-      <div style={{ ...estiloCartao, textAlign: 'center' }}>
-        <div style={{ fontSize: '2.4rem', marginBottom: '10px', animation: 'spin 2s linear infinite' }}>
-          ⏳
-        </div>
-        <h4 style={{ fontSize: '1.2rem', marginBottom: '8px', fontFamily: 'var(--font-family-title)', color: '#0f172a', fontWeight: '800' }}>
-          🎧 Separando Voz e Instrumentos...
-        </h4>
-        <p style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '14px', lineHeight: 1.5 }}>
-          Nossa inteligência artificial de estúdio está processando sua música para isolar o arranjo instrumental com máxima fidelidade.
-        </p>
-        <div style={{ width: '100%', height: '8px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden', marginBottom: '12px' }}>
-          <div style={{ width: '70%', height: '100%', background: 'linear-gradient(90deg, #7c3aed, #ec4899)', borderRadius: '4px' }} />
-        </div>
-        <p style={{ fontSize: '0.82rem', color: '#7c3aed', fontWeight: '600' }}>
-          ⏱️ Tempo estimado: cerca de 1 minuto. Esta página atualizará automaticamente assim que estiver pronto!
-        </p>
-      </div>
+      <GenerationCard
+        badge="Em produção"
+        badgeTone="progress"
+        title="Seu Playback está sendo gerado"
+        subtitle="Já recebemos o seu pedido e estamos separando a voz dos instrumentos."
+      >
+        <GenerationProgressBox
+          title="Separando voz e instrumentos…"
+          description="Nosso servidor está isolando o arranjo instrumental da sua música em alta qualidade."
+          noteTitle="Você não precisa ficar esperando nesta tela"
+          noteText="O processamento acontece no nosso servidor. Pode sair e voltar aqui em cerca de 5 minutos que o seu playback já estará pronto para baixar."
+          onCheckNow={consultarStatusAgora}
+          checking={checkingNow}
+        />
+      </GenerationCard>
     );
   }
 
-  // 4. Acesso Liberado (aguardando o cliente escolher a versão e acionar)
-  const faixaInformada = temEscolha
-    ? ` (faixa ${faixaEscolhida + 1})`
-    : '';
-
+  // 4. Liberado: escolher versão e gerar
   return (
-    <div style={{ ...estiloCartao, textAlign: 'center' }}>
-      <div style={{ display: 'inline-block', background: '#ecfdf5', border: '1px solid #10b981', borderRadius: '20px', padding: '4px 14px', fontSize: '0.8rem', color: '#047857', fontWeight: '700', marginBottom: '12px' }}>
-        ✅ Playback Liberado!
-      </div>
-      <h4 style={{ fontSize: '1.2rem', marginBottom: '8px', fontFamily: 'var(--font-family-title)', color: '#0f172a', fontWeight: '800' }}>
-        Pronto para separar a voz do instrumental
-      </h4>
-      <p style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '16px', lineHeight: 1.5 }}>
-        {temEscolha
-          ? 'Escolha qual versão da sua música você deseja transformar em Playback Instrumental:'
-          : 'Seu acesso está liberado! Clique abaixo para iniciar a separação vocal por IA de estúdio:'}
-      </p>
-
-      {temEscolha && (
-        <div style={{ marginBottom: '16px', textAlign: 'left', maxWidth: '480px', margin: '0 auto 16px auto' }}>
-          {arquivosFaixas.map((audioSrc, i) => (
-            <label
-              key={i}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                padding: '12px 14px',
-                borderRadius: '12px',
-                border: `1.5px solid ${faixaEscolhida === i ? '#7c3aed' : '#e2e8f0'}`,
-                backgroundColor: faixaEscolhida === i ? '#faf5ff' : '#f8fafc',
-                marginBottom: '10px',
-                cursor: 'pointer',
-                boxSizing: 'border-box',
-                width: '100%',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <input
-                    type="radio"
-                    name="playback-faixa-paid"
-                    checked={faixaEscolhida === i}
-                    onChange={() => setFaixaEscolhida(i)}
-                  />
-                  <span style={{ fontSize: '0.9rem', fontWeight: '700', color: '#0f172a' }}>
-                    Versão {i + 1}
-                  </span>
-                </div>
-                {faixaEscolhida === i && (
-                  <span style={{ fontSize: '0.75rem', color: '#7c3aed', fontWeight: '700' }}>
-                    ✓ Selecionada
-                  </span>
-                )}
-              </div>
-              {audioSrc && (
-                <audio controls src={buildAudioProxySrc(audioSrc)} style={{ width: '100%', maxWidth: '100%', height: '36px' }} />
-              )}
-            </label>
-          ))}
-        </div>
-      )}
+    <GenerationCard
+      badge="Playback liberado"
+      badgeTone="success"
+      title="Gerar seu Playback Instrumental"
+      subtitle={
+        temEscolha
+          ? 'Escolha a versão da música que prefere e toque no botão para iniciar.'
+          : 'Tudo pronto! Toque no botão abaixo para separar a voz e gerar o playback.'
+      }
+    >
+      <GenerationTrackPicker
+        tracks={arquivosFaixas}
+        selectedIndex={faixaEscolhida}
+        onSelect={setFaixaEscolhida}
+        disabled={isTriggering}
+        name="playback-faixa-paid"
+      />
 
       {generationError && (
-        <p style={{ fontSize: '0.8rem', color: 'var(--error, #ef4444)', marginBottom: '12px' }}>
-          {generationError}
-        </p>
+        <GenerationErrorBox
+          message={generationError}
+          onRetry={() => triggerAiSeparation(faixaEscolhida)}
+          supportHref={supportHref}
+        />
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
-        <button
-          type="button"
-          onClick={() => triggerAiSeparation(faixaEscolhida)}
-          disabled={isTriggering}
-          className="btn btn-primary"
-          style={{ padding: '12px 24px', fontSize: '0.95rem', fontWeight: 'bold', border: 'none', cursor: isTriggering ? 'default' : 'pointer' }}
-        >
-          {isTriggering
-            ? 'Iniciando separação...'
-            : temEscolha
-              ? `🎧 Gerar Playback (Versão ${faixaEscolhida + 1})`
-              : '✨ Gerar Playback com IA de Estúdio'}
-        </button>
+      <button
+        type="button"
+        onClick={() => triggerAiSeparation(faixaEscolhida)}
+        disabled={isTriggering}
+        style={GEN_BTN_PRIMARY}
+      >
+        {temEscolha ? `Gerar Playback (Versão ${faixaEscolhida + 1})` : 'Gerar Playback Instrumental'}
+      </button>
 
-        <a
-          href={linkWhatsapp(
-            whatsappSuporte,
-            `Olá! Paguei o Playback do pedido ${identificacao}${faixaInformada} e gostaria de suporte.`
-          )}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ fontSize: '0.8rem', color: '#cbd5e1', textDecoration: 'underline', marginTop: '6px' }}
-        >
-          💬 Falar com suporte no WhatsApp se preferir
-        </a>
-      </div>
-    </div>
+      <p style={{ margin: '12px 0 0', fontSize: '0.84rem', color: '#4e4653', textAlign: 'center' }}>
+        A separação leva cerca de 2 a 5 minutos e acontece no nosso servidor.
+      </p>
+    </GenerationCard>
   );
 }

@@ -95,8 +95,7 @@ export async function POST(req) {
         imageUrls: cleanUrls,
         audioUrl,
         title: `Homenagem - ${order.customerName || order.recipientName || order.id || orderId}`,
-        // letra sincronizada por cima das fotos (o tempo de cada palavra sai do Whisper da VPS)
-        lyrics: order.lyrics || '',
+        // Vídeo normal de fotos não leva letra/texto (evita erros de frase); legenda fica só no karaokê.
       }),
       signal: AbortSignal.timeout(15000),
     });
