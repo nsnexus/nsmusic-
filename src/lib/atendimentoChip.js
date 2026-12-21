@@ -11,7 +11,7 @@
 import { tentarAtenderSuporte, classificarIntencao } from './agentSuporte.js';
 import { carregarContextoDoCliente, regerarMusica, montarLinksDaMusica } from './agentTools.js';
 import { findOrderByIdOrNumber, findOrdersByPhone } from './orderLookup.js';
-import { avisosNaFila, tirarDaFila, telefoneCanonico, responderMidiaPeloChip } from './frotaWhatsapp.js';
+import { avisosNaFila, tirarDaFila, telefoneCanonico, responderMidiaPeloChip, baixarMidiaRecebida, enviarPeloChipId } from './frotaWhatsapp.js';
 import { DICA_NAVEGADOR } from './agentSuporte.js';
 import { pauseAgentForPhone, isAgentPausedForPhone, resumeAgentForPhone } from './whatsappAgent.js';
 import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvolutionConfig } from './whatsapp.js';
@@ -20,6 +20,13 @@ import { getSupabaseEdge } from './supabase-edge.js';
 import { dormir, entre, variar } from './humanizar.js';
 import { numeroDoDono } from './ownerPhone.js';
 import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
+import { enviarEmEtapas } from './envioEmEtapas.js';
+import { conferirPagamento } from './agentTools.js';
+import { extractReceiptData } from './receiptVerification.js';
+import { updateOrder } from './supabaseDb.js';
+import { applyPaymentApproval } from './payments.js';
+import { opcoesDeAprovacao } from './segundoPlano.js';
+import { getPriceForSku } from './pricing.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
 const INTERVALO_SEM_CONTEXTO_MS = 6 * 60 * 60 * 1000;
@@ -66,9 +73,11 @@ async function responder(telefone, texto, env) {
   // respostas rápidas demais em 20/12/2026). O "digitando…" aparece durante a espera.
   // No máximo ~6 s por mensagem: o trabalho roda em segundo plano no Cloudflare, que corta depois de
   // uns 30 s — e a entrega das músicas manda texto + 2 áudios + fechamento.
-  await dormir(entre(1000, 2000));
+  // 21/12/2026: com ~6 s por mensagem o dono achou lento ("demorando pra porra"). Agora fica entre
+  // ~1,5 s e ~3 s — ainda com "digitando…", mas sem fazer o cliente esperar.
+  await dormir(entre(300, 700));
   await sendWhatsAppPresence(telefone, 'composing', env);
-  await dormir(entre(1500, 2500) + Math.min(String(texto || '').length * 10, 1500));
+  await dormir(entre(900, 1400) + Math.min(String(texto || '').length * 6, 900));
   const r = await sendWhatsAppTextMessage(telefone, texto, env);
   if (!r?.success) console.warn('[atendimentoChip] Resposta não saiu:', r?.error);
   return r;
@@ -120,6 +129,57 @@ const SAUDACAO_PURA = /^(oi+|ol[aá]+|opa+|e a[ií]|bom dia|boa tarde|boa noite|
 const VIM_DO_SUPORTE = /vim do chat de suporte/i;
 const ABERTURAS = ['Aqui é o assistente da NS Music. 🎵', 'Sou o assistente da NS Music e vou te ajudar por aqui. 🎶', 'Bem-vindo(a) à NS Music! 🎵'];
 
+/** Tira a mensagem pronta do botão do site ("Olá! Vim do chat de suporte do site. Pedido NS-…"). */
+export function semMensagemDoSite(texto) {
+  return String(texto || '')
+    .split('\n')
+    .filter((linha) => !VIM_DO_SUPORTE.test(linha) && !/^\s*pedido\s+[A-Za-z0-9_-]*\s*$/i.test(linha))
+    .join('\n')
+    .trim();
+}
+
+// ---------- Rajada: o cliente manda várias mensagens seguidas ----------
+
+const ESPERA_RAJADA_MS = 3000;
+const PREFIXO_RAJADA = 'frota_rajada_';
+
+/**
+ * Cliente costuma mandar 2 ou 3 mensagens seguidas ("Vim do chat…" + "Já fiz o pagamento por pix").
+ * Cada uma chega num webhook separado, e antes cada uma recebia uma resposta própria. Aqui cada
+ * mensagem grava uma linha, espera 3 s e só a ÚLTIMA da leva responde, com o texto de todas juntas.
+ * Uma linha por mensagem (em vez de ler-e-regravar uma lista) para duas mensagens ao mesmo tempo
+ * não apagarem uma à outra.
+ *
+ * @returns {Promise<string|null>} o texto de toda a leva, ou null se outra mensagem mais nova vai
+ *   responder por esta.
+ */
+export async function juntarRajada(supabase, telefone, texto, { espera = ESPERA_RAJADA_MS, aguardar = dormir } = {}) {
+  if (!supabase) return texto;
+  const base = `${PREFIXO_RAJADA}${telefoneCanonico(telefone)}_`;
+  const minha = `${base}${String(Date.now()).padStart(15, '0')}_${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const { error } = await supabase.from('config').insert({ chave: minha, valor: { texto, em: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message || 'insert recusado');
+  } catch (e) {
+    console.warn('[atendimentoChip] Rajada: não deu para anotar a mensagem:', e?.message);
+    return texto;
+  }
+  await aguardar(espera);
+  try {
+    const { data } = await supabase.from('config').select('chave, valor').like('chave', `${base}%`);
+    const linhas = (data || []).sort((a, b) => (a.chave < b.chave ? -1 : 1));
+    if (linhas.length && linhas[linhas.length - 1].chave !== minha) return null; // chegou outra depois
+    const recentes = linhas.filter((l) => Date.now() - Date.parse(l.valor?.em || '') < 2 * 60 * 1000);
+    const chaves = linhas.map((l) => l.chave);
+    if (chaves.length) await supabase.from('config').delete().in('chave', chaves);
+    const junto = recentes.map((l) => String(l.valor?.texto || '').trim()).filter(Boolean).join('\n');
+    return junto || texto;
+  } catch (e) {
+    console.warn('[atendimentoChip] Rajada: não deu para juntar as mensagens:', e?.message);
+    return texto;
+  }
+}
+
 export function ehSaudacaoOuMenu(texto) {
   return SAUDACAO_PURA.test(String(texto || '').trim());
 }
@@ -164,7 +224,7 @@ function nomeDoArquivo(pedido, i) {
  * Manda as músicas como anexo pelo chip: `audio` (toca na conversa) ou `documento` (arquivo MP3).
  * Só com o pedido pago — sem pagamento vai o link da prévia.
  */
-async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = true } = {}) {
+async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = true, textoDepois = '' } = {}) {
   if (!pedido) return passarParaAdm(telefone, env);
   if (!pedidoPago(pedido)) {
     await responder(telefone, `As músicas completas são liberadas depois do pagamento. 🎧 Ouve a prévia e libera aqui:\n${montarLinksDaMusica(pedido).linkEntrega}`, env);
@@ -177,30 +237,26 @@ async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = 
   }
   if (comIntro) await responder(telefone, tipo === 'audio' ? 'Te mando as músicas em áudio aqui mesmo. 🎧' : 'Te mando os arquivos MP3 aqui mesmo, é só tocar e salvar. 🎶', env);
   const evoBase = await getEvolutionConfig(env);
-  let enviados = 0;
-  for (let i = 0; i < faixas.length; i++) {
-    const r = await responderMidiaPeloChip(env, telefone, { tipo, url: faixas[i], fileName: nomeDoArquivo(pedido, i) }, { evoBase });
-    if (r.success) enviados += 1;
-    else console.warn('[atendimentoChip] Anexo não saiu:', r.error);
-  }
-  if (!enviados) {
-    // Anexo falhou (arquivo grande, chip instável): manda os links, que sempre funcionam.
-    await responder(telefone, textoDoPedido(pedido), env);
-    return 'anexo_falhou';
-  }
+  // Uma música por requisição (src/lib/envioEmEtapas.js): as duas juntas passavam dos ~30 s da
+  // Cloudflare e só a primeira chegava (21/12/2026). Se uma falhar, vão os links no lugar.
+  const etapas = faixas.map((url, i) => ({ tipo, url, fileName: nomeDoArquivo(pedido, i) }));
+  if (textoDepois) etapas.push({ tipo: 'texto', texto: textoDepois });
+  const r = await enviarEmEtapas(env, telefone, etapas, { evoBase, reserva: textoDoPedido(pedido) });
+  if (!r.adiante && !r.enviadas) return 'anexo_falhou';
   return tipo === 'audio' ? 'mandou_audio' : 'mandou_mp3';
 }
 
-/** Entrega as músicas do jeito mais fácil: pago → arquivos MP3 na conversa; não pago → prévia. */
+/** Entrega as músicas do jeito mais fácil: pago → áudios na conversa; não pago → prévia. */
 async function entregarMusicas(telefone, pedido, env) {
   if (!pedidoPago(pedido) || !faixasDoPedido(pedido).length) {
     await responder(telefone, textoDoPedido(pedido), env);
     return 'mandou_pedido';
   }
   await responder(telefone, textoAntesDosAudios({ homenageado: pedido.honoreeName }), env);
-  const r = await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, { comIntro: false });
-  // Se os áudios falharam, mandarMusicasComoAnexo já mandou os links com a página do pedido.
-  if (r !== 'anexo_falhou') await responder(telefone, textoDepoisDosAudios({ url: montarLinksDaMusica(pedido).linkEntrega, homenageado: pedido.honoreeName }), env);
+  await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, {
+    comIntro: false,
+    textoDepois: textoDepoisDosAudios({ url: montarLinksDaMusica(pedido).linkEntrega, homenageado: pedido.honoreeName, temVideo: Boolean(pedido.hasVideoAccess || pedido.videoAddonPaid) }),
+  });
   return 'mandou_pedido';
 }
 
@@ -233,13 +289,30 @@ export async function acharPedidoInformado(texto, env) {
   return null;
 }
 
+const nomeComparavel = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * O cliente fala de um pedido que NÃO está pago, mas pagou outro do mesmo número para a mesma
+ * pessoa (refez o pedido, pagou o combo no segundo): atende pelo pago. Antes o robô respondia
+ * "o vídeo fica disponível depois do Pix" para quem tinha pagado música + vídeo (21/12/2026).
+ */
+export async function preferirPedidoPago(pedido, env) {
+  if (!pedido || pedidoPago(pedido) || !pedido.customerPhone) return pedido;
+  const lista = await findOrdersByPhone(pedido.customerPhone, env).catch(() => []);
+  const pagos = (lista || [])
+    .filter((p) => p && p.id !== pedido.id && pedidoPago(p))
+    .filter((p) => !pedido.honoreeName || nomeComparavel(p.honoreeName) === nomeComparavel(pedido.honoreeName))
+    .sort((a, b) => String(b.paidAt || b.createdAt || '').localeCompare(String(a.paidAt || a.createdAt || '')));
+  return pagos[0] || pedido;
+}
+
 async function pedidoDaConversa(conversa, telefone, env) {
   if (conversa?.pedidoId) {
     const p = await findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null);
     if (p) return p;
   }
   const contexto = await carregarContextoDoCliente(telefone, env).catch(() => null);
-  return contexto?.ok && contexto.temPedido ? contexto.pedido : null;
+  return contexto?.ok && contexto.temPedido ? preferirPedidoPago(contexto.pedido, env) : null;
 }
 
 async function mostrarMenu(telefone, pedido, supabase, env) {
@@ -248,12 +321,193 @@ async function mostrarMenu(telefone, pedido, supabase, env) {
   return 'menu';
 }
 
+// ---------- Conversa de gente: agradecimento e "ok" (21/12/2026) ----------
+// "Obrigado" recebia "Oi, Antônio! Tudo bem? Como posso te ajudar?" — e "Só tô agradecendo pela
+// música" recebia de novo a mesma frase. Agradecimento ganha uma resposta calorosa (uma vez só) e
+// "ok", "👍", "kkk" não ganham resposta nenhuma — como uma pessoa faria.
+
+const AGRADECIMENTO = /(obrigad[oa]|obg|brigad[oa]|valeu|vlw|gratid[ãa]o|grat[oa]|agrade[cç]|amei|adorei|ficou (linda|lindo|perfeita|top|show|maravilhosa|incr[ií]vel)|que (linda|lindo|perfeita|maravilha)|chorei|emocion|deus (te|vos) aben[cç]o|perfeit[oa]|maravilhos[oa]|sensacional)/i;
+const SO_CONFIRMACAO = /^(ok+|okay|blz|beleza|t[áa] bom|show|top|joia|j[oó]ia|entendi|kk+|haha+|rs+|ah sim|ata|aham|uhum|👍|👏|🙏|❤️|♥️|😍|🥰|😊|🙂|💜|👌|✅|[\s!.]+)+[\s!.]*$/iu;
+const PEDE_ALGO = /(\?|n[ãa]o (consigo|chegou|abre|toca|baixa|recebi)|quero|preciso|como|onde|cad[êe]|ajust|mudar|trocar|errad|problema|ajuda)/i;
+
+export function ehAgradecimento(texto) {
+  const t = String(texto || '').trim();
+  return AGRADECIMENTO.test(t) && !PEDE_ALGO.test(t);
+}
+
+export function ehSoConfirmacao(texto) {
+  const t = String(texto || '').trim();
+  return Boolean(t) && t.length <= 40 && SO_CONFIRMACAO.test(t);
+}
+
+export function respostaAgradecimento(nome = '', homenageado = '') {
+  const n = nome ? `, ${nome}` : '';
+  const quem = homenageado ? ` de ${homenageado}` : '';
+  return variar([
+    `Imagina${n}! 💜 Fico muito feliz que você gostou da música${quem}. Foi um prazer fazer parte desse presente.`,
+    `Eu que agradeço${n}! 🥰 Que bom que a música${quem} te emocionou. Qualquer coisa, é só me chamar aqui.`,
+    `Que alegria ler isso${n}! 💜 Espero que ela emocione muito quem vai receber. Tô por aqui se precisar.`,
+  ]);
+}
+
+// ---------- Comprovante do Pix: o único caso que chega ao dono ----------
+// Decisão do dono (21/12/2026): o cliente diz que pagou, o banco não mostra nada → o robô pede o
+// comprovante, confere de novo com a Efí e, se ainda não achar, manda o comprovante para o dono pelo
+// mesmo chip. O dono confere na conta e responde ao robô "liberar NS-…"; o robô libera o pedido
+// (applyPaymentApproval) e o cliente recebe as músicas pelo aviso normal de pagamento aprovado.
+
+const VALIDADE_COMPROVANTE_MS = 3 * 24 * 60 * 60 * 1000;
+const chavePendente = (pedidoId) => `comprovante_pendente_${pedidoId}`;
+const CHAVE_ULTIMO_PENDENTE = 'comprovante_pendente_ultimo';
+
+function ehDono(telefone, env) {
+  const dono = telefoneCanonico(numeroDoDono(env));
+  return Boolean(dono) && telefoneCanonico(telefone) === dono;
+}
+
+/** "liberar NS-…", "pode liberar", "libera" (sem código = o último comprovante que chegou). */
+export function comandoLiberar(texto) {
+  const t = String(texto || '').trim();
+  if (!/^(pode\s+)?(liberar|libera|libere|aprovar|aprova|aprovado|caiu|pagamento caiu|confirmado)\b/i.test(t)) return null;
+  const codigo = t.match(/\b(NS-[A-Z0-9-]{4,})\b/i)?.[1] || '';
+  return { codigo };
+}
+
+async function lerChave(supabase, chave) {
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
+    return data?.valor || null;
+  } catch {
+    return null;
+  }
+}
+
+function valorEsperado(pedido) {
+  const txid = pedido.paymentIntentId;
+  const doTxid = txid ? Number(pedido.paymentIntentAmountByTxid?.[txid]) : NaN;
+  if (Number.isFinite(doTxid) && doTxid > 0) return doTxid;
+  const doSku = pedido.paymentIntentSku ? Number(getPriceForSku(pedido.paymentIntentSku)) : NaN;
+  if (Number.isFinite(doSku) && doSku > 0) return doSku;
+  return Number(pedido.total) || 9.99;
+}
+
+const reais = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
+
+/** O dono respondeu "liberar NS-…" no chip. Só libera pedido com comprovante esperando conferência. */
+async function atenderDono(texto, env) {
+  const cmd = comandoLiberar(texto);
+  if (!cmd) return null;
+  const supabase = getSupabaseEdge(env);
+  let pedido = cmd.codigo ? await findOrderByIdOrNumber(cmd.codigo, env).catch(() => null) : null;
+  if (!pedido && !cmd.codigo) {
+    const ultimo = await lerChave(supabase, CHAVE_ULTIMO_PENDENTE);
+    if (ultimo?.pedidoId) pedido = await findOrderByIdOrNumber(ultimo.pedidoId, env).catch(() => null);
+  }
+  const dono = numeroDoDono(env);
+  if (!pedido) {
+    await sendWhatsAppTextMessage(dono, cmd.codigo ? `Não achei o pedido ${cmd.codigo}. 🤔 Confere o código?` : 'Não tem comprovante esperando conferência agora. 🤔', env);
+    return 'dono_sem_pedido';
+  }
+  const codigo = pedido.orderNumber || pedido.id;
+  if (pedidoPago(pedido)) {
+    await sendWhatsAppTextMessage(dono, `O pedido ${codigo} já estava pago ✅ — o cliente já tem as músicas.`, env);
+    return 'dono_ja_pago';
+  }
+  const pendente = await lerChave(supabase, chavePendente(pedido.id));
+  if (!pendente || Date.now() - Date.parse(pendente.em || '') > VALIDADE_COMPROVANTE_MS) {
+    await sendWhatsAppTextMessage(dono, `O pedido ${codigo} não tem comprovante esperando conferência, então não liberei. Se quiser liberar mesmo assim, faz pelo painel.`, env);
+    return 'dono_sem_comprovante';
+  }
+  const txid = pedido.paymentIntentId || `manual_${pedido.id}`;
+  const r = await applyPaymentApproval(pedido.id, txid, { status: 'approved', transaction_amount: valorEsperado(pedido) }, env, opcoesDeAprovacao());
+  if (!r?.applied && r?.reason !== 'already_processed') {
+    await sendWhatsAppTextMessage(dono, `Não consegui liberar o pedido ${codigo} (${r?.reason || 'erro'}). Tenta pelo painel?`, env);
+    return 'dono_falhou';
+  }
+  try {
+    await updateOrder(pedido.id, { receiptStatus: 'CONFERIDO_PELO_DONO', receiptCheckedAt: new Date().toISOString() }, env);
+    await supabase?.from('config').delete().in('chave', [chavePendente(pedido.id)]);
+  } catch (e) {
+    console.warn('[atendimentoChip] Liberado, mas não deu para limpar o comprovante pendente:', e?.message);
+  }
+  await sendWhatsAppTextMessage(dono, `✅ Liberado! Pedido ${codigo}${pedido.honoreeName ? ` (música de ${pedido.honoreeName})` : ''}. O cliente já recebe as músicas no WhatsApp.`, env);
+  return 'dono_liberou';
+}
+
+/** Recebeu o comprovante: confere de novo com o banco; se não achar, manda para o dono conferir. */
+async function receberComprovante({ telefone, chipId, dados }, pedido, env) {
+  const supabase = getSupabaseEdge(env);
+  const conf = await conferirPagamento(pedido, env).catch(() => null);
+  if (conf?.estado === 'liberado_agora' || conf?.estado === 'ja_estava_pago') {
+    await responder(telefone, 'Confirmei seu pagamento agora! 🎉 Já te mando as músicas aqui.', env);
+    await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
+    return 'comprovante_banco_confirmou';
+  }
+
+  const jaEnviado = await lerChave(supabase, chavePendente(pedido.id));
+  if (jaEnviado && Date.now() - Date.parse(jaEnviado.em || '') < 30 * 60 * 1000) {
+    await responder(telefone, 'Já recebi seu comprovante e ele tá em conferência. 🙏 Assim que liberar, as músicas chegam aqui.', env);
+    return 'comprovante_ja_em_conferencia';
+  }
+
+  const evoBase = await getEvolutionConfig(env);
+  const midia = await baixarMidiaRecebida(env, chipId, dados, { evoBase });
+  let lido = null;
+  if (midia) lido = await extractReceiptData(midia.base64, midia.mimetype, env).catch(() => null);
+
+  try {
+    await updateOrder(pedido.id, {
+      receiptStatus: 'AGUARDANDO_CONFERENCIA',
+      receiptE2eId: lido?.e2eId || null,
+      receiptValor: typeof lido?.valor === 'number' ? lido.valor : null,
+      receiptUploadedAt: new Date().toISOString(),
+    }, env);
+    const agora = new Date().toISOString();
+    await supabase?.from('config').upsert({ chave: chavePendente(pedido.id), valor: { telefone: telefoneCanonico(telefone), chipId, em: agora }, updated_at: agora });
+    await supabase?.from('config').upsert({ chave: CHAVE_ULTIMO_PENDENTE, valor: { pedidoId: pedido.id, em: agora }, updated_at: agora });
+  } catch (e) {
+    console.warn('[atendimentoChip] Não deu para registrar o comprovante:', e?.message);
+  }
+
+  const codigo = pedido.orderNumber || pedido.id;
+  const linhasLidas = lido
+    ? [
+      typeof lido.valor === 'number' ? `Valor no comprovante: ${reais(lido.valor)}` : 'Valor no comprovante: não consegui ler',
+      lido.recebedor ? `Recebedor: ${lido.recebedor}` : '',
+      lido.dataHora ? `Data: ${lido.dataHora}` : '',
+    ].filter(Boolean).join('\n')
+    : 'Não consegui ler o comprovante — confere pela imagem.';
+  const alerta = `💰 *Comprovante pra conferir*\n\nPedido: ${codigo}${pedido.honoreeName ? ` (música de ${pedido.honoreeName})` : ''}\nCliente: ${pedido.customerName || '—'} · +${telefoneCanonico(telefone)}\nValor do pedido: ${reais(valorEsperado(pedido))}\n${linhasLidas}\n\nA Efí ainda não mostra esse pagamento.\n\nSe o dinheiro caiu na conta, responda aqui:\n*liberar ${codigo}*`;
+
+  const dono = numeroDoDono(env);
+  let foi = false;
+  if (midia) {
+    const pdf = midia.mimetype === 'application/pdf';
+    const r = await enviarPeloChipId(env, chipId, dono, { midia: { tipo: pdf ? 'documento' : 'imagem', url: midia.base64, mimetype: midia.mimetype, fileName: pdf ? `comprovante-${codigo}.pdf` : `comprovante-${codigo}.jpg` } }, { evoBase });
+    foi = r.success;
+  }
+  const t = await enviarPeloChipId(env, chipId, dono, { texto: alerta }, { evoBase });
+  if (!t.success) await sendWhatsAppTextMessage(dono, alerta, env).catch(() => null);
+
+  await responder(telefone, variar([
+    'Recebi seu comprovante! 🙏 Vou passar pra conferência agora e assim que confirmar te mando as músicas aqui mesmo.',
+    'Comprovante recebido! 🙏 Já tô conferindo aqui e te aviso assim que liberar — as músicas chegam nesta conversa.',
+  ]), env);
+  await gravarConversa(supabase, telefone, { pedidoId: pedido.id, aguardando: 'conferencia', em: new Date().toISOString() });
+  return foi ? 'comprovante_para_o_dono' : 'comprovante_para_o_dono_sem_imagem';
+}
+
 /**
  * Responde uma mensagem que o cliente mandou para um chip da frota.
  * @returns {Promise<string>} o que foi feito (para log e para o teste).
  */
 export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
   if (!telefone || !String(texto || '').trim()) return 'vazio';
+  if (ehDono(telefone, env)) {
+    const r = await atenderDono(texto, env);
+    if (r) return r;
+  }
   if (await isAgentPausedForPhone(telefone, env)) {
     // O botão "Receber minha música" do site (com o código do pedido) é um pedido novo e claro:
     // responde mesmo com o robô pausado para este cliente, e religa o robô.
@@ -264,6 +518,14 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
 
   const supabase = getSupabaseEdge(env);
   const conversa = await lerConversa(supabase, telefone);
+  if (conversa.pedidoId) {
+    const atual = await findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null);
+    const melhor = await preferirPedidoPago(atual, env);
+    if (melhor && atual && melhor.id !== atual.id) {
+      conversa.pedidoId = melhor.id;
+      await gravarConversa(supabase, telefone, { ...conversa });
+    }
+  }
 
   // "pode gravar" depois de a IA mostrar a letra ajustada: regrava em cima da mesma batida.
   const esperandoGravar = conversa.aguardando === 'gravar_letra'
@@ -295,11 +557,21 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     }
   }
 
-  // Veio do botão "Falar com atendente" do chat do site: mostra o menu sobre AQUELE pedido.
+  // Veio do botão "Falar com atendente" do chat do site. Só a mensagem pronta: mostra o menu sobre
+  // AQUELE pedido. Se o cliente já escreveu o que precisa junto ("Já fiz o pagamento por pix"),
+  // responde isso direto, sobre aquele pedido — antes ele recebia o menu e depois um "Tudo bem? Como
+  // posso te ajudar?" que ignorava o que ele disse (21/12/2026).
   if (VIM_DO_SUPORTE.test(texto)) {
     const ref = referenciaDePedido(texto);
-    const pedido = ref ? await findOrderByIdOrNumber(ref, env).catch(() => null) : null;
-    return mostrarMenu(telefone, pedido || await pedidoDaConversa(conversa, telefone, env), supabase, env);
+    const pedido = await preferirPedidoPago((ref ? await findOrderByIdOrNumber(ref, env).catch(() => null) : null)
+      || await pedidoDaConversa(conversa, telefone, env), env);
+    const resto = semMensagemDoSite(texto);
+    if (!resto || ehSaudacaoOuMenu(resto)) return mostrarMenu(telefone, pedido, supabase, env);
+    if (pedido) {
+      conversa.pedidoId = pedido.id;
+      await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
+    }
+    texto = resto;
   }
 
   // Escolheu uma opção do menu.
@@ -322,6 +594,18 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
       return 'pediu_ajuste';
     }
     if (opcao === 5) texto = 'paguei e não liberou';
+  }
+
+  // "ok", "👍", "kkk": não precisa de resposta.
+  if (!opcao && !conversa.aguardando && ehSoConfirmacao(texto)) return 'silencio_ok';
+  // "Obrigado", "amei a música": resposta calorosa, uma vez só por conversa (6 h).
+  if (!opcao && ehAgradecimento(texto)) {
+    if (conversa.agradeceuEm && Date.now() - Date.parse(conversa.agradeceuEm) < INTERVALO_SEM_CONTEXTO_MS) return 'silencio_agradeceu';
+    const pedido = await pedidoDaConversa(conversa, telefone, env);
+    const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
+    await responder(telefone, respostaAgradecimento(nome, pedido?.honoreeName || ''), env);
+    await gravarConversa(supabase, telefone, { ...conversa, aguardando: undefined, agradeceuEm: new Date().toISOString() });
+    return 'agradeceu';
   }
 
   // "oi", "boa tarde", "menu": mostra as opções.
@@ -348,10 +632,12 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
   // WhatsApp seja outro, e tira da fila o aviso que ia para o número do pedido.
   const ref = referenciaDePedido(texto);
   if (ref) {
-    const pedido = await findOrderByIdOrNumber(ref, env).catch(() => null);
+    const pedido = await preferirPedidoPago(await findOrderByIdOrNumber(ref, env).catch(() => null), env);
     if (pedido) {
       await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
       await entregarMusicas(telefone, pedido, env);
+      // "Quero receber minha música" + "meu vídeo também" na mesma leva: manda o vídeo junto.
+      if (pedidoPago(pedido) && /v[ií]deo/i.test(texto)) await mandarVideo(telefone, pedido, env);
       if (supabase && pedido.customerPhone) {
         for (const item of await avisosNaFila(supabase, { telefone: pedido.customerPhone })) await tirarDaFila(supabase, item.chave);
       }
@@ -361,7 +647,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
 
   let suporte = { atendido: false };
   try {
-    suporte = await tentarAtenderSuporte(telefone, texto, env, { pedidoId: conversa.pedidoId || '' });
+    suporte = await tentarAtenderSuporte(telefone, texto, env, { pedidoId: conversa.pedidoId || '', canal: 'chip' });
   } catch (err) {
     console.warn('[atendimentoChip] Falha na IA de suporte:', err?.message);
     return passarParaAdm(telefone, env);
@@ -369,13 +655,32 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
 
   if (suporte.atendido) {
     if (suporte.entregarHumano) return passarParaAdm(telefone, env);
+    if (suporte.pedirComprovante) {
+      await responder(telefone, suporte.resposta, env);
+      await gravarConversa(supabase, telefone, { pedidoId: suporte.pedidoId || conversa.pedidoId || '', aguardando: 'comprovante', em: new Date().toISOString() });
+      return 'pediu_comprovante';
+    }
+    // "Tudo bem? Como posso te ajudar?" não se repete: a segunda vez em 2 h fica sem resposta
+    // (o dono vê a conversa no celular do chip).
+    if (suporte.generico) {
+      if (conversa.genericoEm && Date.now() - Date.parse(conversa.genericoEm) < VALIDADE_ESPERA_MS) return 'silencio_generico';
+      await responder(telefone, suporte.resposta, env);
+      await gravarConversa(supabase, telefone, { ...conversa, genericoEm: new Date().toISOString() });
+      return 'respondeu_generico';
+    }
+    if (suporte.pedidoId && suporte.pedidoId !== conversa.pedidoId) {
+      conversa.pedidoId = suporte.pedidoId;
+      await gravarConversa(supabase, telefone, { pedidoId: suporte.pedidoId });
+    }
     const pedidoAnexo = suporte.anexarMusicas ? await pedidoDaConversa(conversa, telefone, env) : null;
     if (pedidoAnexo) {
       const emAudio = suporte.anexarMusicas === 'audio';
-      await responder(telefone, emAudio ? textoAntesDosAudios({ homenageado: pedidoAnexo.honoreeName }) : (suporte.respostaComAnexo || suporte.resposta), env);
-      const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, { comIntro: false });
+      await responder(telefone, emAudio ? (suporte.respostaAntesDosAudios || textoAntesDosAudios({ homenageado: pedidoAnexo.honoreeName })) : (suporte.respostaComAnexo || suporte.resposta), env);
+      const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, {
+        comIntro: false,
+        textoDepois: emAudio ? textoDepoisDosAudios({ url: montarLinksDaMusica(pedidoAnexo).linkEntrega, homenageado: pedidoAnexo.honoreeName, temVideo: Boolean(pedidoAnexo.hasVideoAccess || pedidoAnexo.videoAddonPaid) }) : '',
+      });
       if (r === 'anexo_falhou') console.warn('[atendimentoChip] Anexo falhou; os links foram no lugar.');
-      else if (emAudio) await responder(telefone, textoDepoisDosAudios({ url: montarLinksDaMusica(pedidoAnexo).linkEntrega, homenageado: pedidoAnexo.honoreeName }), env);
     } else {
       await responder(telefone, suporte.resposta, env);
     }
@@ -413,7 +718,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
  * (antes saía um "Oi, tudo bem?" por foto — 20/12/2026). Pedido pago: as fotos são para o vídeo;
  * sem pagamento: quase sempre é o comprovante do Pix.
  */
-export async function atenderFotoNoChip({ telefone }, env = {}) {
+export async function atenderFotoNoChip({ telefone, chipId = '', dados = null }, env = {}) {
   if (!telefone) return 'vazio';
   if (await isAgentPausedForPhone(telefone, env)) return 'pausado';
   const supabase = getSupabaseEdge(env);
@@ -427,7 +732,9 @@ export async function atenderFotoNoChip({ telefone }, env = {}) {
   await dormir(entre(4000, 6000));
   const conversa = await lerConversa(supabase, telefone);
   const pedido = await pedidoDaConversa(conversa, telefone, env);
-  if (!pedido || !pedidoPago(pedido)) return atenderMensagemNoChip({ telefone, texto: 'enviei o comprovante, já paguei' }, env);
+  if (!pedido) return atenderMensagemNoChip({ telefone, texto: 'enviei o comprovante, já paguei' }, env);
+  // Pedido sem pagamento: é o comprovante do Pix.
+  if (!pedidoPago(pedido)) return receberComprovante({ telefone, chipId, dados }, pedido, env);
   const link = montarLinksDaMusica(pedido).linkEntrega;
   const liberado = Boolean(pedido.hasVideoAccess || pedido.videoAddonPaid);
   await responder(telefone, liberado
