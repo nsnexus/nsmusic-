@@ -132,6 +132,27 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
     };
   }
 
+  // Voz clonada: confere na Kie (grátis) antes de gastar a geração. Voz expirada não gera nada e
+  // ainda deixava o pedido travado (21/12/2026).
+  if (isCustomVoiceOrder && kieKey) {
+    try {
+      const pedidoVoz = await getOrder(orderId, env);
+      const vId = pedidoVoz?.customVoiceId || pedidoVoz?.extras?.customVoiceId;
+      const { checarVozDisponivel } = await import('./kieVoiceApi.js');
+      const estado = await checarVozDisponivel(String(vId), kieKey);
+      if (estado.disponivel === false && estado.expirada) {
+        return {
+          ok: false,
+          status: 409,
+          vozExpirada: true,
+          error: 'A voz clonada do cliente expirou na Kie. Mande o link de renovação para ele (ele só lê uma frase nova) ou desmarque "Usar voz clonada" para gerar com a voz padrão.',
+        };
+      }
+    } catch (e) {
+      console.warn('[suno] Não deu para conferir a voz antes de gerar:', e?.message);
+    }
+  }
+
   const primary = preferredProvider || await resolvePrimaryProvider(env);
 
   // Se o pedido requer voz clonada do cliente, desvia obrigatoriamente para a Kie.ai,
@@ -222,6 +243,11 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
   // 1. Tenta o provedor principal (ou o explicitamente requisitado)
   const resultPrimario = await tentarProvedor(effectivePrimary);
   if (resultPrimario.ok) {
+    // Marca qual tarefa sai com a voz do cliente: só a música DESSA tarefa conta como "cantada por
+    // você" na página do cliente (db.js:updateTaskResult grava customVoiceAudioUrl).
+    if (isCustomVoiceOrder && orderId && resultPrimario.taskId) {
+      await updateOrder(orderId, { vozGeracaoTaskId: resultPrimario.taskId }, env).catch(() => {});
+    }
     return resultPrimario;
   }
 
@@ -688,6 +714,14 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
     return { retried: false, reason: 'ja_resolvido' };
   }
 
+  // Voz clonada expirada na Kie: tentar de novo (na Kie ou em outro provedor) não adianta. Encerra
+  // já, para o pedido não ficar "Nova versão sendo gerada" para sempre (21/12/2026).
+  if (/voice has expired|voz.*expir/i.test(String(reason || ''))) {
+    await recordSunoFailure(orderId, `voz_expirada: ${String(reason).slice(0, 160)}`, env);
+    await encerrarRegeracaoSemSucesso(orderId, env);
+    return { retried: false, reason: 'voz_expirada' };
+  }
+
   const retriesUsados = Number(orderData.sunoAutoRetryCount) || 0;
   if (retriesUsados >= MAX_AUTO_RETRIES) {
     await recordSunoFailure(orderId, `falhou_${reason}_limite_retry_esgotado`, env);
@@ -759,6 +793,9 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
 
   if (!result.ok) {
     await updateOrder(orderId, { sunoRetryReserved: false, updatedAt: new Date().toISOString() }, env).catch(() => {});
+    // Sem nova tentativa em andamento: volta o pedido para a versão ativa (senão o painel mostra
+    // "Nova versão sendo gerada" para sempre — caso Plínio Sula, 21/12/2026).
+    await encerrarRegeracaoSemSucesso(orderId, env);
     return { retried: false, reason: 'nova_tentativa_falhou' };
   }
 

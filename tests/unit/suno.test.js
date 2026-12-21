@@ -8,6 +8,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 let store;
 
+// A conferência da voz na Kie antes de gerar (21/12/2026) tem teste próprio em
+// vozExpiradaGeracao.test.js; aqui a voz está sempre disponível para não mexer nas contagens de fetch.
+vi.mock('@/lib/kieVoiceApi.js', () => ({ checarVozDisponivel: async () => ({ disponivel: true, expirada: false }) }));
 vi.mock('@/lib/supabase-edge', () => ({
   getSupabaseEdge: vi.fn(() => ({
     from: () => ({

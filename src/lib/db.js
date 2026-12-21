@@ -159,6 +159,12 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
         updatedAt: new Date().toISOString()
       };
 
+      // Música que saiu da tarefa pedida com a voz do cliente: é a "versão cantada por você".
+      const vozTask = orderData.vozGeracaoTaskId || orderData.extras?.vozGeracaoTaskId;
+      if (vozTask && vozTask === taskId && primaryAudio) {
+        updates.customVoiceAudioUrl = primaryAudio;
+      }
+
       if (!isMesmaMusicaJaArquivada) {
         updates.audioArchivedAt = null;
         updates.audioArchiveFailedAt = null;
