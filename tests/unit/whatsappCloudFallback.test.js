@@ -122,7 +122,7 @@ describe('Cloud API como reserva de envio', () => {
     expect(r.error).toContain('cloud_api: template não aprovado');
   });
 
-  it('quando Cloud API falha, faz fallback automático para Evolution API se configurada', async () => {
+  it('quando a Cloud API falha, NÃO usa o número antigo da Evolution (só chips e API oficial)', async () => {
     const telefone = novoTelefone();
     fingirProducao();
     enviarPagamentoConfirmadoCloudMock.mockResolvedValue({ success: false, error: 'template não aprovado' });
@@ -146,9 +146,9 @@ describe('Cloud API como reserva de envio', () => {
         EVOLUTION_API_KEY: 'chave_teste',
       });
 
-      expect(r.success).toBe(true);
-      expect(r.provider).toBe('evolution');
-      expect(global.fetch).toHaveBeenCalled();
+      expect(r.success).toBe(false);
+      const chamadas = global.fetch.mock.calls.map((c) => String(c[0]));
+      expect(chamadas.some((u) => u.includes('instancia_teste'))).toBe(false);
     } finally {
       global.fetch = fetchOriginal;
     }
