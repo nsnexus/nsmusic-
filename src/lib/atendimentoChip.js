@@ -18,6 +18,7 @@ import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvol
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { dormir, entre } from './humanizar.js';
+import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
 const INTERVALO_SEM_CONTEXTO_MS = 6 * 60 * 60 * 1000;
@@ -177,9 +178,10 @@ async function entregarMusicas(telefone, pedido, env) {
     await responder(telefone, textoDoPedido(pedido), env);
     return 'mandou_pedido';
   }
-  const quem = pedido.honoreeName ? ` de ${pedido.honoreeName}` : '';
-  await responder(telefone, `Aqui estão as músicas${quem}! 🎶 Seguem em áudio aqui embaixo, e o seu pedido completo fica neste link: ${montarLinksDaMusica(pedido).linkEntrega}`, env);
-  await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, { comIntro: false });
+  await responder(telefone, textoAntesDosAudios({ homenageado: pedido.honoreeName }), env);
+  const r = await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, { comIntro: false });
+  // Se os áudios falharam, mandarMusicasComoAnexo já mandou os links com a página do pedido.
+  if (r !== 'anexo_falhou') await responder(telefone, textoDepoisDosAudios({ url: montarLinksDaMusica(pedido).linkEntrega, homenageado: pedido.honoreeName }), env);
   return 'mandou_pedido';
 }
 
@@ -344,9 +346,11 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     if (suporte.entregarHumano) return passarParaAdm(telefone, env);
     const pedidoAnexo = suporte.anexarMusicas ? await pedidoDaConversa(conversa, telefone, env) : null;
     if (pedidoAnexo) {
-      await responder(telefone, suporte.respostaComAnexo || suporte.resposta, env);
+      const emAudio = suporte.anexarMusicas === 'audio';
+      await responder(telefone, emAudio ? textoAntesDosAudios({ homenageado: pedidoAnexo.honoreeName }) : (suporte.respostaComAnexo || suporte.resposta), env);
       const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, { comIntro: false });
       if (r === 'anexo_falhou') console.warn('[atendimentoChip] Anexo falhou; os links foram no lugar.');
+      else if (emAudio) await responder(telefone, textoDepoisDosAudios({ url: montarLinksDaMusica(pedidoAnexo).linkEntrega, homenageado: pedidoAnexo.honoreeName }), env);
     } else {
       await responder(telefone, suporte.resposta, env);
     }

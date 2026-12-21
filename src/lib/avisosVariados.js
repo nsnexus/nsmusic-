@@ -65,9 +65,49 @@ export function textoPagamentoAprovado({ nome = '', homenageado = 'alguém espec
   // Pelos chips as músicas vão em áudio logo depois desta mensagem (pedido do dono em 20/12/2026):
   // no lugar da lista de links para baixar, só avisa que elas vêm aí e manda a página do pedido.
   if (comAudio) {
-    const abaixo = variar(['🎧 Seguem suas músicas em áudio aqui embaixo.', '🎧 Tô te mandando as músicas em áudio logo abaixo.', '🎧 As músicas vão em áudio aqui embaixo, é só dar o play.']);
-    const completo = variar(['📱 *Seu pedido completo fica aqui:*', '📱 *Link do seu pedido completo:*', '📱 *Página do seu pedido (MP3, vídeo e mais):*']);
-    return `${saudacao(nome)} ${pago}\n\n${abaixo}\n\n${completo}\n${url}${video}\n\n${fecho}`;
+    // O link do pedido, o Instagram e o "compartilha" vão DEPOIS dos áudios (textoDepoisDosAudios).
+    const abaixo = variar(['Seguem as músicas em áudio aqui embaixo 👇', 'Tô te mandando as músicas em áudio logo abaixo 👇', 'As músicas vão em áudio aqui embaixo, é só dar o play 👇']);
+    return `${saudacao(nome)} ${pago}\n\n${abaixo}`;
   }
   return `${saudacao(nome)} ${pago}\n\n${lista ? `${lista}\n\n` : ''}${pagina}\n${url}${video}\n\n${dica}\n\n${fecho}`;
+}
+
+/** Abertura curta antes dos áudios, quando o cliente pede as músicas para o robô do chip. */
+export function textoAntesDosAudios({ homenageado = '' }) {
+  const quem = String(homenageado || '').trim();
+  const de = quem ? ` de *${quem}*` : '';
+  return variar([
+    `Aqui estão as músicas${de}! 🎶 Seguem em áudio aqui embaixo 👇`,
+    `Prontinho! As músicas${de} vão em áudio logo abaixo 👇🎧`,
+    `Separei aqui as músicas${de} 🎶 É só dar o play 👇`,
+  ]);
+}
+
+/**
+ * Mensagem depois dos áudios: link do pedido completo, vídeo, convite para seguir no Instagram e para
+ * mostrar o site aos amigos (pedido do dono em 20/12/2026).
+ */
+export function textoDepoisDosAudios({ url, homenageado = '', temVideo = null }) {
+  const quem = String(homenageado || '').trim() || 'quem você ama';
+  const pedido = variar([
+    `📱 *Seu pedido completo* (MP3 para baixar, vídeo, carta e mais):\n${url}`,
+    `📱 Tudo do seu pedido fica aqui (MP3, vídeo, carta...):\n${url}`,
+    `📱 *Página do seu pedido* — dá pra baixar o MP3 e fazer o vídeo:\n${url}`,
+  ]);
+  const video = temVideo === true
+    ? variar([`\n\n🎬 Seu vídeo tá liberado: é só mandar as fotos de ${quem} nessa mesma página.`, `\n\n🎬 O vídeo com fotos já tá liberado pra você, é na mesma página.`])
+    : temVideo === false
+      ? variar([`\n\n🎬 Dá pra virar um vídeo com as fotos de ${quem} pra postar no Status e no Reels, tá na página.`, `\n\n🎬 Que tal um vídeo com fotos de ${quem}? Fica perfeito pro Status e pro Reels, é na mesma página.`])
+      : '';
+  const insta = variar([
+    '💜 Se ainda não segue a gente no Instagram, segue lá: instagram.com/_nsmusic',
+    '💜 Ainda não segue a NS Music no Instagram? Chega mais: instagram.com/_nsmusic',
+    '💜 Segue a gente no Instagram pra acompanhar as novidades: instagram.com/_nsmusic',
+  ]);
+  const amigos = variar([
+    '🎁 Gostou? Mostra pros amigos: nsmusic.ia.br — dá pra fazer uma música dessas pra qualquer pessoa especial.',
+    '🎁 Se curtiu, compartilha com quem você gosta: nsmusic.ia.br — vira presente pra aniversário, casamento, mãe, pai...',
+    '🎁 Conhece alguém que ia amar uma música assim? Manda o site: nsmusic.ia.br',
+  ]);
+  return `${pedido}${video}\n\n${insta}\n\n${amigos}`;
 }

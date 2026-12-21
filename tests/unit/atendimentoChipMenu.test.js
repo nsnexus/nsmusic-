@@ -40,7 +40,7 @@ vi.mock('@/lib/supabase-edge.js', () => ({
     }),
   }),
 }));
-vi.mock('@/lib/humanizar.js', () => ({ dormir: async () => {}, entre: () => 0 }));
+vi.mock('@/lib/humanizar.js', () => ({ dormir: async () => {}, entre: () => 0, variar: (a) => a[0] }));
 
 const { atenderMensagemNoChip } = await import('@/lib/atendimentoChip');
 
@@ -90,5 +90,7 @@ describe('chip: menu e anexos', () => {
     expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: '1' })).toBe('mandou_pedido');
     expect(anexos.map((a) => a.tipo)).toEqual(['audio', 'audio']);
     expect(enviados.at(-1)).toContain('https://nsmusic.ia.br/entrega?orderId=p1');
+    expect(enviados.at(-1)).toContain('instagram.com/_nsmusic');
+    expect(enviados.at(-1)).toContain('nsmusic.ia.br');
   });
 });
