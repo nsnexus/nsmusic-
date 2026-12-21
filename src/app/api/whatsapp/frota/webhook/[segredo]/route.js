@@ -22,6 +22,14 @@ export const dynamic = 'force-dynamic';
 const VISTOS = new Map(); // id da mensagem → quando (a Evolution reenvia em caso de demora)
 const BOTAO_DO_SITE = /quero receber minha m[uú]sica/i;
 
+// Mensagem automática do próprio WhatsApp Business do chip (saudação / ausência). Ela chega como
+// "fromMe", mas não é o dono assumindo a conversa — não pode pausar o robô (aconteceu em 20/12/2026:
+// a saudação pausou o robô por 12 h e o cliente ficou sem resposta).
+export function ehMensagemAutomaticaDoWhatsApp(texto) {
+  const t = String(texto || '');
+  return /digite o n[uú]mero da op[cç][aã]o/i.test(t) || /bem-vindo\(a\) [àa] ns ?music/i.test(t) || /no momento n[ãa]o estamos dispon[ií]veis/i.test(t);
+}
+
 export function lerMensagemDoChip(body) {
   const dados = Array.isArray(body?.data) ? body.data[0] : body?.data;
   const chave = dados?.key;
@@ -104,6 +112,7 @@ async function tratar(msg, chipId, supabase, env) {
     // aviso chegar antes de o envio terminar de anotar o id.
     await dormir(4000);
     if (await foiORobo(supabase, msg.telefone, msg.id)) return;
+    if (ehMensagemAutomaticaDoWhatsApp(msg.texto)) return;
     if (/#(ia|bot|ligar)\b/i.test(msg.texto)) await resumeAgentForPhone(msg.telefone, env);
     else await pauseAgentForPhone(msg.telefone, env);
     return;

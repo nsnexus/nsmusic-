@@ -13,7 +13,7 @@ import { carregarContextoDoCliente, regerarMusica, montarLinksDaMusica } from '.
 import { findOrderByIdOrNumber, findOrdersByPhone } from './orderLookup.js';
 import { avisosNaFila, tirarDaFila, telefoneCanonico, responderMidiaPeloChip } from './frotaWhatsapp.js';
 import { DICA_NAVEGADOR } from './agentSuporte.js';
-import { pauseAgentForPhone, isAgentPausedForPhone } from './whatsappAgent.js';
+import { pauseAgentForPhone, isAgentPausedForPhone, resumeAgentForPhone } from './whatsappAgent.js';
 import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvolutionConfig } from './whatsapp.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { getSupabaseEdge } from './supabase-edge.js';
@@ -235,7 +235,13 @@ async function mostrarMenu(telefone, pedido, supabase, env) {
  */
 export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
   if (!telefone || !String(texto || '').trim()) return 'vazio';
-  if (await isAgentPausedForPhone(telefone, env)) return 'pausado';
+  if (await isAgentPausedForPhone(telefone, env)) {
+    // O botão "Receber minha música" do site (com o código do pedido) é um pedido novo e claro:
+    // responde mesmo com o robô pausado para este cliente, e religa o robô.
+    const doBotao = /quero receber minha m[uú]sica/i.test(String(texto)) && referenciaDePedido(texto);
+    if (!doBotao) return 'pausado';
+    await resumeAgentForPhone(telefone, env);
+  }
 
   const supabase = getSupabaseEdge(env);
   const conversa = await lerConversa(supabase, telefone);
