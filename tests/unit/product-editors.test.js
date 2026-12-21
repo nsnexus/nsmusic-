@@ -25,7 +25,7 @@ describe('editores de produtos', () => {
   });
   it('orienta a quantidade mínima e impede vídeo sem fotos', () => {
     const html = render(VideoEditor, video);
-    expect(html).toContain('Faltam 10 para começar');
+    expect(html).toContain('Adicione pelo menos 1 foto');
     expect(html).toMatch(/disabled=""[^>]*>Criar meu vídeo/);
   });
   it('permite gerar vídeo com dez fotos e uma faixa disponível', () => {

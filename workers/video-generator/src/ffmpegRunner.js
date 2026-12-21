@@ -77,12 +77,12 @@ export function buildFfmpegArgs({
   const normOutput = outputFilePath.replace(/\\/g, '/');
 
   const videoFilter = normalized
-    ? `scale=${width}:${height},format=yuv420p`
+    ? `scale=${width}:${height},format=yuv420p,fps=25`
     : [
         `split=2[bg][fg]`,
         `[bg]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},boxblur=20:5[bgblurred]`,
         `[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease[fgscaled]`,
-        `[bgblurred][fgscaled]overlay=(W-w)/2:(H-h)/2,format=yuv420p`
+        `[bgblurred][fgscaled]overlay=(W-w)/2:(H-h)/2,format=yuv420p,fps=25`
       ].join(';');
 
   return [
@@ -96,6 +96,9 @@ export function buildFfmpegArgs({
     '-preset', 'fast',
     '-crf', '23',
     '-r', '25',
+    '-g', '50',
+    '-keyint_min', '25',
+    '-pix_fmt', 'yuv420p',
     '-c:a', 'aac',
     '-b:a', '128k',
     '-ar', '44100',

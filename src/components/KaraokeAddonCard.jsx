@@ -306,6 +306,7 @@ export default function KaraokeAddonCard({ orderId, order }) {
             src={currentKaraokeUrl}
             poster={order?.coverUrl || undefined}
             controls
+            preload="auto"
             playsInline
             style={{ width: '100%', maxHeight: '460px', display: 'block', objectFit: 'contain' }}
           />

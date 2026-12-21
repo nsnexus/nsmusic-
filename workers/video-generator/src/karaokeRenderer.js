@@ -96,7 +96,7 @@ export async function renderKaraokeVideo({ coverPath, audioPath, lines, title, e
   await run('ffmpeg', [
     '-y', '-loop', '1', '-framerate', '30', '-i', bg, '-i', audioPath,
     '-vf', vf, '-map', '0:v', '-map', '1:a',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '21', '-r', '30',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '21', '-r', '30', '-g', '60', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '44100',
     '-t', duration.toFixed(2), '-movflags', '+faststart', outputPath,
   ], { onStderr: progressParser(duration, onProgress) });

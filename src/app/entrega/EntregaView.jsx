@@ -1730,7 +1730,7 @@ function EntregaContent() {
         (activeGenTab === 'first' && hasVideoAccess)
       );
       const totalCount = existingPhotos.length + newPhotoFiles.length;
-      if (!targetOrderId || totalCount < 3 || totalCount > 20 || isUploadingPhotos || !targetHasVideoAccess) return;
+      if (!targetOrderId || totalCount < 1 || totalCount > 20 || isUploadingPhotos || !targetHasVideoAccess) return;
 
       // Destrava o áudio AQUI, síncrono e antes de qualquer await: o
       // upload das fotos leva minutos e, quando a renderização enfim

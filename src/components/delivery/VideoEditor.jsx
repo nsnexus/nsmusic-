@@ -141,7 +141,7 @@ export default function VideoEditor({
   const enviandoFotos = Boolean(photoUpload);
   const gerandoVideo = Boolean((busy && !enviandoFotos) || order?.videoStatus === 'GERANDO');
   const percentualVideo = useProgressoVideo(gerandoVideo, progress, order?.videoProgress);
-  const minPhotos = 3;
+  const minPhotos = 1;
   const total = (existingPhotos?.length || 0) + (files?.length || 0);
   const ready = total >= minPhotos && total <= 20 && Boolean(tracks[0]);
 
@@ -191,7 +191,7 @@ export default function VideoEditor({
         title="As fotos ganham uma trilha especial."
         description="Um vídeo com as suas memórias e a música criada a partir da sua história."
         features={[
-          'De 3 a 20 fotos escolhidas por você',
+          'De 1 a 20 fotos escolhidas por você',
           'Sua música como trilha sonora',
           'Vídeo para assistir, baixar e compartilhar',
         ]}
@@ -224,7 +224,7 @@ export default function VideoEditor({
         >
           <video
             controls
-            preload="metadata"
+            preload="auto"
             playsInline
             src={order.videoUrl}
             poster={order.coverUrl || undefined}
@@ -276,21 +276,8 @@ export default function VideoEditor({
           progress={percentualVideo}
           phaseText={faseDoVideo(percentualVideo)}
           noteTitle="Aguarde o vídeo ficar pronto"
-          noteText="Mantenha esta página aberta enquanto o vídeo termina de ser montado. Se a geração estiver no nosso servidor, você também pode voltar em cerca de 5 minutos que ele estará pronto aqui."
-          onCancel={onResetVideo ? () => setConfirmando('cancelar') : null}
-          cancelLabel="Demorando muito? Cancelar e tentar novamente"
+          noteText="Você não precisa ficar esperando nesta tela. A montagem acontece no nosso servidor — pode fechar ou usar o celular normalmente e voltar aqui em cerca de 5 minutos que o seu vídeo já estará pronto para baixar."
         />
-
-        {confirmando === 'cancelar' && onResetVideo && (
-          <ConfirmarAcao
-            perigo
-            titulo="Cancelar a criação do vídeo?"
-            texto="O vídeo que está sendo montado agora será interrompido e você terá que gerar de novo. Suas fotos continuam salvas."
-            confirmar="Sim, cancelar"
-            onConfirmar={() => { setConfirmando(null); onResetVideo(); }}
-            onCancelar={() => setConfirmando(null)}
-          />
-        )}
       </GenerationCard>
     );
   }
@@ -301,7 +288,7 @@ export default function VideoEditor({
       badge="Vídeo liberado"
       badgeTone="success"
       title="Criar seu Vídeo Homenagem"
-      subtitle="Escolha de 3 a 20 fotos, confira a música e toque no botão para gerar."
+      subtitle="Escolha de 1 a 20 fotos, confira a música e toque no botão para gerar."
     >
       {enviandoFotos && <AvisoEnviandoFotos feitas={photoUpload.feitas} total={photoUpload.total} />}
 
@@ -341,11 +328,7 @@ export default function VideoEditor({
             Suas fotos ({total} de 20)
           </strong>
           <span style={{ fontSize: '0.82rem', fontWeight: 600, color: total >= minPhotos ? '#047857' : '#92400e' }}>
-            {total === 0
-              ? 'Faltam 10 para começar (mínimo 3)'
-              : total < minPhotos
-                ? `Adicione mais ${minPhotos - total} ${minPhotos - total === 1 ? 'foto' : 'fotos'} (mínimo 3)`
-                : 'Pronto para gerar'}
+            {total < minPhotos ? 'Adicione pelo menos 1 foto' : 'Pronto para gerar'}
           </span>
         </div>
 
@@ -377,7 +360,7 @@ export default function VideoEditor({
                 ? (enviandoFotos ? 'Carregando suas fotos…' : 'Aguarde…')
                 : (total > 0 ? 'Adicionar mais fotos' : 'Escolher fotos da galeria')}
             </strong>
-            <span>Fotos da galeria em qualquer formato (mínimo 3, máximo 20)</span>
+            <span>Fotos da galeria em qualquer formato (de 1 a 20 fotos)</span>
             <input
               type="file"
               aria-label="Adicionar fotos ao vídeo"
@@ -418,7 +401,7 @@ export default function VideoEditor({
           cursor: ready && !busy ? 'pointer' : 'not-allowed',
         }}
       >
-        Criar meu vídeo{total > 0 ? ` com ${total} fotos` : ''}
+        Criar meu vídeo{total > 0 ? ` com ${total} ${total === 1 ? 'foto' : 'fotos'}` : ''}
       </button>
 
       <p style={{ margin: '12px 0 0', fontSize: '0.84rem', color: '#4e4653', textAlign: 'center' }}>
