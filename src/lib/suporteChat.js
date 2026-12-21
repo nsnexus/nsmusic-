@@ -676,22 +676,12 @@ export function dadosDoCliente(pedido) {
 }
 
 async function acaoHumano(pedido, env, motivo = '') {
-  const agora = Date.now();
-  const ultimo = Date.parse(pedido.suporteChatHumanoEm || 0);
-  if (!(agora - ultimo < 30 * 60 * 1000)) {
-    try {
-      const { sendWApiTextMessage } = await import('./whatsapp.js');
-      await sendWApiTextMessage(numeroDoDono(env), `🙋 *Cliente pediu atendente no chat do site*\n\nPedido: ${pedido.orderNumber || pedido.id}\n`
-        + `Cliente: ${pedido.customerName || '—'}\nWhatsApp: ${pedido.customerPhone || '—'}\nPago: ${pedidoEstaPago(pedido) ? 'sim' : 'não'}`
-        + `${motivo ? `\nMensagem: ${String(motivo).slice(0, 300)}` : ''}`, env);
-      await updateOrder(pedido.id, { suporteChatHumanoEm: new Date(agora).toISOString() }, env);
-    } catch (err) {
-      console.warn('[suporteChat] Falha ao avisar o dono:', err?.message);
-    }
-  }
+  // Sem aviso no WhatsApp do dono (pedido dele em 20/12/2026): o cliente já recebe o botão do
+  // WhatsApp ADM com o pedido na mensagem, e o aviso gastava envio dos chips.
+  void motivo;
   return {
     mensagens: [
-      texto('Claro! Já avisei a equipe. Pra falar com uma pessoa agora, toca no botão abaixo. Seu pedido já vai junto na mensagem.'),
+      texto('Claro! Pra falar com uma pessoa agora, toca no botão abaixo. Seu pedido já vai junto na mensagem.'),
       { tipo: 'whatsapp', url: await linkAtendente(pedido, env), titulo: 'Falar com atendente no WhatsApp' },
     ],
   };
