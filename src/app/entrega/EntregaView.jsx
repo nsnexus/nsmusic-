@@ -1785,11 +1785,8 @@ function EntregaContent() {
 
         let generatedVideoUrl = null;
 
-        // TEMPORÁRIO (20/11/2026, pedido do dono): o banco na VPS está lento e o vídeo volta a ser
-        // gravado no aparelho do cliente para não pesar na VPS. Atenção: o MP4 do navegador sai
-        // fragmentado e o WhatsApp pode mostrar só ~6 s (ver PR #70). Para voltar à VPS, troque
-        // VIDEO_NA_VPS para true.
-        const VIDEO_NA_VPS = false; // Dono (20/11/2026, 21h37): vídeo é feito no aparelho do cliente.
+        // Reativado após migração da renderização para a VPS dedicada de mídia (161.97.166.108).
+        const VIDEO_NA_VPS = true;
         if (!VIDEO_NA_VPS) {
           const targetAudioUrl = selectedVideoTrack === 'v2' && activeTracks[1] ? activeTracks[1] : activeTracks[0];
           setUploadProgressMsg('Gerando vídeo slideshow MP4 HD no aparelho... 10%');
