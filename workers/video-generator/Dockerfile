@@ -5,12 +5,16 @@ FROM node:20-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     fonts-freefont-ttf \
-    fonts-montserrat \
     fonts-dejavu-core \
     fontconfig \
+    curl \
     python3 \
     python3-pip \
     ca-certificates \
+    && mkdir -p /usr/local/share/fonts/montserrat \
+    && curl -fsSL -o /usr/local/share/fonts/montserrat/Montserrat-Regular.ttf https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Regular.ttf \
+    && curl -fsSL -o /usr/local/share/fonts/montserrat/Montserrat-SemiBold.ttf https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-SemiBold.ttf \
+    && curl -fsSL -o /usr/local/share/fonts/montserrat/Montserrat-Bold.ttf https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Bold.ttf \
     && rm -rf /var/lib/apt/lists/* \
     && fc-cache -f
 
