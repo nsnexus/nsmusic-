@@ -593,7 +593,7 @@ export async function registrarClienteEscreveu(supabase, telefone, chipId) {
  * Põe o aviso na fila. `cloud` guarda o que for preciso para a API oficial mandar o template, caso
  * chips e Evolution falhem quando a fila for processada.
  */
-export async function enfileirarAviso(env, telefone, { tipo, textoFrota, textoEvolution, cloud, audios = [], linksReserva = '' }) {
+export async function enfileirarAviso(env, telefone, { tipo, textoFrota, textoEvolution, cloud, audios = [], linksReserva = '', textoDepois = '' }) {
   const supabase = getSupabaseEdge(env);
   if (!supabase) return false;
   const agora = Date.now();
@@ -604,7 +604,7 @@ export async function enfileirarAviso(env, telefone, { tipo, textoFrota, textoEv
       chave: chaveFila(telefone, tipo),
       valor: {
         telefone: telefoneCanonico(telefone),
-        tipo, textoFrota, textoEvolution, cloud, audios, linksReserva,
+        tipo, textoFrota, textoEvolution, cloud, audios, linksReserva, textoDepois,
         criadoEm: new Date(agora).toISOString(),
         enviarEm: new Date(agora + ESPERA_CLIENTE_MS).toISOString(),
       },
