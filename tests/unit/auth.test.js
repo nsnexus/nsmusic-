@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { requireAdmin, verifySupabaseToken } from '@/lib/auth';
+import { requireAdmin, verifySupabaseToken, esquecerTokensConferidos } from '@/lib/auth';
 
 // requireAdmin substitui a checagem legada de admin no browser por um token de Supabase Auth
 // validado no servidor via GoTrue (/auth/v1/user). Aceita dois mecanismos (OR):
@@ -23,6 +23,7 @@ describe('requireAdmin', () => {
 
   beforeEach(() => {
     global.fetch = vi.fn();
+    esquecerTokensConferidos();
   });
 
   afterEach(() => {
@@ -41,6 +42,24 @@ describe('requireAdmin', () => {
     const result = await requireAdmin(makeRequest('token-invalido'), ENV);
     expect(result.ok).toBe(false);
     expect(result.status).toBe(401);
+  });
+
+  it('servidor de login lento ou fora do ar dá 503, não 401 (não desloga o painel)', async () => {
+    global.fetch.mockRejectedValue(new Error('timeout'));
+    expect((await requireAdmin(makeRequest('t1'), ENV)).status).toBe(503);
+    global.fetch.mockResolvedValue({ ok: false, status: 502 });
+    expect((await requireAdmin(makeRequest('t1'), ENV)).status).toBe(503);
+  });
+
+  it('chamadas seguidas com o mesmo token conferem uma vez só; token recusado não fica guardado', async () => {
+    global.fetch.mockResolvedValue({ ok: true, json: async () => ({ id: 'u', email: 'admin@example.com', email_confirmed_at: '2026-09-25T10:00:00Z' }) });
+    await requireAdmin(makeRequest('t2'), ENV);
+    expect((await requireAdmin(makeRequest('t2'), ENV)).ok).toBe(true);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    global.fetch.mockResolvedValue({ ok: false, status: 401 });
+    expect((await requireAdmin(makeRequest('t3'), ENV)).status).toBe(401);
+    expect((await requireAdmin(makeRequest('t3'), ENV)).status).toBe(401);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
   });
 
   it('rejeita com 403 quando o e-mail da conta não está na allowlist', async () => {

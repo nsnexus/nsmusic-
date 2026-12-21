@@ -9,6 +9,7 @@ import { getAdminAuthToken } from '@/lib/authClient';
 
 const ATUALIZAR_MS = 60 * 1000;
 const REBUSCAR_MS = 15 * 1000;
+const ESPERAS_ERRO_MS = [3000, 6000, 12000, 20000]; // falhou: tenta de novo sozinho
 const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataCurta = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
@@ -37,6 +38,7 @@ export default function VendasPainel() {
   const [carregando, setCarregando] = useState(true);
 
   const rebuscar = useRef(null);
+  const falhas = useRef(0);
   const carregar = useCallback(async (forcar = false, ehRebusca = false) => {
     setCarregando(true);
     clearTimeout(rebuscar.current);
@@ -45,12 +47,17 @@ export default function VendasPainel() {
       if (res.status === 401) res = await buscar(true, forcar);
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error((json?.error || 'Não foi possível carregar as vendas.') + (json?.codigo ? ` (${json.codigo})` : ''));
+      falhas.current = 0;
       setDados(json);
       setErro(json.desatualizado ? 'O banco está lento; mostrando a última conta guardada.' : '');
       // Uma rebusca só: cada busca com o guardado velho dispara outra conta no servidor.
       if (json.atualizando && !ehRebusca) rebuscar.current = setTimeout(() => carregar(false, true), REBUSCAR_MS);
     } catch (e) {
-      setErro(e?.name === 'TimeoutError' ? 'As vendas demoraram para responder. Tente de novo.' : e.message);
+      const proxima = ESPERAS_ERRO_MS[falhas.current];
+      falhas.current += 1;
+      const motivo = e?.name === 'TimeoutError' ? 'As vendas demoraram para responder.' : e.message;
+      setErro(proxima ? `${motivo} Tentando de novo…` : motivo);
+      if (proxima) rebuscar.current = setTimeout(() => carregar(false, true), proxima);
     } finally {
       setCarregando(false);
     }

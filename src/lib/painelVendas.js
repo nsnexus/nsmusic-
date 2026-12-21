@@ -13,8 +13,7 @@ import { diaSp } from './relogioSp';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const CHAVE = 'painel_vendas';
-export const IDADE_PARA_ATUALIZAR_MS = 60 * 1000;
-export const IDADE_MAXIMA_MS = 30 * 60 * 1000; // passou disso, a tela espera a conta nova
+export const IDADE_PARA_ATUALIZAR_MS = 2 * 60 * 1000;
 const ANUNCIOS_TIMEOUT_MS = 8000;
 
 async function anunciosPorDia(env, supabase, since, until) {
@@ -88,7 +87,8 @@ export async function obterPainel(env, supabase, { agora = new Date(), emSegundo
   const idade = guardado ? agora.getTime() - Date.parse(guardado.atualizadoEm) : Infinity;
   const mesmoDia = guardado?.hoje?.dia === diaSp(agora);
 
-  if (!forcar && guardado && mesmoDia && idade < IDADE_MAXIMA_MS) {
+  // Guardado de hoje, de qualquer hora: volta já (a tela mostra o horário) e atualiza por trás.
+  if (!forcar && guardado && mesmoDia && (idade < IDADE_PARA_ATUALIZAR_MS || emSegundoPlano)) {
     if (idade >= IDADE_PARA_ATUALIZAR_MS && emSegundoPlano) {
       emSegundoPlano(atualizarPainel(env, supabase, agora).catch((e) => console.warn('[painelVendas] Atualização em segundo plano falhou:', e?.message)));
       return { ...guardado, atualizando: true };

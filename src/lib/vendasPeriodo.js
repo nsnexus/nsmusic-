@@ -75,6 +75,9 @@ export async function buscarPedidosDoIntervalo(supabase, de, ate) {
     buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_RELATORIO)
       .is('deleted_at', null)
       .gte('created_at', desdeAddon).lt('created_at', fim)
+      // Adicional pago no período mexeu no pedido no período (updateOrder grava updated_at). Sem isto
+      // vinham todos os pedidos com vídeo dos últimos 12 dias, milhares, a cada atualização.
+      .gte('updated_at', inicio)
       .or('has_video_access.is.true,has_carta_access.is.true,has_playback_access.is.true,has_retrospectiva_access.is.true,has_karaoke_access.is.true')
       .order('created_at', { ascending: true }).order('id', { ascending: true })),
   ]);

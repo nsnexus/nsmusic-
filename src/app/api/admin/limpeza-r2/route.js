@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
-import { varrerOrfaos } from '@/lib/limpezaR2';
+import { varrerArmazenamento } from '@/lib/limpezaR2';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
-// Faxina das músicas órfãs no R2 (ver src/lib/limpezaR2.js). Uma página de pastas por chamada;
+// Raio-x e faxina do R2 (ver src/lib/limpezaR2.js). Uma página de arquivos por chamada;
 // o painel repete com `cursor` até voltar null. GET só simula; POST apaga e exige { confirmar: true }.
 async function executar(req, { dryRun, cursor }) {
   let env = {};
@@ -20,7 +20,7 @@ async function executar(req, { dryRun, cursor }) {
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status || 401 });
 
   try {
-    const r = await varrerOrfaos(env?.nsmusic_media, getSupabaseEdge(env), { cursor, dryRun });
+    const r = await varrerArmazenamento(env?.nsmusic_media, getSupabaseEdge(env), { cursor, dryRun });
     return NextResponse.json({ ok: true, ...r }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     const msg = String(e?.message || '');

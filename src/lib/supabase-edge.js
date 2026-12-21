@@ -295,6 +295,58 @@ export class NativeSupabaseClient {
     return new SupabaseTableQuery(this.url, this.apiKey, tableName);
   }
 
+  async _renovarSessao(notifyAuthChange, normalizeUser) {
+    try {
+      if (typeof window === 'undefined') return { data: { session: null }, error: null };
+      const refreshToken = localStorage.getItem('supabase_auth_refresh_token') || localStorage.getItem('supabase_admin_refresh_token');
+      if (!refreshToken) {
+        return { data: { session: null }, error: { message: 'Nenhum refresh token disponível.' } };
+      }
+
+      const res = await fetch(`${this.url.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: {
+          'apikey': this.apiKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: AbortSignal.timeout(20000)
+      });
+
+      const json = await res.json().catch(() => null);
+      // Servidor lento ou fora do ar (5xx, 429) não quer dizer sessão vencida: guarda a sessão e deixa
+      // tentar de novo. Antes qualquer falha aqui deslogava o painel (21/12/2026).
+      if ((!res.ok && ![400, 401, 403].includes(res.status)) || (res.ok && !json?.access_token)) {
+        return { data: { session: null }, error: { message: `Servidor de login indisponível (HTTP ${res.status})`, temporario: true } };
+      }
+      if (!res.ok) {
+        localStorage.removeItem('supabase_auth_token');
+        localStorage.removeItem('supabase_auth_refresh_token');
+        localStorage.removeItem('supabase_admin_token');
+        localStorage.removeItem('supabase_admin_refresh_token');
+        notifyAuthChange('SIGNED_OUT', null);
+        return { data: { session: null }, error: { message: json?.msg || json?.message || 'Sessão expirada' } };
+      }
+
+      const newToken = json.access_token;
+      const newRefreshToken = json.refresh_token || refreshToken;
+      const user = normalizeUser(json.user, newToken);
+      const session = { access_token: newToken, refresh_token: newRefreshToken, user };
+
+      localStorage.setItem('supabase_auth_token', newToken);
+      localStorage.setItem('supabase_auth_user', JSON.stringify(user));
+      localStorage.setItem('supabase_auth_refresh_token', newRefreshToken);
+      localStorage.setItem('supabase_admin_token', newToken);
+      localStorage.setItem('supabase_admin_user', JSON.stringify(user));
+      localStorage.setItem('supabase_admin_refresh_token', newRefreshToken);
+
+      notifyAuthChange('TOKEN_REFRESHED', session);
+      return { data: { session, user }, error: null };
+    } catch (e) {
+      return { data: { session: null }, error: { message: e.message } };
+    }
+  }
+
   async rpc(functionName, params = {}, options = {}) {
     try {
       const res = await fetch(`${this.url.replace(/\/$/, '')}/rest/v1/rpc/${encodeURIComponent(functionName)}`, {
@@ -338,50 +390,13 @@ export class NativeSupabaseClient {
     };
 
     return {
-      refreshSession: async () => {
-        try {
-          if (typeof window === 'undefined') return { data: { session: null }, error: null };
-          const refreshToken = localStorage.getItem('supabase_auth_refresh_token') || localStorage.getItem('supabase_admin_refresh_token');
-          if (!refreshToken) {
-            return { data: { session: null }, error: { message: 'Nenhum refresh token disponível.' } };
-          }
-
-          const res = await fetch(`${this.url.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`, {
-            method: 'POST',
-            headers: {
-              'apikey': this.apiKey,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ refresh_token: refreshToken })
-          });
-
-          const json = await res.json().catch(() => null);
-          if (!res.ok || !json?.access_token) {
-            localStorage.removeItem('supabase_auth_token');
-            localStorage.removeItem('supabase_auth_refresh_token');
-            localStorage.removeItem('supabase_admin_token');
-            localStorage.removeItem('supabase_admin_refresh_token');
-            notifyAuthChange('SIGNED_OUT', null);
-            return { data: { session: null }, error: { message: json?.msg || json?.message || 'Sessão expirada' } };
-          }
-
-          const newToken = json.access_token;
-          const newRefreshToken = json.refresh_token || refreshToken;
-          const user = normalizeUser(json.user, newToken);
-          const session = { access_token: newToken, refresh_token: newRefreshToken, user };
-
-          localStorage.setItem('supabase_auth_token', newToken);
-          localStorage.setItem('supabase_auth_user', JSON.stringify(user));
-          localStorage.setItem('supabase_auth_refresh_token', newRefreshToken);
-          localStorage.setItem('supabase_admin_token', newToken);
-          localStorage.setItem('supabase_admin_user', JSON.stringify(user));
-          localStorage.setItem('supabase_admin_refresh_token', newRefreshToken);
-
-          notifyAuthChange('TOKEN_REFRESHED', session);
-          return { data: { session, user }, error: null };
-        } catch (e) {
-          return { data: { session: null }, error: { message: e.message } };
+      // Uma renovação por vez: o refresh token só vale uma vez, e duas renovações juntas faziam a
+      // segunda ser recusada e derrubar a sessão.
+      refreshSession: () => {
+        if (!this._renovando) {
+          this._renovando = this._renovarSessao(notifyAuthChange, normalizeUser).finally(() => { this._renovando = null; });
         }
+        return this._renovando;
       },
 
       signInWithPassword: async ({ email, password }) => {

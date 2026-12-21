@@ -53,7 +53,7 @@ export async function buscarPedidosQueTocaramODia(supabase, dia) {
   const [a, b, c] = await Promise.all([
     paginar(supabase, (q, u) => faixa(q, u, ini, fim)),
     paginar(supabase, (q, u) => faixa(q, u, desde, ini).gte('paid_at', ini).lt('paid_at', fim)),
-    paginar(supabase, (q, u) => faixa(q, u, desde, ini).or('has_video_access.is.true,has_carta_access.is.true,has_playback_access.is.true,has_retrospectiva_access.is.true,has_karaoke_access.is.true')),
+    paginar(supabase, (q, u) => faixa(q, u, desde, ini).gte('updated_at', ini).or('has_video_access.is.true,has_carta_access.is.true,has_playback_access.is.true,has_retrospectiva_access.is.true,has_karaoke_access.is.true')),
   ]);
   const porId = new Map();
   for (const row of [...a, ...b, ...c]) porId.set(row.id, row);
