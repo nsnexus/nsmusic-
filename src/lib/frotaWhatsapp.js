@@ -488,12 +488,74 @@ export async function responderPeloChip(env, telefone, texto, { evoBase } = {}) 
 }
 
 /** Corpo da Evolution para cada tipo de anexo que o robô manda. */
-export function corpoDaMidia(numero, { tipo, url, fileName, caption }) {
+export function corpoDaMidia(numero, { tipo, url, fileName, caption, mimetype }) {
   if (tipo === 'audio') return { caminho: 'sendWhatsAppAudio', body: { number: numero, audio: url, delay: tempoGravando() } };
+  if (tipo === 'imagem') {
+    return { caminho: 'sendMedia', body: { number: numero, mediatype: 'image', mimetype: mimetype || 'image/jpeg', media: url, fileName: fileName || 'imagem.jpg', caption: caption || '' } };
+  }
   if (tipo === 'video') {
     return { caminho: 'sendMedia', body: { number: numero, mediatype: 'video', mimetype: 'video/mp4', media: url, fileName: fileName || 'video.mp4', caption: caption || '', delay: tempoAnexo() } };
   }
-  return { caminho: 'sendMedia', body: { number: numero, mediatype: 'document', mimetype: 'audio/mpeg', media: url, fileName: fileName || 'musica.mp3', caption: caption || '', delay: tempoAnexo() } };
+  return { caminho: 'sendMedia', body: { number: numero, mediatype: 'document', mimetype: mimetype || 'audio/mpeg', media: url, fileName: fileName || 'musica.mp3', caption: caption || '', delay: tempoAnexo() } };
+}
+
+/**
+ * Baixa (em base64) a foto ou o PDF que o cliente mandou para um chip — ex.: o comprovante do Pix.
+ * Devolve null se não der.
+ */
+export async function baixarMidiaRecebida(env, chipId, dados, { evoBase } = {}) {
+  try {
+    if (!evoBase?.baseUrl || !dados?.key) return null;
+    const { frota } = await carregarFrota(env);
+    const chip = frota.chips.find((c) => c.id === chipId);
+    if (!chip) return null;
+    const evo = evolutionDoChip(evoBase, chip);
+    const r = await chamar(evo, `/chat/getBase64FromMediaMessage/${evo.instanceName}`, {
+      body: { message: { key: dados.key, message: dados.message }, convertToMp4: false },
+      timeoutMs: 20000,
+    });
+    const base64 = String(r.json?.base64 || '').replace(/^data:[^,]+,/, '');
+    if (!r.ok || !base64) return null;
+    const m = dados.message || {};
+    const mimetype = String(r.json?.mimetype || m.imageMessage?.mimetype || m.documentMessage?.mimetype || 'image/jpeg').split(';')[0].trim();
+    return { base64, mimetype };
+  } catch (e) {
+    console.warn('[frota] Não deu para baixar a mídia recebida:', e?.message);
+    return null;
+  }
+}
+
+/**
+ * Manda texto ou mídia por um chip ESPECÍFICO (ex.: o comprovante para o dono, pelo mesmo chip em
+ * que o cliente mandou — assim a resposta do dono cai na conversa certa). Nunca lança.
+ */
+export async function enviarPeloChipId(env, chipId, telefone, { texto = '', midia = null } = {}, { evoBase } = {}) {
+  try {
+    if (!evoBase?.baseUrl) return { success: false, semChip: true };
+    const { supabase, frota } = await carregarFrota(env);
+    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    if (!chip) return { success: false, semChip: true };
+    const evo = evolutionDoChip(evoBase, chip);
+    if ((await estadoDoChip(evo)) !== 'open') return { success: false, semChip: true };
+    if (texto) {
+      const r = await enviarTextoNoChip(evo, telefone, texto);
+      if (r.ok && supabase) await anotarEco(supabase, telefone, r.idMensagem);
+      return r.ok ? { success: true, chipId } : { success: false, error: r.erro };
+    }
+    if (midia?.url) {
+      for (const numero of variantesDoNumero(telefone)) {
+        const { caminho, body } = corpoDaMidia(numero, midia);
+        const r = await chamar(evo, `/message/${caminho}/${evo.instanceName}`, { body, timeoutMs: 30000 });
+        if (r.ok) {
+          if (supabase) await anotarEco(supabase, telefone, String(r.json?.key?.id || ''));
+          return { success: true, chipId };
+        }
+      }
+    }
+    return { success: false, error: 'não saiu' };
+  } catch (e) {
+    return { success: false, error: e?.message };
+  }
 }
 
 /**

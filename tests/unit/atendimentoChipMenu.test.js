@@ -73,6 +73,27 @@ describe('chip: menu e anexos', () => {
     expect(enviados).toEqual(['Seu pagamento está confirmado sim! ✅']);
   });
 
+  it('"Obrigado" ganha resposta calorosa uma vez; o segundo agradecimento e o "ok" ficam sem resposta', async () => {
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'Obrigado' })).toBe('agradeceu');
+    expect(enviados[0]).toMatch(/Imagina, Maria!.*Ivone/);
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'Só tô agradecendo pela música' })).toBe('silencio_agradeceu');
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'ok 👍' })).toBe('silencio_ok');
+    expect(enviados).toHaveLength(1);
+  });
+
+  it('"Tudo bem? Como posso te ajudar?" não se repete', async () => {
+    suporteResposta = { atendido: true, generico: true, resposta: 'Oi, Maria! Tudo bem? Como posso te ajudar?' };
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'hmm deixa eu ver uma coisa' })).toBe('respondeu_generico');
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'então né' })).toBe('silencio_generico');
+    expect(enviados).toHaveLength(1);
+  });
+
+  it('pagou e o banco não achou: pede o comprovante e fica esperando', async () => {
+    suporteResposta = { atendido: true, pedirComprovante: true, pedidoId: 'p1', resposta: 'Me manda o comprovante' };
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'já paguei' })).toBe('pediu_comprovante');
+    expect(estado.aguardando).toBe('comprovante');
+  });
+
   it('"manda o mp3" manda os arquivos; pedido sem pagamento recebe o link da prévia', async () => {
     expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'me manda o mp3 por favor' })).toBe('mandou_mp3');
     expect(anexos.every((a) => a.tipo === 'documento')).toBe(true);

@@ -133,8 +133,9 @@ async function tratar(msg, chipId, supabase, env) {
   }
   // Foto ou PDF sem legenda: com pedido pago são as fotos do vídeo; sem pagamento, o comprovante.
   // Uma resposta por leva de fotos (src/lib/atendimentoChip.js:atenderFotoNoChip).
-  if (!texto && msg.temImagem) {
-    const r = await atenderFotoNoChip({ telefone: msg.telefone }, env);
+  // Imagem/PDF com legenda tipo "segue o comprovante" também é comprovante.
+  if (msg.temImagem && (!texto || /comprovante|pix|paguei|pagamento|pago/i.test(texto))) {
+    const r = await atenderFotoNoChip({ telefone: msg.telefone, chipId, dados: msg.dados }, env);
     console.log(`[frota/webhook] chip ${chipId}: ${r}`);
     return;
   }

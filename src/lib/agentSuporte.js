@@ -100,7 +100,7 @@ export function falouQuePagou(texto) {
   return /(j[áa] )?paguei|fiz o (pix|pagamento)|(efetuei|realizei|mandei|enviei) o (pix|pagamento)|pagamento (feito|realizado|efetuado)|(j[áa] )?(est[áa]|t[áa]) pago|comprovante|transferi/.test(t);
 }
 
-export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '' } = {}) {
+export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '', canal = '' } = {}) {
   const contexto = await carregarContextoDoCliente(phone, envVars, { pedidoId });
 
   // Sem pedido no histórico não há o que atender: é cliente novo, segue o fluxo de coleta.
@@ -134,6 +134,8 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
 
     return {
       atendido: true,
+      // Resposta de "não entendi / só cumprimentou": nos chips ela não se repete (atendimentoChip.js).
+      generico: true,
       resposta: emProducao
         ? `Oi${nome ? `, ${nome}` : ''}! Tudo bem? A música de ${resumo.homenageado || 'vocês'} ainda tá sendo finalizada aqui. Posso te ajudar em alguma coisa?`
         : `Oi${nome ? `, ${nome}` : ''}! Tudo bem? Como posso te ajudar?`,
@@ -184,8 +186,23 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
         return {
           atendido: true,
           resposta: `Achei seu pagamento! ✅ Ele caiu no pedido ${outro.orderNumber || outro.id}${outro.honoreeName ? ` (música de ${outro.honoreeName})` : ''}, que já está liberado.\n\nSua música está aqui:\n${links.linkEntrega}`,
+          // Nos chips: passa a conversa para o pedido PAGO e manda as músicas em áudio dele.
+          pedidoId: outro.id,
+          anexarMusicas: 'audio',
+          respostaAntesDosAudios: `Achei seu pagamento! ✅ Ele caiu no outro pedido que você fez${outro.honoreeName ? ` pra ${String(outro.honoreeName).trim()}` : ''}, e tá tudo liberado. Seguem suas músicas aqui 👇`,
         };
       }
+    }
+
+    // Nos chips (21/12/2026, decisão do dono): pede o comprovante. Ele vai para o dono conferir e o
+    // dono libera respondendo ao robô — é o único caso em que o cliente chega até o dono.
+    if (canal === 'chip' && (conferencia.estado === 'ainda_nao_pago' || conferencia.estado === 'sem_cobranca')) {
+      return {
+        atendido: true,
+        pedirComprovante: true,
+        pedidoId: pedido.id,
+        resposta: 'Conferi agora direto no banco e o pagamento ainda não apareceu aqui. 😕\n\nMe manda aqui o *comprovante do Pix* (print ou PDF) que eu passo pra conferência e te aviso assim que liberar. 🙏',
+      };
     }
 
     if (conferencia.estado === 'ainda_nao_pago') {
