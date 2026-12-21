@@ -11,11 +11,12 @@ const LYRICS_MODEL = process.env.OPENAI_LYRICS_MODEL || 'gpt-6-luna';
  * @param {string} prompt The text prompt to send to AI
  * @returns {Promise<string>} The generated text
  */
-export async function runGeminiWithFailover(prompt) {
+export async function runGeminiWithFailover(prompt, env = {}) {
   let lastError = null;
 
   // 1. PRIMÁRIO: Tenta a API da OpenAI primeiro se configurada
-  const openAiKey = process.env.OPENAI_API_KEY;
+  // Chave do Edge (getRequestContext().env) primeiro: no webhook dos chips o process.env pode vir vazio.
+  const openAiKey = env?.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
   if (openAiKey && openAiKey.trim().length > 0) {
     const maxOpenAiAttempts = 3;
     for (let attempt = 1; attempt <= maxOpenAiAttempts; attempt++) {
@@ -75,7 +76,7 @@ export async function runGeminiWithFailover(prompt) {
   }
 
   // 2. SECUNDÁRIO (FALLBACK): Tenta o Google Gemini com rotação de chaves e modelos válidos
-  const keysString = process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || '';
+  const keysString = env?.GEMINI_API_KEYS || process.env.GEMINI_API_KEYS || env?.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
   const keys = keysString.split(',').map(k => k.trim()).filter(Boolean);
 
   if (keys.length > 0) {
