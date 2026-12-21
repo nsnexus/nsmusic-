@@ -276,7 +276,16 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
   if (intencao === 'AJUSTAR_LETRA') {
     if (!resumo.temLetra) return { atendido: false };
 
-    const ajuste = await ajustarLetra(pedido, detalhe || mensagem, envVars);
+    // A mensagem inteira do cliente vai junto: o "detalhe" do classificador às vezes perde o
+    // "onde" ("coloca no começo ...").
+    const instrucao = detalhe && !mensagem.toLowerCase().includes(detalhe.toLowerCase()) ? `${mensagem} (${detalhe})` : mensagem;
+    const ajuste = await ajustarLetra(pedido, instrucao, envVars);
+    if (!ajuste.ok && ajuste.motivo === 'sem_mudanca') {
+      return {
+        atendido: true,
+        resposta: 'Não consegui encaixar esse pedido do jeito certo. 😕 Me manda a frase exatamente como você quer e em que parte da música (começo, refrão ou final), que eu ajusto.',
+      };
+    }
     if (!ajuste.ok) {
       return {
         atendido: true,

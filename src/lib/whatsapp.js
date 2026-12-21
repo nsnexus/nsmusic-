@@ -399,7 +399,8 @@ ${deliveryUrl}
  */
 export const sendMusicReadyTemplate = async (phone, { customerName, honoreeName, deliveryUrl, videoUrl, orderData }, env = {}) => {
   const name = customerName || 'Cliente';
-  const honoree = honoreeName || 'alguém especial';
+  // trim: "*Marlene *" com espaço no fim não fica em negrito no WhatsApp.
+  const honoree = String(honoreeName || '').trim() || 'alguém especial';
   const url = deliveryUrl || DOMINIO_CANONICO;
 
   // Trava anti-spam / teste / duplicação
@@ -452,7 +453,8 @@ export const isVideoPurchased = (orderData = {}) => {
  */
 export const sendPaymentApprovedTemplate = async (phone, { customerName, honoreeName, deliveryUrl, audioUrls, hasVideoAccess, orderData }, env = {}) => {
   const name = customerName || 'Cliente';
-  const honoree = honoreeName || 'alguém especial';
+  // trim: "*Marlene *" com espaço no fim não fica em negrito no WhatsApp.
+  const honoree = String(honoreeName || '').trim() || 'alguém especial';
   const url = deliveryUrl || DOMINIO_CANONICO;
 
   // Trava anti-spam / cooldown de 15min para confirmação de pagamento

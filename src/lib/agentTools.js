@@ -218,29 +218,59 @@ export function montarLinksDaMusica(pedido) {
  * o cliente frequentemente quer ver a letra antes; regerar direto queimaria dinheiro a cada pedido
  * de ajuste.
  */
+/** Letra comparável: sem marcações, pontuação, acento e espaços — para saber se o ajuste mudou algo. */
+export function letraComparavel(letra) {
+  return String(letra || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function promptAjusteLetra({ homenageado, instrucao, letra, insistir = false }) {
+  return `Você é o compositor do estúdio. Abaixo está a letra atual de uma homenagem para ${homenageado || 'alguém especial'}.
+
+O cliente pediu este ajuste (escrito do jeito dele, no WhatsApp): "${instrucao}"
+
+Primeiro entenda o que ele quer e depois reescreva a letra aplicando o pedido. Exemplos de como interpretar:
+- "coloca no começo X" → a música passa a COMEÇAR com X (a primeira linha do primeiro verso traz X, adaptado para rimar e caber na melodia).
+- "fala das crianças que chegaram" → acrescente versos sobre isso no ponto que fizer mais sentido.
+- "tira a parte de X" → remova e reescreva para a estrofe continuar fazendo sentido.
+- "troca o nome X por Y" → troque em toda a letra.
+
+Regras:
+- O pedido TEM que aparecer na letra nova. Devolver a mesma letra é proibido.
+- Mantenha a estrutura de marcações ([Verso], [Refrão], etc.) e o português do Brasil.
+- Mude o que o pedido exige; preserve o resto, inclusive os detalhes reais da história.
+- O que o cliente contou no pedido pode entrar na letra; fora isso, não invente fatos sobre as pessoas.
+- Responda APENAS com a letra final, sem comentários.${insistir ? '\n\nATENÇÃO: uma tentativa anterior devolveu a letra igual, sem aplicar o pedido. Desta vez aplique o pedido de forma clara e visível.' : ''}
+
+LETRA ATUAL:
+${letra}`;
+}
+
 export async function ajustarLetra(pedido, instrucao, env = {}) {
   if (!pedido?.id || !pedido?.lyrics) return { ok: false, motivo: 'sem_letra' };
   if (!instrucao?.trim()) return { ok: false, motivo: 'sem_instrucao' };
 
   try {
     const { runGeminiWithFailover } = await import('./gemini.js');
+    const antes = letraComparavel(pedido.lyrics);
 
-    const prompt = `Você é o compositor do estúdio. Abaixo está a letra atual de uma homenagem para ${pedido.honoreeName || 'alguém especial'}.
-
-O cliente pediu este ajuste: "${instrucao}"
-
-Reescreva a letra aplicando o pedido dele. Regras:
-- Mantenha a estrutura de marcações ([Verse], [Chorus], etc.) e o idioma português do Brasil.
-- Mude só o que o pedido exige; preserve o resto, inclusive os detalhes reais da história.
-- Não invente fatos novos sobre as pessoas.
-- Responda APENAS com a letra final, sem comentários.
-
-LETRA ATUAL:
-${pedido.lyrics}`;
-
-    const nova = await runGeminiWithFailover(prompt, env);
-    const letra = String(nova || '').trim();
-    if (!letra || letra.length < 40) return { ok: false, motivo: 'resposta_invalida' };
+    // Até 2 tentativas: se a IA devolver a mesma letra (aconteceu em 20/12/2026 com "coloca no
+    // começo bora para 2027"), pede de novo deixando claro que o pedido não foi aplicado.
+    let letra = '';
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const prompt = promptAjusteLetra({ homenageado: pedido.honoreeName, instrucao, letra: pedido.lyrics, insistir: tentativa > 0 });
+      // eslint-disable-next-line no-await-in-loop
+      const nova = String(await runGeminiWithFailover(prompt, env) || '').trim();
+      if (!nova || nova.length < 40) continue;
+      if (letraComparavel(nova) !== antes) { letra = nova; break; }
+      console.warn('[agentTools] Ajuste de letra voltou igual; tentando de novo.');
+    }
+    if (!letra) return { ok: false, motivo: 'sem_mudanca' };
 
     await updateOrder(pedido.id, {
       lyrics: letra,
