@@ -579,6 +579,16 @@ label {
   margin-bottom: 6px;
 }
 
+/* Telas de fundo escuro (ex.: /admin/automacao): título e rótulo sem cor própria herdam a cor
+   clara do cartão, em vez do texto escuro do site (que sumia no fundo escuro). */
+.painel-escuro label,
+.painel-escuro h1,
+.painel-escuro h2,
+.painel-escuro h3,
+.painel-escuro h4 {
+  color: inherit;
+}
+
 /* ============================================================
    HERO COM VÍDEO DE FUNDO (03/09/2026)
    Layout espelhando os mockups aprovados: no desktop o texto vai à ESQUERDA, deixando a arte do

@@ -62,7 +62,7 @@ export default function AdminAutomacaoPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: '#090d16', color: '#f8fafc', padding: '20px 16px', fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}>
+    <div className="painel-escuro" style={{ minHeight: '100vh', background: '#090d16', color: '#f8fafc', padding: '20px 16px', fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}>
       <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '6px', fontSize: '13px' }}>
           <Link href="/admin" style={{ color: '#60a5fa', textDecoration: 'none' }}>← Pedidos</Link>
