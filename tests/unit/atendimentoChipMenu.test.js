@@ -27,6 +27,7 @@ vi.mock('@/lib/frotaWhatsapp.js', () => ({
   responderMidiaPeloChip: async (_env, _tel, midia) => { anexos.push(midia); return { success: true }; },
 }));
 let pausado = false;
+const chavesFotos = new Set();
 vi.mock('@/lib/whatsappAgent.js', () => ({ pauseAgentForPhone: async () => {}, isAgentPausedForPhone: async () => pausado, resumeAgentForPhone: async () => { pausado = false; } }));
 vi.mock('@/lib/whatsapp.js', () => ({
   sendWhatsAppTextMessage: async (_t, texto) => { enviados.push(texto); return { success: true }; },
@@ -38,14 +39,15 @@ vi.mock('@/lib/supabase-edge.js', () => ({
     from: () => ({
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { valor: estado } }) }) }),
       upsert: async ({ valor }) => { estado = valor; return {}; },
+      insert: async ({ chave }) => { if (chavesFotos.has(chave)) return { error: { code: '23505' } }; chavesFotos.add(chave); return {}; },
     }),
   }),
 }));
 vi.mock('@/lib/humanizar.js', () => ({ dormir: async () => {}, entre: () => 0, variar: (a) => a[0] }));
 
-const { atenderMensagemNoChip } = await import('@/lib/atendimentoChip');
+const { atenderMensagemNoChip, atenderFotoNoChip } = await import('@/lib/atendimentoChip');
 
-beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; pausado = false; });
+beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; pausado = false; chavesFotos.clear(); });
 
 describe('chip: menu e anexos', () => {
   it('"oi" mostra o menu; "2" manda os dois MP3 para baixar', async () => {
@@ -100,5 +102,13 @@ describe('chip: menu e anexos', () => {
     expect(await atenderMensagemNoChip({ telefone: '5511987337279', texto: 'oi' })).toBe('pausado');
     expect(await atenderMensagemNoChip({ telefone: '5511987337279', texto: 'Oi! Quero receber minha música 🎵 (pedido NS-AB12)' })).toBe('mandou_pedido');
     expect(pausado).toBe(false);
+  });
+
+  it('leva de fotos com pedido pago: uma resposta só, sobre o vídeo', async () => {
+    const r = await Promise.all([1, 2, 3, 4].map(() => atenderFotoNoChip({ telefone: '5548882234650' })));
+    expect(r.filter((x) => x === 'fotos_video')).toHaveLength(1);
+    expect(r.filter((x) => x === 'fotos_ja_respondidas')).toHaveLength(3);
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]).toContain('Vídeo');
   });
 });
