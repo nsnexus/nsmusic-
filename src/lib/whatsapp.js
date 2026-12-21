@@ -1,4 +1,4 @@
-import { tempoDigitando, tempoAnexo } from './humanizar.js';
+import { tempoDigitando } from './humanizar.js';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { DOMINIO_CANONICO } from './siteUrl.js';
 import { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink } from './whatsappTemplates.js';
@@ -135,7 +135,10 @@ export const getEvolutionConfig = async (env = {}) => {
   const instanceName = env?.EVOLUTION_INSTANCE_NAME || ctxEnv?.EVOLUTION_INSTANCE_NAME || process.env?.EVOLUTION_INSTANCE_NAME || '';
   const token = env?.EVOLUTION_API_KEY || ctxEnv?.EVOLUTION_API_KEY || process.env?.EVOLUTION_API_KEY || '';
 
-  if (baseUrl && instanceName && token) {
+  // Os chips só precisam do endereço e da chave global da Evolution. A instância antiga
+  // (EVOLUTION_INSTANCE_NAME) não manda mais nada para cliente desde 20/12/2026 — ver
+  // enviarComFrotaPrimeiro.
+  if (baseUrl && token) {
     return { baseUrl, instanceName, token, enabled: true };
   }
 
@@ -150,10 +153,10 @@ export const getEvolutionConfig = async (env = {}) => {
     const supabase = getSupabaseEdge(env);
     if (supabase) {
       const { data } = await supabase.from('config').select('valor').eq('chave', 'evolution').maybeSingle();
-      if (data?.valor?.baseUrl && data?.valor?.apiKey && data?.valor?.instanceName) {
+      if (data?.valor?.baseUrl && data?.valor?.apiKey) {
         cachedEvoConfig = {
           baseUrl: String(data.valor.baseUrl).replace(/\/$/, ''),
-          instanceName: String(data.valor.instanceName),
+          instanceName: String(data.valor.instanceName || ''),
           token: String(data.valor.apiKey),
           enabled: true,
         };
@@ -165,7 +168,7 @@ export const getEvolutionConfig = async (env = {}) => {
     console.warn('[WhatsApp] Falha ao consultar config/evolution no Supabase:', err.message);
   }
 
-  return { baseUrl, instanceName, token, enabled: Boolean(baseUrl && instanceName && token) };
+  return { baseUrl, instanceName, token, enabled: Boolean(baseUrl && token) };
 };
 
 /**
@@ -177,89 +180,14 @@ export const sendWhatsAppPresence = async (phone, presence = 'composing', env = 
   if (!formattedNumber) return;
 
   const evoConfig = await getEvolutionConfig(env);
-  // Cliente da frota: o "digitando…" aparece no chip dele, não no número antigo.
-  if (evoConfig.enabled && await presencaPeloChip(env, phone, presence, { evoBase: evoConfig })) return;
-  if (evoConfig.enabled) {
-    try {
-      await fetch(`${evoConfig.baseUrl}/chat/sendPresence/${evoConfig.instanceName}`, {
-        method: 'POST',
-        headers: {
-          'apikey': evoConfig.token,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          number: formattedNumber,
-          presence: presence,
-          delay: 1200,
-        }),
-        signal: AbortSignal.timeout(4000),
-      }).catch(() => {});
-    } catch (e) {}
-  }
+  // Só existe "digitando…" no chip do cliente (o número antigo saiu em 20/12/2026).
+  if (evoConfig.enabled) await presencaPeloChip(env, phone, presence, { evoBase: evoConfig });
 };
 
 export const sendWApiPresence = sendWhatsAppPresence;
 
 /**
- * Envia uma mensagem de texto via Evolution API (VPS própria)
- */
-export const sendEvolutionTextMessage = async (phone, message, env = {}) => {
-  if (isTestOrMockPhone(phone)) {
-    return { success: true, mocked: true };
-  }
-
-  const { baseUrl, instanceName, token, enabled } = await getEvolutionConfig(env);
-  const formattedNumber = formatToWhatsAppNumber(phone);
-
-  if (!formattedNumber || !enabled) {
-    return { success: false, error: 'Evolution API não configurado ou número inválido.' };
-  }
-
-  const numbersToSend = [formattedNumber];
-  if (formattedNumber.startsWith('55') && formattedNumber.length === 13 && formattedNumber[4] === '9') {
-    const withoutNine = `${formattedNumber.substring(0, 4)}${formattedNumber.substring(5)}`;
-    numbersToSend.push(withoutNine);
-  }
-
-  let lastError = '';
-  for (let i = 0; i < numbersToSend.length; i++) {
-    const num = numbersToSend[i];
-    try {
-      console.log(`[Evolution API] Enviando mensagem (variante ${i + 1}/${numbersToSend.length})...`);
-      const res = await fetch(`${baseUrl}/message/sendText/${instanceName}`, {
-        method: 'POST',
-        headers: {
-          'apikey': token,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          number: num,
-          text: message,
-          // "digitando…" antes de chegar (até 3,5 s aqui: este envio roda dentro de outros fluxos).
-          delay: Math.min(tempoDigitando(message), 3500),
-        }),
-        signal: AbortSignal.timeout(14000),
-      });
-
-      if (res.ok) {
-        console.log('[Evolution API] ✅ Mensagem enviada com sucesso pela VPS.');
-        return { success: true, provider: 'evolution', phoneUsed: num };
-      }
-
-      const errData = await res.json().catch(() => ({}));
-      lastError = JSON.stringify(errData?.response?.message || errData?.message || `HTTP ${res.status}`);
-      console.error(`[Evolution API] Erro ao enviar (variante ${i + 1}):`, res.status, lastError);
-    } catch (err) {
-      lastError = err.message;
-      console.error(`[Evolution API] Falha de rede (variante ${i + 1}):`, err.message);
-    }
-  }
-
-  return { success: false, error: lastError };
-};
-
-/**
- * Envia mensagem de texto via Evolution API (VPS própria)
+ * Envia mensagem de texto pelos chips da frota (Evolution)
  */
 export const sendWhatsAppTextMessage = async (phone, message, env = {}) => {
   const formattedNumber = formatToWhatsAppNumber(phone);
@@ -278,11 +206,15 @@ export const sendWhatsAppTextMessage = async (phone, message, env = {}) => {
     return { success: false, error: 'Evolution API não configurado na VPS.' };
   }
 
-  // Cliente que conversa com um chip da frota recebe a resposta pelo mesmo chip.
+  // Cliente que conversa com um chip da frota recebe a resposta pelo mesmo chip; os outros
+  // (inclusive os avisos para o dono) saem pelo chip que a frota escolher. Desde 20/12/2026 só
+  // existem os chips e a API oficial: o número antigo da Evolution não manda mais nada.
   const peloChip = await responderPeloChip(env, phone, message, { evoBase: evoConfig });
   if (peloChip.success) return peloChip;
 
-  return await sendEvolutionTextMessage(phone, message, env);
+  const frota = await enviarPelaFrota(env, phone, message, { evoBase: evoConfig });
+  if (frota.success) return frota;
+  return { success: false, error: frota.error || 'Nenhum chip conectado para mandar a mensagem.' };
 };
 
 export const sendWApiTextMessage = sendWhatsAppTextMessage;
@@ -323,8 +255,9 @@ function enviarCloudPorTipo(phone, tipo, dados, env) {
 /**
  * Ordem de envio dos avisos automáticos (desde 17/12/2026, para cortar o custo da API oficial):
  *   1. frota de chips (src/lib/frotaWhatsapp.js) — o chip do cliente e, se cair, os outros;
- *   2. o número antigo da Evolution (EVOLUTION_INSTANCE_NAME), se a frota falhar ou não existir;
- *   3. a API oficial da Meta, só como última reserva (se a "reserva" estiver ligada no painel).
+ *   2. a API oficial da Meta, só como reserva (se a "reserva" estiver ligada no painel).
+ * O número antigo da Evolution (EVOLUTION_INSTANCE_NAME) saiu da ordem em 20/12/2026, a pedido do
+ * dono: só existem os chips cadastrados no painel e a API oficial.
  * Com a API oficial LIGADA no painel, ela vai primeiro e a frota vira a reserva.
  * Antes era o contrário (oficial primeiro), o que custou ~R$ 4 mil em 18 dias.
  *
@@ -362,17 +295,8 @@ async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution,
     if (!frota.semFrota) erros.push(frota.error);
   }
 
-  if (evoConfig.enabled) {
-    const evoRes = await sendEvolutionTextMessage(phone, textoEvolution, env);
-    if (evoRes.success) {
-      await recordWhatsAppSentSuccess(phone, tipo, env);
-      return evoRes;
-    }
-    erros.push(`evolution: ${evoRes.error}`);
-  }
-
   if (cloudPronta && !oficial.ativa && oficial.reserva) {
-    console.warn(`[WhatsApp] Chips e Evolution falharam (${tipo}). Usando a API oficial como reserva.`);
+    console.warn(`[WhatsApp] Chips falharam (${tipo}). Usando a API oficial como reserva.`);
     const res = await enviarCloudPorTipo(phone, tipo, cloud, env);
     if (res.success) {
       await recordWhatsAppSentSuccess(phone, tipo, env);
@@ -381,12 +305,12 @@ async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution,
     erros.push(`cloud_api: ${res.error || 'falha'}`);
   }
 
-  return { success: false, error: erros.join(' | ') || 'Nenhum provedor de WhatsApp configurado (chips / Evolution / Cloud API).' };
+  return { success: false, error: erros.join(' | ') || 'Nenhum provedor de WhatsApp configurado (chips / API oficial).' };
 }
 
 /**
  * Agendador (/api/cron/recover): manda os avisos da fila cujo prazo para o cliente chamar venceu.
- * Mesma ordem de sempre — chips, Evolution antiga, API oficial.
+ * Mesma ordem de sempre — chips, depois a API oficial.
  */
 export async function processarFilaDaFrota(env = {}, { prazoMs = 20000 } = {}) {
   const inicio = Date.now();
@@ -450,68 +374,6 @@ ${deliveryUrl}
 
 ⚠️ *Esta é uma mensagem automática.* Caso precise de suporte, fale com o administrador no WhatsApp: https://wa.me/${numSuporte}`;
 }
-
-/**
- * Envia arquivo de mídia (vídeo / áudio / imagem) via Evolution API na VPS
- */
-export const sendEvolutionMediaMessage = async (phone, { mediaUrl, caption, fileName = 'previa_musica.mp4', mediaType = 'video', mimeType = 'video/mp4' }, env = {}) => {
-  if (isTestOrMockPhone(phone)) {
-    return { success: true, mocked: true };
-  }
-
-  const { baseUrl, instanceName, token, enabled } = await getEvolutionConfig(env);
-  const formattedNumber = formatToWhatsAppNumber(phone);
-
-  if (!formattedNumber || !enabled) {
-    return { success: false, error: 'Evolution API não configurado ou número inválido.' };
-  }
-
-  const numbersToSend = [formattedNumber];
-  if (formattedNumber.startsWith('55') && formattedNumber.length === 13 && formattedNumber[4] === '9') {
-    const withoutNine = `${formattedNumber.substring(0, 4)}${formattedNumber.substring(5)}`;
-    numbersToSend.push(withoutNine);
-  }
-
-  let lastError = '';
-  for (let i = 0; i < numbersToSend.length; i++) {
-    const num = numbersToSend[i];
-    try {
-      console.log(`[Evolution API] Enviando mídia (${mediaType}) (variante ${i + 1}/${numbersToSend.length})...`);
-      const res = await fetch(`${baseUrl}/message/sendMedia/${instanceName}`, {
-        method: 'POST',
-        headers: {
-          'apikey': token,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          number: num,
-          mediatype: mediaType,
-          mimetype: mimeType,
-          caption: caption,
-          media: mediaUrl,
-          fileName: fileName,
-          delay: tempoAnexo(),
-        }),
-        signal: AbortSignal.timeout(18000),
-      });
-
-      if (res.ok) {
-        console.log('[Evolution API] ✅ Mídia enviada com sucesso pela VPS.');
-        return { success: true, provider: 'evolution', phoneUsed: num };
-      }
-
-      const errData = await res.json().catch(() => ({}));
-      lastError = JSON.stringify(errData?.response?.message || errData?.message || `HTTP ${res.status}`);
-      console.error(`[Evolution API] Erro ao enviar mídia (variante ${i + 1}):`, res.status, lastError);
-    } catch (err) {
-      lastError = err.message;
-      console.error(`[Evolution API] Falha de rede ao enviar mídia (variante ${i + 1}):`, err.message);
-    }
-  }
-
-  return { success: false, error: lastError };
-};
-
 
 /**
  * Envia a mensagem de "música pronta" avisando que as 2 versões ficaram prontas com o link de entrega.

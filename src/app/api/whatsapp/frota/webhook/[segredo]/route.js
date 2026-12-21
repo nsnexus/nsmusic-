@@ -91,7 +91,7 @@ async function tratarConexao(conexao, chipId, ctx, env) {
   chip.problema = { tipo, codigo: conexao.codigo, em: new Date().toISOString() };
   await salvarFrota(supabase, frota);
   if (jaSabia) return;
-  // Avisa o dono uma vez por problema (sai por outro chip conectado, a Evolution antiga ou a oficial).
+  // Avisa o dono uma vez por problema (sai por outro chip conectado; se todos caírem, só o painel mostra).
   const texto = tipo === 'banido'
     ? `⚠️ NS Music: o chip "${chip.apelido}"${chip.numero ? ` (+${chip.numero})` : ''} foi BANIDO pelo WhatsApp. Ele parou de enviar; os clientes dele passam para os outros chips. Veja em Painel → Automação → Frota.`
     : `⚠️ NS Music: o WhatsApp encerrou a sessão do chip "${chip.apelido}"${chip.numero ? ` (+${chip.numero})` : ''}. Pode ser banimento — confira no celular do chip e reconecte pelo painel.`;

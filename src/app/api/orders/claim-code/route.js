@@ -4,6 +4,7 @@ import { requireCustomer } from '@/lib/auth';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { hashOrderClaim } from '@/lib/orderClaim';
 import { getEvolutionConfig, formatToWhatsAppNumber } from '@/lib/whatsapp';
+import { enviarPelaFrota } from '@/lib/frotaWhatsapp';
 
 export const runtime = 'edge';
 
@@ -38,8 +39,9 @@ export async function POST(req) {
     if (error) throw error;
     if (!reserved) return NextResponse.json({ error: 'Aguarde um minuto antes de tentar novamente. Há um limite de envios por hora.' }, { status: 429 });
     // Scoped authentication message. Do not log provider bodies, phone numbers or OTPs.
-    const sent = await fetch(`${config.baseUrl}/message/sendText/${encodeURIComponent(config.instanceName)}`, { method: 'POST', headers: { apikey: config.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ number: phone, text: `Seu código para guardar o pedido na sua conta NS Music é ${otp}. Ele vale por 5 minutos. Não compartilhe este código. Se você não solicitou, ignore esta mensagem.` }), signal: AbortSignal.timeout(10000) });
-    if (!sent.ok) throw new Error('send_failed');
+    // Sai por um chip da frota (desde 20/12/2026 o número antigo da Evolution não manda mais nada).
+    const sent = await enviarPelaFrota(env, phone, `Seu código para guardar o pedido na sua conta NS Music é ${otp}. Ele vale por 5 minutos. Não compartilhe este código. Se você não solicitou, ignore esta mensagem.`, { evoBase: config });
+    if (!sent?.success) throw new Error('send_failed');
     return NextResponse.json({ challengeId: id, message: 'Enviamos o código para o WhatsApp informado no pedido.' }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     return NextResponse.json({ error: 'Não foi possível concluir a verificação agora. Sua música continua salva. Tente novamente ou fale com o suporte.' }, { status: 503 });

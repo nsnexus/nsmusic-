@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const state = vi.hoisted(() => ({ user: null, order: null, reserved: true, claimed: true, rpc: vi.fn(), send: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ requireCustomer: async () => state.user || { ok: false, status: 401, error: 'Faça login.' } }));
 vi.mock('@/lib/whatsapp', () => ({ getEvolutionConfig: async () => ({ enabled: true, baseUrl: 'https://whatsapp.example.test', instanceName: 'test', token: 'test-key' }), formatToWhatsAppNumber: phone => phone }));
+vi.mock('@/lib/frotaWhatsapp', () => ({ enviarPelaFrota: async (_env, number, text) => { const r = await state.send('frota', { body: JSON.stringify({ number, text }) }); return { success: r.ok !== false }; } }));
 vi.mock('@/lib/supabase-edge', () => ({ getSupabaseEdge: () => ({
   rpc: async (name, args) => { state.rpc(name, args); return { data: name === 'verify_order_claim_code' ? { claimed: state.claimed, orderId: 'order1' } : state.reserved, error: null }; },
   from: () => ({ select() { return this; }, eq() { return this; }, is() { return this; }, maybeSingle: async () => ({ data: state.order, error: null }) }),

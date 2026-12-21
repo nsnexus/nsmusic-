@@ -186,6 +186,23 @@ export async function carregarFrota(env = {}) {
   return { supabase, frota: normalizarFrota(data?.valor) };
 }
 
+/**
+ * Nome da instância de um chip conectado, para consultas que não mandam mensagem (ex.: "esse número
+ * tem WhatsApp?" no /criar). Devolve '' se nenhum chip ligado estiver conectado.
+ */
+export async function instanciaDeConsulta(env, evoBase) {
+  try {
+    const { frota } = await carregarFrota(env);
+    for (const chip of frota.chips.filter((c) => c.ligado)) {
+      const evo = evolutionDoChip(evoBase, chip);
+      if (await estadoDoChip(evo) === 'open') return evo.instanceName;
+    }
+  } catch (e) {
+    console.warn('[frota] Falha ao escolher chip para consulta:', e?.message);
+  }
+  return '';
+}
+
 export async function salvarFrota(supabase, frota) {
   const { error } = await supabase.from('config').upsert({ chave: CHAVE_FROTA, valor: normalizarFrota(frota), updated_at: new Date().toISOString() });
   if (error) throw new Error('Falha ao salvar a frota de chips.');
@@ -429,7 +446,7 @@ export async function removerInstancia(evo) {
  * pertence, se esse chip estiver ligado e conectado. Não conta no teto do dia nem troca de chip —
  * resposta a quem chamou é o envio de menor risco, e pular de número no meio da conversa confunde.
  * @returns {Promise<{success: boolean, provider?: string, chipId?: string, phoneUsed?: string, error?: string, semChip?: boolean}>}
- *   `semChip: true` quando o cliente não tem chip disponível — quem chama usa o número antigo.
+ *   `semChip: true` quando o cliente não tem chip disponível — quem chama tenta a API oficial (se a reserva estiver ligada).
  */
 export async function responderPeloChip(env, telefone, texto, { evoBase } = {}) {
   if (!evoBase?.baseUrl || !evoBase?.token) return { success: false, semChip: true };

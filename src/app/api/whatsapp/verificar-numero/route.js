@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getEvolutionConfig } from '@/lib/whatsapp';
+import { instanciaDeConsulta } from '@/lib/frotaWhatsapp';
 import { normalizeBrazilPhoneDigits } from '@/lib/telefoneBr';
 import { obterIpDoCliente } from '@/lib/cotaPorIp';
 import { verificarWhatsapp, telefoneValidoParaConsulta, RESULTADO } from '@/lib/verificaWhatsapp';
@@ -39,8 +40,10 @@ export async function POST(req) {
   try {
     const cfg = await getEvolutionConfig(env);
     if (cfg?.enabled) {
-      // Instância própria para a consulta (chip separado), se configurada.
-      evo = { baseUrl: cfg.baseUrl, token: cfg.token, instanceName: lerEnv('EVOLUTION_CHECK_INSTANCE') || cfg.instanceName };
+      // Instância própria para a consulta, se configurada; senão um chip conectado da frota
+      // (o número antigo da Evolution saiu em 20/12/2026).
+      const instanceName = lerEnv('EVOLUTION_CHECK_INSTANCE') || await instanciaDeConsulta(env, cfg);
+      if (instanceName) evo = { baseUrl: cfg.baseUrl, token: cfg.token, instanceName };
     }
   } catch (err) {
     console.warn('[verificar-numero] Falha ao ler a configuração da Evolution:', err?.message);
