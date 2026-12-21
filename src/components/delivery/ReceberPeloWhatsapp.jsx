@@ -14,7 +14,9 @@ export default function ReceberPeloWhatsapp({ orderId, temMusica }) {
     const controle = new AbortController();
     fetch(`/api/whatsapp/frota/chip?pedido=${encodeURIComponent(orderId)}`, { signal: controle.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d?.disponivel && d.url) setUrl(d.url); })
+      // Vai para o chat de suporte do pedido, não direto para o chip (decisão do dono, 21/12/2026):
+      // o chat entrega as músicas e, se o cliente precisar de atendimento, ele manda para os chips.
+      .then((d) => { if (d?.disponivel) setUrl(`/suporte?pedido=${encodeURIComponent(orderId)}`); })
       .catch(() => {});
     return () => controle.abort();
   }, [orderId, temMusica]);
@@ -25,8 +27,6 @@ export default function ReceberPeloWhatsapp({ orderId, temMusica }) {
     <div style={{ maxWidth: '520px', margin: '16px auto', padding: '0 16px', textAlign: 'center' }}>
       <a
         href={url}
-        target="_blank"
-        rel="noopener noreferrer"
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px',
           padding: '14px 18px', borderRadius: '14px', background: '#25D366', color: '#062e16',
@@ -37,7 +37,7 @@ export default function ReceberPeloWhatsapp({ orderId, temMusica }) {
         Receber minha música no WhatsApp
       </a>
       <p style={{ margin: '8px 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
-        Toque, envie a mensagem que já vem pronta e receba os links por lá.
+        O suporte te entrega as músicas e, se precisar, chama a nossa equipe no WhatsApp.
       </p>
     </div>
   );

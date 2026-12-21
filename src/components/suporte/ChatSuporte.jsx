@@ -260,7 +260,7 @@ export default function ChatSuporte({ pedidoInicial }) {
     }
     if (nova.ativa && opcao.id.startsWith('nova')) { nova.responderOpcao(opcao); return; }
     if (opcao.id === 'humano_sem_pedido' || (opcao.id === 'humano' && !orderId)) {
-      mostrarRespostas([{ tipo: 'whatsapp', url: linkWhatsapp(numeroSuporte, 'Olá! Vim do chat de suporte do site e não achei meu pedido.'), titulo: 'Falar com atendente no WhatsApp' }]);
+      mostrarRespostas([{ tipo: 'whatsapp', url: linkWhatsapp(numeroSuporte, 'Olá! Vim do chat de suporte do site e não achei meu pedido.', { direto: true }), titulo: 'Falar com atendente no WhatsApp' }]);
       return;
     }
     if (opcao.id === 'pagamento' || opcao.id === 'ja_paguei' || opcao.id === 'ja_paguei_ajuste') setAguardar(null);

@@ -29,8 +29,12 @@ export function useWhatsappSuporte() {
 // Desde 21/12/2026 passa por /whatsapp, que escolhe um dos números de atendimento conectados (eles
 // vão rodando) e cai no número do painel se não houver nenhum. `numero` fica na assinatura porque
 // todos os botões já o passam.
-export function linkWhatsapp(numero, mensagem) {
+// Desde 21/12/2026 (decisão do dono) /whatsapp leva primeiro ao chat de suporte do site; só com
+// `direto: true` (o próprio chat, quando o cliente pede atendente) vai para o WhatsApp.
+export function linkWhatsapp(numero, mensagem, { direto = false } = {}) {
   void numero;
-  if (!mensagem) return '/whatsapp';
-  return `/whatsapp?t=${encodeURIComponent(mensagem)}`;
+  const partes = [];
+  if (mensagem) partes.push(`t=${encodeURIComponent(mensagem)}`);
+  if (direto) partes.push('direto=1');
+  return partes.length ? `/whatsapp?${partes.join('&')}` : '/whatsapp';
 }
