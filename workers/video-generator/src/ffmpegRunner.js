@@ -32,6 +32,35 @@ export function generateConcatFileContent(imageFiles, totalDuration) {
   return lines.join('\n');
 }
 
+export function buildImageNormalizeArgs({
+  inputPath,
+  outputPath,
+  width = 720,
+  height = 1280,
+}) {
+  const normIn = inputPath.replace(/\\/g, '/');
+  const normOut = outputPath.replace(/\\/g, '/');
+
+  // Filtro que cria o visual elegante estilo Reels/Stories em cada foto individualmente:
+  // Fundo desfocado (preenche a tela inteira) + Foto original nítida centralizada.
+  // Normalizar por imagem evita erro do concat demuxer quando o cliente mistura WebP, PNG e JPEG.
+  const videoFilter = [
+    'split=2[bg][fg]',
+    `[bg]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},boxblur=20:5[bgblurred]`,
+    `[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease[fgscaled]`,
+    '[bgblurred][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuvj420p',
+  ].join(';');
+
+  return [
+    '-y',
+    '-i', normIn,
+    '-vf', videoFilter,
+    '-frames:v', '1',
+    '-q:v', '2',
+    normOut,
+  ];
+}
+
 /**
  * Monta os argumentos para o comando FFmpeg.
  */
@@ -40,20 +69,21 @@ export function buildFfmpegArgs({
   audioFilePath,
   outputFilePath,
   width = 720,
-  height = 1280
+  height = 1280,
+  normalized = false,
 }) {
   const normConcat = concatFilePath.replace(/\\/g, '/');
   const normAudio = audioFilePath.replace(/\\/g, '/');
   const normOutput = outputFilePath.replace(/\\/g, '/');
 
-  // Filtro que cria o visual elegante estilo Reels/Stories:
-  // Fundo desfocado (preenche a tela inteira) + Foto original nítida centralizada
-  const videoFilter = [
-    `split=2[bg][fg]`,
-    `[bg]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},boxblur=20:5[bgblurred]`,
-    `[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease[fgscaled]`,
-    `[bgblurred][fgscaled]overlay=(W-w)/2:(H-h)/2,format=yuv420p`
-  ].join(';');
+  const videoFilter = normalized
+    ? `scale=${width}:${height},format=yuv420p`
+    : [
+        `split=2[bg][fg]`,
+        `[bg]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},boxblur=20:5[bgblurred]`,
+        `[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease[fgscaled]`,
+        `[bgblurred][fgscaled]overlay=(W-w)/2:(H-h)/2,format=yuv420p`
+      ].join(';');
 
   return [
     '-y',
@@ -73,6 +103,56 @@ export function buildFfmpegArgs({
     '-movflags', '+faststart',
     normOutput
   ];
+}
+
+function runFfmpegCommand(args) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', args);
+    let stderr = '';
+    proc.stderr.on('data', (data) => {
+      stderr += data.toString();
+      if (stderr.length > 8000) stderr = stderr.slice(-8000);
+    });
+    proc.on('close', (code) => {
+      if (code === 0) return resolve();
+      reject(new Error(`código ${code}: ${stderr.slice(-300)}`));
+    });
+    proc.on('error', (err) => {
+      reject(new Error(`FFmpeg não encontrado: ${err.message}`));
+    });
+  });
+}
+
+/**
+ * Converte cada imagem baixada para JPEG uniforme (720x1280 yuvj420p),
+ * aceitando WebP, PNG, JPEG, GIF etc. sem quebrar o concat demuxer do FFmpeg.
+ */
+export async function normalizeImagesForSlideshow(imageFiles, workDir, runner = runFfmpegCommand) {
+  const results = new Array(imageFiles.length).fill(null);
+  const concurrency = Math.min(4, imageFiles.length);
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < imageFiles.length) {
+      const idx = cursor++;
+      const imgPath = imageFiles[idx];
+      const outPath = path.join(workDir, `norm_${String(idx + 1).padStart(3, '0')}.jpg`);
+      const args = buildImageNormalizeArgs({ inputPath: imgPath, outputPath: outPath });
+      try {
+        await runner(args);
+        results[idx] = outPath;
+      } catch (err) {
+        console.warn(`[FFmpeg] Foto ignorada por formato inválido/corrompido (${path.basename(imgPath)}): ${err?.message}`);
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  const validFiles = results.filter(Boolean);
+  if (validFiles.length === 0) {
+    throw new Error('Nenhuma foto válida pôde ser convertida para o vídeo');
+  }
+  return validFiles;
 }
 
 /**
@@ -123,15 +203,17 @@ export async function renderSlideshowVideo({
 }) {
   const duration = await getAudioDuration(audioFile);
   const workDir = path.dirname(audioFile);
+  const normalizedImages = await normalizeImagesForSlideshow(imageFiles, workDir);
   const concatPath = path.join(workDir, 'concat.txt');
 
-  const concatContent = generateConcatFileContent(imageFiles, duration);
+  const concatContent = generateConcatFileContent(normalizedImages, duration);
   await fs.writeFile(concatPath, concatContent, 'utf8');
 
   const args = buildFfmpegArgs({
     concatFilePath: concatPath,
     audioFilePath: audioFile,
     outputFilePath,
+    normalized: true,
   });
 
   return new Promise((resolve, reject) => {

@@ -88,6 +88,8 @@ export function createApp(config = process.env) {
     queue.enqueue(orderId, async () => {
       console.log(`[Job:${orderId}] 🎬 Iniciando processamento do vídeo para "${title || orderId}"...`);
       let assetContext = null;
+      let jobFinalized = false;
+      let lastScaledProgress = 30;
 
       try {
         // 1. Marca status GERANDO no Supabase
@@ -107,8 +109,11 @@ export function createApp(config = process.env) {
           audioFile: assetContext.audioFile,
           outputFilePath: outputMp4Path,
           onProgress: async (percent) => {
+            if (jobFinalized) return;
             // Converte progresso do FFmpeg (0-100) para escala global (30% - 85%)
             const scaledProgress = 30 + Math.round((percent * 55) / 100);
+            if (scaledProgress <= lastScaledProgress) return;
+            lastScaledProgress = scaledProgress;
             await updateOrderStatus(orderId, { status: 'GERANDO', progress: scaledProgress }, config).catch(() => {});
           },
         });
@@ -119,6 +124,7 @@ export function createApp(config = process.env) {
         const videoUrl = await uploadVideoToR2(outputMp4Path, orderId, config);
 
         // 5. Conclui com sucesso no Supabase
+        jobFinalized = true;
         await updateOrderStatus(orderId, {
           status: 'CONCLUIDO',
           progress: 100,
@@ -128,6 +134,7 @@ export function createApp(config = process.env) {
         console.log(`[Job:${orderId}] ✅ Vídeo finalizado com sucesso! URL: ${videoUrl}`);
 
       } catch (jobErr) {
+        jobFinalized = true;
         console.error(`[Job:${orderId}] ❌ Erro durante a renderização:`, jobErr);
         await updateOrderStatus(orderId, {
           status: 'ERRO',
@@ -172,6 +179,8 @@ export function createApp(config = process.env) {
     queue.enqueue(`karaoke_${orderId}`, async () => {
       console.log(`[Karaoke:${orderId}] 🎤 Iniciando renderização do Karaokê para "${title || orderId}"...`);
       let assetContext = null;
+      let karaokeFinalized = false;
+      let lastKaraokeProgress = 50;
 
       try {
         await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: 10 }, config);
@@ -216,7 +225,10 @@ export function createApp(config = process.env) {
           assSubtitleFilePath: assPath,
           outputFilePath: outputMp4Path,
           onProgress: async (percent) => {
+            if (karaokeFinalized) return;
             const scaled = 50 + Math.round((percent * 35) / 100);
+            if (scaled <= lastKaraokeProgress) return;
+            lastKaraokeProgress = scaled;
             await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: scaled }, config).catch(() => {});
           },
         });
@@ -227,6 +239,7 @@ export function createApp(config = process.env) {
         const karaokeUrl = await uploadVideoToR2(outputMp4Path, orderId, config, { kind: 'karaoke' });
 
         // Atualização final no Supabase
+        karaokeFinalized = true;
         await updateOrderStatus(orderId, {
           karaokeStatus: 'CONCLUIDO',
           karaokeProgress: 100,
@@ -237,6 +250,7 @@ export function createApp(config = process.env) {
         console.log(`[Karaoke:${orderId}] ✅ Vídeo Karaokê concluído com sucesso! URL: ${karaokeUrl}`);
 
       } catch (err) {
+        karaokeFinalized = true;
         console.error(`[Karaoke:${orderId}] ❌ Erro ao renderizar karaokê:`, err);
         await updateOrderStatus(orderId, {
           karaokeStatus: 'ERRO',
