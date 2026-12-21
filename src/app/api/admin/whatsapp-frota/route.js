@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { abrirRotaAdmin } from '@/lib/adminRoute';
 import { getEvolutionConfig } from '@/lib/whatsapp';
+import { getCloudApiConfig } from '@/lib/whatsappCloudApi';
+import { lerApiOficial, salvarApiOficial } from '@/lib/apiOficialConfig';
+import { lerSaudeDaSemana, calcularSaude } from '@/lib/saudeChip';
 import { DOMINIO_CANONICO } from '@/lib/siteUrl';
 import {
   carregarFrota, salvarFrota, normalizarChip, gerarIdChip, gerarSegredoFrota, MAX_CHIPS,
   evolutionDoChip, estadoDoChip, conectarChip, numeroDoChip, removerInstancia, lerUsoDoDia, limiteDoChip,
+  definirWebhookDoChip, WEBHOOK_VERSAO,
 } from '@/lib/frotaWhatsapp';
 
 export const runtime = 'edge';
@@ -15,8 +19,12 @@ function urlDoWebhook(frota, chipId) {
 }
 
 // A chave de cada instância nunca volta para o navegador.
-async function publico({ supabase, frota }, evoBase, { atualizarNumeros = false } = {}) {
-  const uso = await lerUsoDoDia(supabase, frota.chips);
+async function publico({ supabase, frota }, evoBase, env, { atualizarNumeros = false } = {}) {
+  const [uso, saude, apiOficial] = await Promise.all([
+    lerUsoDoDia(supabase, frota.chips),
+    lerSaudeDaSemana(supabase, frota.chips.map((c) => c.id)),
+    lerApiOficial(env, { usarCache: false }),
+  ]);
   let mudou = false;
   const chips = await Promise.all(frota.chips.map(async (c) => {
     const evo = evolutionDoChip(evoBase, c);
@@ -25,13 +33,30 @@ async function publico({ supabase, frota }, evoBase, { atualizarNumeros = false 
       const numero = await numeroDoChip(evo);
       if (numero) { c.numero = numero; mudou = true; }
     }
+    // Reconectou (QR de novo): o problema de antes ficou para trás.
+    if (estado === 'open' && c.problema) { c.problema = null; mudou = true; }
     return {
       id: c.id, apelido: c.apelido, ligado: c.ligado, aquecendo: c.aquecendo, limiteDia: c.limiteDia,
       limiteHoje: limiteDoChip(c), enviadosHoje: uso[c.id] || 0, numero: c.numero, estado,
+      problema: c.problema, semana: saude[c.id], saude: calcularSaude({ totais: saude[c.id], estado, problema: c.problema }),
     };
   }));
   if (mudou) await salvarFrota(supabase, frota);
-  return { ok: true, chips, maxChips: MAX_CHIPS };
+  return {
+    ok: true, chips, maxChips: MAX_CHIPS,
+    apiOficial: { ativa: apiOficial.ativa, reserva: apiOficial.reserva, configurada: getCloudApiConfig(env).enabled },
+  };
+}
+
+// Chips conectados antes da saúde existir não mandam confirmação de entrega nem queda: atualiza o
+// webhook deles uma vez, quando o painel abre.
+async function atualizarWebhooks({ supabase, frota }, evoBase) {
+  if (frota.webhookVersao >= WEBHOOK_VERSAO || !frota.chips.length) return;
+  const resultados = await Promise.all(frota.chips.map((c) => definirWebhookDoChip(evolutionDoChip(evoBase, c), urlDoWebhook(frota, c.id)).catch(() => ({ ok: false }))));
+  if (resultados.every((r) => r?.ok)) {
+    frota.webhookVersao = WEBHOOK_VERSAO;
+    await salvarFrota(supabase, frota);
+  }
 }
 
 async function abrir(env) {
@@ -51,7 +76,8 @@ export async function GET(req) {
   try {
     const { ctx, evoBase, erro } = await abrir(env);
     if (erro) return erro;
-    return NextResponse.json(await publico(ctx, evoBase, { atualizarNumeros: true }));
+    await atualizarWebhooks(ctx, evoBase);
+    return NextResponse.json(await publico(ctx, evoBase, env, { atualizarNumeros: true }));
   } catch (err) {
     console.error('[admin/whatsapp-frota] Erro ao ler:', err.message);
     return NextResponse.json({ error: 'Não foi possível carregar a frota.' }, { status: 500 });
@@ -64,11 +90,14 @@ export async function POST(req) {
 
   const body = await req.json().catch(() => null);
   const acao = String(body?.action || '');
-  if (!['adicionar', 'conectar', 'salvar', 'remover'].includes(acao)) {
+  if (!['adicionar', 'conectar', 'salvar', 'remover', 'api_oficial'].includes(acao)) {
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
   }
+  if (acao === 'api_oficial' && (typeof body?.ativa !== 'boolean' || typeof body?.reserva !== 'boolean')) {
+    return NextResponse.json({ error: 'Informe se a API oficial fica ligada e se fica de reserva.' }, { status: 400 });
+  }
   const chipId = String(body?.id || '');
-  if (acao !== 'adicionar' && !/^[a-z0-9]{4,16}$/.test(chipId)) {
+  if (!['adicionar', 'api_oficial'].includes(acao) && !/^[a-z0-9]{4,16}$/.test(chipId)) {
     return NextResponse.json({ error: 'Chip inválido.' }, { status: 400 });
   }
 
@@ -76,6 +105,11 @@ export async function POST(req) {
     const { ctx, evoBase, erro } = await abrir(env);
     if (erro) return erro;
     const { supabase, frota } = ctx;
+
+    if (acao === 'api_oficial') {
+      await salvarApiOficial(supabase, { ativa: body.ativa, reserva: body.reserva });
+      return NextResponse.json(await publico(ctx, evoBase, env));
+    }
 
     if (acao === 'adicionar') {
       if (frota.chips.length >= MAX_CHIPS) {
@@ -87,7 +121,7 @@ export async function POST(req) {
       frota.chips.push(chip);
       await salvarFrota(supabase, frota);
       const r = await conectarChip(ctx, chip, evoBase, urlDoWebhook(frota, chip.id));
-      const dados = await publico(ctx, evoBase);
+      const dados = await publico(ctx, evoBase, env);
       if (!r.ok) return NextResponse.json({ ...dados, ok: false, error: r.erro }, { status: 502 });
       return NextResponse.json({ ...dados, qr: r.qr, qrChipId: chip.id, webhookOk: r.webhookOk });
     }
@@ -98,7 +132,7 @@ export async function POST(req) {
     if (acao === 'conectar') {
       await salvarFrota(supabase, frota);
       const r = await conectarChip(ctx, chip, evoBase, urlDoWebhook(frota, chip.id));
-      const dados = await publico(ctx, evoBase);
+      const dados = await publico(ctx, evoBase, env);
       if (!r.ok) return NextResponse.json({ ...dados, ok: false, error: r.erro }, { status: 502 });
       return NextResponse.json({ ...dados, qr: r.qr, qrChipId: chip.id, webhookOk: r.webhookOk });
     }
@@ -113,14 +147,14 @@ export async function POST(req) {
       }
       if (typeof body.apelido === 'string' && body.apelido.trim()) chip.apelido = body.apelido.trim().slice(0, 40);
       await salvarFrota(supabase, frota);
-      return NextResponse.json(await publico(ctx, evoBase));
+      return NextResponse.json(await publico(ctx, evoBase, env));
     }
 
     // remover
     await removerInstancia(evolutionDoChip(evoBase, chip));
     frota.chips = frota.chips.filter((c) => c.id !== chip.id);
     await salvarFrota(supabase, frota);
-    return NextResponse.json(await publico(ctx, evoBase));
+    return NextResponse.json(await publico(ctx, evoBase, env));
   } catch (err) {
     console.error('[admin/whatsapp-frota] Erro:', err.message);
     return NextResponse.json({ error: 'Não foi possível concluir. Tente de novo.' }, { status: 500 });

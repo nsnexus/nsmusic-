@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
-import { carregarFrota, registrarClienteEscreveu, foiORobo } from '@/lib/frotaWhatsapp';
-import { entregarFilaDoCliente } from '@/lib/whatsapp';
+import { carregarFrota, salvarFrota, registrarClienteEscreveu, foiORobo } from '@/lib/frotaWhatsapp';
+import { entregarFilaDoCliente, sendWhatsAppTextMessage } from '@/lib/whatsapp';
+import { somarSinal, classificarQueda } from '@/lib/saudeChip';
+import { numeroDoDono } from '@/lib/ownerPhone';
 import { atenderMensagemNoChip } from '@/lib/atendimentoChip';
 import { pauseAgentForPhone, resumeAgentForPhone } from '@/lib/whatsappAgent';
 import { extractAudioFromWebhook, transcribeAudioWithFailover } from '@/lib/transcribeAudio';
@@ -42,6 +44,60 @@ export function lerMensagemDoChip(body) {
   };
 }
 
+// ---------- Saúde do chip: confirmação de entrega e quedas ----------
+
+/** Evento de conexão do chip: { estado, codigo } ou null. */
+export function lerConexaoDoChip(body) {
+  const evento = String(body?.event || '').toLowerCase().replace(/_/g, '.');
+  if (evento !== 'connection.update') return null;
+  const d = Array.isArray(body?.data) ? body.data[0] : body?.data;
+  const estado = String(d?.state || d?.connection || '').toLowerCase();
+  if (!estado) return null;
+  const codigo = Number(d?.statusReason ?? d?.lastDisconnect?.error?.output?.statusCode ?? 0) || null;
+  return { estado, codigo };
+}
+
+/** Confirmações de entrega/leitura das mensagens que o chip mandou: { entregues, lidas }. */
+export function lerEntregas(body) {
+  const evento = String(body?.event || '').toLowerCase().replace(/_/g, '.');
+  if (evento !== 'messages.update') return null;
+  const itens = Array.isArray(body?.data) ? body.data : [body?.data];
+  let entregues = 0;
+  let lidas = 0;
+  for (const d of itens) {
+    if (!d) continue;
+    const deMim = d.fromMe === true || d.key?.fromMe === true;
+    if (!deMim) continue;
+    const st = String(d.status ?? d.update?.status ?? '').toUpperCase();
+    if (st === 'DELIVERY_ACK' || st === '3') entregues += 1;
+    else if (st === 'READ' || st === 'PLAYED' || st === '4' || st === '5') lidas += 1;
+  }
+  return entregues || lidas ? { entregues, lidas } : null;
+}
+
+async function tratarConexao(conexao, chipId, ctx, env) {
+  const { supabase, frota } = ctx;
+  const chip = frota.chips.find((c) => c.id === chipId);
+  if (!chip) return;
+  if (conexao.estado === 'open') {
+    if (chip.problema) { chip.problema = null; await salvarFrota(supabase, frota); }
+    return;
+  }
+  if (conexao.estado !== 'close') return;
+  await somarSinal(supabase, chipId, 'quedas');
+  const tipo = classificarQueda(conexao.codigo);
+  if (tipo === 'queda') return;
+  const jaSabia = chip.problema?.tipo === tipo;
+  chip.problema = { tipo, codigo: conexao.codigo, em: new Date().toISOString() };
+  await salvarFrota(supabase, frota);
+  if (jaSabia) return;
+  // Avisa o dono uma vez por problema (sai por outro chip conectado, a Evolution antiga ou a oficial).
+  const texto = tipo === 'banido'
+    ? `⚠️ NS Music: o chip "${chip.apelido}"${chip.numero ? ` (+${chip.numero})` : ''} foi BANIDO pelo WhatsApp. Ele parou de enviar; os clientes dele passam para os outros chips. Veja em Painel → Automação → Frota.`
+    : `⚠️ NS Music: o WhatsApp encerrou a sessão do chip "${chip.apelido}"${chip.numero ? ` (+${chip.numero})` : ''}. Pode ser banimento — confira no celular do chip e reconecte pelo painel.`;
+  await sendWhatsAppTextMessage(numeroDoDono(env), texto, env).catch((e) => console.warn('[frota/webhook] Aviso ao dono falhou:', e?.message));
+}
+
 async function tratar(msg, chipId, supabase, env) {
   if (msg.fromMe) {
     // Eco do que o próprio robô mandou: não é o dono assumindo a conversa. A espera cobre o caso de o
@@ -53,7 +109,10 @@ async function tratar(msg, chipId, supabase, env) {
     return;
   }
 
-  await registrarClienteEscreveu(supabase, msg.telefone, chipId);
+  await Promise.all([
+    registrarClienteEscreveu(supabase, msg.telefone, chipId),
+    somarSinal(supabase, chipId, 'respostas'),
+  ]);
   const entregues = await entregarFilaDoCliente(msg.telefone, env);
   // Quem tocou no botão do site já recebeu o aviso; não precisa de mais resposta.
   if (entregues > 0 && (!msg.texto || BOTAO_DO_SITE.test(msg.texto))) return;
@@ -98,6 +157,25 @@ export async function POST(req, { params }) {
   if (!ctx.frota.chips.some((c) => c.id === chipId)) return NextResponse.json({ ok: true, ignored: 'chip_desconhecido' });
 
   const body = await req.json().catch(() => null);
+
+  const conexao = lerConexaoDoChip(body);
+  if (conexao) {
+    const trabalho = tratarConexao(conexao, chipId, ctx, env).catch((err) => console.warn('[frota/webhook] Erro na conexão:', err?.message));
+    if (cfCtx?.waitUntil) cfCtx.waitUntil(trabalho);
+    else await trabalho;
+    return NextResponse.json({ ok: true });
+  }
+  const entregas = lerEntregas(body);
+  if (entregas) {
+    const trabalho = Promise.all([
+      entregas.entregues ? somarSinal(ctx.supabase, chipId, 'entregues', entregas.entregues) : null,
+      entregas.lidas ? somarSinal(ctx.supabase, chipId, 'lidas', entregas.lidas) : null,
+    ]).catch((err) => console.warn('[frota/webhook] Erro na entrega:', err?.message));
+    if (cfCtx?.waitUntil) cfCtx.waitUntil(trabalho);
+    else await trabalho;
+    return NextResponse.json({ ok: true });
+  }
+
   const msg = lerMensagemDoChip(body);
   if (!msg || !msg.telefone) return NextResponse.json({ ok: true, ignored: 'nao_e_mensagem' });
 
