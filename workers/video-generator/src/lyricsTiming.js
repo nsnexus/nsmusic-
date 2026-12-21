@@ -1,19 +1,21 @@
 // Letra sincronizada palavra por palavra.
 //
-// Fonte dos tempos, em ordem de preferência:
-//   1. Kie.ai "timestamped lyrics" (só para músicas geradas pelo Suno via Kie): precisa do
-//      taskId e do audioId da faixa. É rápido, barato e vem do próprio Suno.
-//   2. OpenAI Whisper (fallback): para músicas de outros provedores ou se o Kie falhar.
+// Os tempos saem do Whisper rodando na própria VPS (faster-whisper em CPU, ver
+// scripts/whisper_words.py) — nenhuma chamada a serviço de fora (nem Kie, nem OpenAI). No
+// karaokê ele escuta a faixa só de voz que o Demucs separa, o que melhora bastante o
+// reconhecimento; no vídeo de fotos escuta a música inteira.
 //
-// Em ambos os casos o TEXTO exibido é sempre a letra oficial do pedido (order.lyrics). Os tempos
-// vindos do áudio são só "âncoras": alinhamos as palavras reconhecidas com as palavras da letra
-// oficial (LCS) e interpolamos as que o reconhecimento perdeu. Assim nome próprio, acento e
-// pontuação saem exatamente como o cliente aprovou.
+// O TEXTO exibido é sempre a letra oficial do pedido (order.lyrics). Os tempos vindos do áudio
+// são só "âncoras": alinhamos as palavras reconhecidas com as palavras da letra oficial (LCS) e
+// interpolamos as que o reconhecimento perdeu. Assim nome próprio, acento e pontuação saem
+// exatamente como o cliente aprovou.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { run } from './karaokeRenderer.js';
 
-const KIE_CREATE_TASK = 'https://api.kie.ai/api/v1/jobs/createTask';
-const KIE_RECORD_INFO = 'https://api.kie.ai/api/v1/jobs/recordInfo';
+const WHISPER_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'whisper_words.py');
 
 /** Normaliza uma palavra para comparação: minúsculas, sem acento, só letras e números. */
 export function normalizeWord(word) {
@@ -39,8 +41,8 @@ export function parseLyricsLines(lyrics) {
 }
 
 /**
- * Converte a lista de palavras com tempo (Kie ou Whisper) em tokens simples {w, s, e}.
- * O Kie às vezes manda "[Verse]\nPalavra" ou várias palavras num item: tiramos as marcações e
+ * Converte a lista de palavras com tempo (Whisper) em tokens simples {w, s, e}.
+ * Se um item vier com marcação ("[Verse]") ou várias palavras, tiramos as marcações e
  * dividimos o tempo igualmente entre os pedaços.
  */
 export function toTimedTokens(items, { wordKey = 'word', startKey = 'start', endKey = 'end' } = {}) {
@@ -118,10 +120,20 @@ export function alignLyricsToTokens(lyrics, tokens) {
       from = tokens[j0 + 1].s;
       to = tokens[j1 - 1].e;
     } else {
-      from = i0 >= 0 && times[i0] ? times[i0].e : Math.max(0, (times[i1]?.s ?? 0) - 0.4 * gapA);
-      to = i1 < flat.length && times[i1] ? times[i1].s : from + 0.4 * gapA;
-      // não esticar uma palavra perdida por um intervalo instrumental inteiro
-      to = Math.min(to, from + 0.45 * gapA);
+      const prevEnd = i0 >= 0 && times[i0] ? times[i0].e : null;
+      const nextStart = i1 < flat.length && times[i1] ? times[i1].s : null;
+      // Palavras perdidas que abrem uma linha nova ficam coladas no começo dessa linha (antes da
+      // próxima âncora), não no fim da linha anterior — entre as duas costuma haver uma pausa.
+      const abreLinha = i0 < 0 || flat[i0 + 1].li !== flat[i0].li;
+      if (abreLinha && nextStart !== null && (i1 >= flat.length || flat[i1].li === flat[i0 + 1].li)) {
+        to = nextStart;
+        from = Math.max(prevEnd ?? 0, to - 0.45 * gapA);
+      } else {
+        from = prevEnd ?? Math.max(0, (nextStart ?? 0) - 0.4 * gapA);
+        to = nextStart ?? from + 0.4 * gapA;
+        // não esticar uma palavra perdida por um intervalo instrumental inteiro
+        to = Math.min(to, from + 0.45 * gapA);
+      }
     }
     const step = Math.max(0.05, (to - from) / gapA);
     for (let x = 0; x < gapA; x++) times[i0 + 1 + x] = { s: from + step * x, e: from + step * (x + 1) };
@@ -131,6 +143,17 @@ export function alignLyricsToTokens(lyrics, tokens) {
   flat.forEach((x, k) => {
     out[x.li].words.push({ w: x.w, s: round2(times[k].s), e: round2(times[k].e) });
   });
+
+  // O reconhecimento às vezes "cola" a pausa antes da linha na primeira palavra (ex.: "Um" de
+  // 8,7 s a 10,0 s quando foi cantado perto de 9,5 s). Nota longa no canto fica no fim da linha,
+  // não no começo: quando a primeira palavra da linha começa grudada no fim da linha anterior e
+  // dura mais de 0,9 s, ela passa a começar 0,6 s antes de terminar. Palavra longa que começa
+  // depois de uma pausa (ex.: "Parabéns" cantado devagar) fica como está.
+  for (let k = 1; k < out.length; k++) {
+    const w0 = out[k].words[0];
+    const prev = out[k - 1].words[out[k - 1].words.length - 1];
+    if (w0 && prev && w0.s - prev.e < 0.15 && w0.e - w0.s > 0.9) w0.s = round2(w0.e - 0.6);
+  }
 
   // Tempos sempre crescentes, sem sobreposição, buracos pequenos preenchidos (o destaque
   // não "pisca" entre palavras) e duração mínima por palavra.
@@ -150,105 +173,47 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
-/** Busca os tempos da letra no Kie.ai (Suno). Retorna tokens {w,s,e} ou lança erro. */
-export async function fetchKieTimedTokens({ taskId, audioId, apiKey, fetchImpl = fetch, pollMs = 3000, maxWaitMs = 90000 }) {
-  if (!apiKey) throw new Error('KIE_API_KEY não configurada na VPS');
-  if (!taskId || !audioId) throw new Error('taskId/audioId do Suno ausentes');
-  const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
-
-  const res = await fetchImpl(KIE_CREATE_TASK, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ model: 'ai-music-api/timeStamped-lyrics', input: { task_id: taskId, audio_id: audioId } }),
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!res.ok) throw new Error(`Kie timestamped-lyrics HTTP ${res.status}`);
-  const body = await res.json().catch(() => ({}));
-
-  // A resposta pode vir pronta (síncrona) ou como uma tarefa para consultar depois.
-  let words = extractAlignedWords(body);
-  const jobId = body?.data?.taskId || body?.data?.task_id;
-  const started = Date.now();
-  while (!words && jobId && Date.now() - started < maxWaitMs) {
-    await new Promise((r) => setTimeout(r, pollMs));
-    const r2 = await fetchImpl(`${KIE_RECORD_INFO}?taskId=${encodeURIComponent(jobId)}`, {
-      headers,
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!r2.ok) continue;
-    const info = await r2.json().catch(() => ({}));
-    const state = String(info?.data?.state || '').toLowerCase();
-    words = extractAlignedWords(info);
-    if (!words && (state === 'fail' || state === 'failed')) throw new Error('Kie não conseguiu gerar os tempos da letra');
+/**
+ * Tempos pelo Whisper local (faster-whisper na VPS). Retorna tokens {w,s,e} ou lança erro.
+ * A letra oficial vai como prompt para o modelo reconhecer melhor nomes e palavras raras.
+ */
+export async function fetchLocalWhisperTimedTokens({ audioFilePath, lyrics = '', config = process.env, runImpl = run }) {
+  if (!audioFilePath) throw new Error('áudio ausente para o Whisper');
+  const args = [config.WHISPER_SCRIPT || WHISPER_SCRIPT, audioFilePath, '--language', config.WHISPER_LANGUAGE || 'pt'];
+  if (config.WHISPER_MODEL) args.push('--model', config.WHISPER_MODEL);
+  if (config.WHISPER_THREADS) args.push('--threads', String(config.WHISPER_THREADS));
+  let promptFile = null;
+  const prompt = parseLyricsLines(lyrics).map((l) => l.text).join(' ').slice(0, 800);
+  if (prompt) {
+    promptFile = path.join(path.dirname(audioFilePath), `whisper_prompt_${Date.now()}.txt`);
+    await fs.writeFile(promptFile, prompt, 'utf8');
+    args.push('--prompt-file', promptFile);
   }
-  if (!words?.length) throw new Error('Kie não devolveu palavras com tempo');
-
-  const tokens = toTimedTokens(words, { wordKey: 'word', startKey: 'startS', endKey: 'endS' });
-  if (!tokens.length) {
-    // callback/recordInfo em snake_case
-    return toTimedTokens(words, { wordKey: 'word', startKey: 'start_s', endKey: 'end_s' });
+  try {
+    const out = await runImpl(config.WHISPER_PYTHON || 'python3', args, { timeoutMs: 20 * 60 * 1000 });
+    let data;
+    try { data = JSON.parse(String(out).trim().split('\n').pop()); } catch { throw new Error('Whisper devolveu uma resposta que não é JSON'); }
+    const tokens = toTimedTokens(data?.words || []);
+    if (!tokens.length) throw new Error('Whisper não reconheceu nenhuma palavra');
+    return tokens;
+  } finally {
+    if (promptFile) await fs.rm(promptFile, { force: true }).catch(() => {});
   }
-  return tokens;
-}
-
-/** Procura o array alignedWords em qualquer um dos formatos de resposta do Kie. */
-export function extractAlignedWords(body) {
-  const seen = new Set();
-  const stack = [body];
-  while (stack.length) {
-    const cur = stack.pop();
-    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
-    seen.add(cur);
-    const arr = cur.alignedWords || cur.aligned_words;
-    if (Array.isArray(arr) && arr.length) return arr;
-    for (const v of Object.values(cur)) {
-      if (typeof v === 'string' && /aligned_?words/i.test(v)) {
-        try { stack.push(JSON.parse(v)); } catch { /* resultJson que não é JSON */ }
-      } else if (v && typeof v === 'object') stack.push(v);
-    }
-  }
-  return null;
-}
-
-/** Fallback: tempos pelo Whisper da OpenAI. Retorna tokens {w,s,e}. */
-export async function fetchWhisperTimedTokens({ audioFilePath, lyrics = '', apiKey, fetchImpl = fetch }) {
-  if (!apiKey) throw new Error('OPENAI_API_KEY não configurada na VPS');
-  const audioBuffer = await fs.readFile(audioFilePath);
-  const form = new FormData();
-  form.append('file', new Blob([audioBuffer], { type: 'audio/mpeg' }), 'audio.mp3');
-  form.append('model', 'whisper-1');
-  form.append('response_format', 'verbose_json');
-  form.append('timestamp_granularities[]', 'word');
-  form.append('language', 'pt');
-  if (lyrics) form.append('prompt', parseLyricsLines(lyrics).map((l) => l.text).join(' ').slice(0, 800));
-  const res = await fetchImpl('https://api.openai.com/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    body: form,
-    signal: AbortSignal.timeout(180000),
-  });
-  if (!res.ok) throw new Error(`Whisper HTTP ${res.status}`);
-  const data = await res.json();
-  return toTimedTokens(data.words || []);
 }
 
 /**
  * Ponto único usado pelos jobs: devolve as linhas da letra com o tempo de cada palavra.
- * Nunca lança — se não houver como sincronizar, devolve [] e o vídeo sai sem letra.
+ * `vocalsFilePath` (faixa só de voz do Demucs) é preferida quando existe; se o Whisper falhar
+ * nela, tenta de novo na música inteira. Nunca lança — sem como sincronizar, devolve [].
  */
-export async function getSyncedLyrics({ lyrics, sunoTaskId, audioId, provider, audioFilePath, config = process.env, fetchImpl = fetch }) {
+export async function getSyncedLyrics({ lyrics, audioFilePath, vocalsFilePath, config = process.env, runImpl = run }) {
   if (!parseLyricsLines(lyrics).length) return { lines: [], source: 'sem_letra' };
   const tries = [];
-  const isKie = !provider || /kie/i.test(String(provider));
-  if (isKie && sunoTaskId && audioId && config.KIE_API_KEY) {
-    tries.push(['kie', () => fetchKieTimedTokens({ taskId: sunoTaskId, audioId, apiKey: config.KIE_API_KEY, fetchImpl })]);
-  }
-  if (config.OPENAI_API_KEY && audioFilePath) {
-    tries.push(['whisper', () => fetchWhisperTimedTokens({ audioFilePath, lyrics, apiKey: config.OPENAI_API_KEY, fetchImpl })]);
-  }
-  for (const [source, fn] of tries) {
+  if (vocalsFilePath) tries.push(['whisper_voz', vocalsFilePath]);
+  if (audioFilePath) tries.push(['whisper', audioFilePath]);
+  for (const [source, file] of tries) {
     try {
-      const tokens = await fn();
+      const tokens = await fetchLocalWhisperTimedTokens({ audioFilePath: file, lyrics, config, runImpl });
       const lines = alignLyricsToTokens(lyrics, tokens);
       if (lines.length) return { lines, source };
     } catch (err) {

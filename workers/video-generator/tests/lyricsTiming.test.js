@@ -1,7 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import {
-  parseLyricsLines, toTimedTokens, alignLyricsToTokens, extractAlignedWords, fetchKieTimedTokens, getSyncedLyrics,
+  parseLyricsLines, toTimedTokens, alignLyricsToTokens, fetchLocalWhisperTimedTokens, getSyncedLyrics,
 } from '../src/lyricsTiming.js';
 
 const LETRA = `[Refrão]
@@ -42,27 +44,40 @@ describe('lyricsTiming', () => {
     for (let i = 1; i < all.length; i++) assert.ok(all[i].s >= all[i - 1].s, 'tempos crescentes');
   });
 
-  test('extractAlignedWords acha a lista em resposta aninhada ou resultJson em texto', () => {
-    const sync = { code: 200, data: { code: 200, data: { alignedWords: [{ word: 'a', startS: 0, endS: 1 }] } } };
-    assert.equal(extractAlignedWords(sync).length, 1);
-    const asJob = { data: { state: 'success', resultJson: JSON.stringify({ alignedWords: [{ word: 'b' }] }) } };
-    assert.equal(extractAlignedWords(asJob)[0].word, 'b');
-  });
+  const AUDIO = path.join(os.tmpdir(), 'teste_whisper.wav');
+  const saida = (words) => JSON.stringify({ words });
 
-  test('fetchKieTimedTokens manda task_id/audio_id e lê a resposta síncrona', async () => {
-    let sent;
-    const fetchImpl = async (url, opts) => {
-      sent = JSON.parse(opts.body);
-      return { ok: true, json: async () => ({ code: 200, data: { code: 200, data: { alignedWords: [{ word: 'Oi', startS: 1, endS: 1.4, success: true }] } } }) };
+  test('fetchLocalWhisperTimedTokens roda o script local com a letra como prompt', async () => {
+    let chamada;
+    const runImpl = async (cmd, args) => {
+      chamada = { cmd, args };
+      return saida([{ word: ' Mãe,', start: 1, end: 1.5 }, { word: 'sua', start: 1.6, end: 1.9 }]);
     };
-    const tokens = await fetchKieTimedTokens({ taskId: 't1', audioId: 'a1', apiKey: 'k', fetchImpl });
-    assert.equal(sent.model, 'ai-music-api/timeStamped-lyrics');
-    assert.deepEqual(sent.input, { task_id: 't1', audio_id: 'a1' });
-    assert.deepEqual(tokens, [{ w: 'Oi', s: 1, e: 1.4 }]);
+    const tokens = await fetchLocalWhisperTimedTokens({ audioFilePath: AUDIO, lyrics: LETRA, config: { WHISPER_MODEL: 'small' }, runImpl });
+    assert.equal(chamada.cmd, 'python3');
+    assert.ok(chamada.args[0].endsWith('whisper_words.py'));
+    assert.equal(chamada.args[1], AUDIO);
+    assert.ok(chamada.args.includes('--prompt-file'));
+    assert.deepEqual(chamada.args.slice(chamada.args.indexOf('--model'), chamada.args.indexOf('--model') + 2), ['--model', 'small']);
+    assert.deepEqual(tokens.map((t) => t.w), ['Mãe,', 'sua']);
   });
 
-  test('getSyncedLyrics nunca lança e devolve vazio sem chave configurada', async () => {
-    const r = await getSyncedLyrics({ lyrics: LETRA, sunoTaskId: 't', audioId: 'a', config: {} });
+  test('getSyncedLyrics usa a faixa só de voz primeiro e cai na música inteira se falhar', async () => {
+    const arquivos = [];
+    const runImpl = async (_cmd, args) => {
+      arquivos.push(args[1]);
+      if (args[1].includes('vocals')) throw new Error('falhou');
+      return saida([{ word: 'Ana', start: 8, end: 8.4 }, { word: 'Maria', start: 8.4, end: 8.9 }, { word: 'eu', start: 9, end: 9.2 }]);
+    };
+    const r = await getSyncedLyrics({ lyrics: LETRA, audioFilePath: AUDIO, vocalsFilePath: path.join(os.tmpdir(), 'vocals.wav'), config: {}, runImpl });
+    assert.equal(arquivos.length, 2);
+    assert.equal(r.source, 'whisper');
+    assert.ok(r.lines.length > 0);
+  });
+
+  test('getSyncedLyrics nunca lança e devolve vazio se o Whisper não roda', async () => {
+    const runImpl = async () => { throw new Error('python3 ausente'); };
+    const r = await getSyncedLyrics({ lyrics: LETRA, audioFilePath: AUDIO, config: {}, runImpl });
     assert.deepEqual(r, { lines: [], source: 'indisponivel' });
   });
 });
