@@ -47,8 +47,11 @@ def main():
         language=a.language,
         word_timestamps=True,
         initial_prompt=prompt,
-        vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 700},
+        # Sem filtro de voz (VAD): ele trata canto com instrumental como "ruído" e jogava fora
+        # trechos inteiros da música (vídeo da Luciane, 21/12/2026: 62 palavras com VAD x 209 sem,
+        # e ~30 s no meio sem letra). Palavras "inventadas" em trecho instrumental não atrapalham:
+        # o worker só usa as que batem com a letra oficial.
+        vad_filter=False,
         condition_on_previous_text=False,
         beam_size=5,
     )
