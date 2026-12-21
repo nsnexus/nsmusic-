@@ -1,5 +1,33 @@
 # 🎬 NSMusic - Microserviço de Geração de Vídeo na VPS (FFmpeg)
 
+## O que este serviço faz
+
+| Endpoint | O que gera | Onde grava |
+|---|---|---|
+| `POST /render` | Vídeo de fotos 720x1280, **com a letra sincronizada** quando o pedido manda `lyrics` | `video_url` |
+| `POST /render-karaoke` | Karaokê vertical 1080x1920 no estilo player (capa, barra de tempo, letra acendendo palavra por palavra). Versão sem voz em `karaoke_url` e com voz em `extras.karaokeComVozUrl` | `karaoke_*` |
+| `POST /separate` | Playback (só instrumental) com Demucs, MP3 320k | `playback_url`, `playback_status` |
+| `POST /render-preview` | Prévia leve de 60 s para WhatsApp | `extras.previewVideoUrl` |
+
+**Tempo da letra:** sai do Whisper rodando aqui mesmo (faster-whisper em CPU, modelo
+`WHISPER_MODEL`, padrão `small`, já baixado na imagem). Nada vai para serviço de fora: nem Kie, nem
+OpenAI. No karaokê ele escuta a faixa só de voz que o Demucs separou, o que acerta bem mais; no
+vídeo de fotos escuta a música inteira. O texto mostrado é sempre a letra oficial do pedido — o
+Whisper só dá o tempo de cada palavra. Uma música de 4 min leva uns 1-3 min a mais por karaokê
+(depende da CPU); `WHISPER_MODEL=medium` acerta mais e demora umas 2-3x mais.
+
+**Máquina recomendada:** 4 vCPU e 8 GB de RAM (o Demucs usa ~2-3 GB por música). Uma música de
+4 min leva ~2 min de karaokê e ~1-2 min de playback em 2 vCPU. Com `MAX_CONCURRENT_JOBS=2` a fila
+segura picos sem travar: os pedidos esperam a vez.
+
+**Ligar no site (Cloudflare Pages → Settings → Environment variables):**
+- `VPS_VIDEO_URL` = URL desta VPS (ex.: `https://video.nsmusic.ia.br`)
+- `VPS_AUDIO_URL` = a mesma URL (o playback é o `/separate` daqui)
+- `VPS_VIDEO_SECRET` = mesmo valor do `.env` daqui
+- `VIDEO_RENDER_ON_VPS` = `true` para o vídeo de fotos sair daqui (desligado, continua no aparelho)
+
+**Credenciais do R2 (`R2_*`) são obrigatórias aqui:** o MP3 do playback e o karaokê só sobem por elas.
+
 Serviço autocontido em **Node.js + FFmpeg** para renderização de vídeos slideshow de homenagem em alta definição vertical (**720x1280 MP4**), com efeitos de transição suaves, fundo preenchido e áudio sincronizado.
 
 Elimina definitivamente os travamentos e falhas de geração nos navegadores dos clientes (telas de celular bloqueadas, navegadores in-app do WhatsApp, timeouts e aparelhos com pouca memória).

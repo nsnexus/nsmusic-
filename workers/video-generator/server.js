@@ -9,7 +9,21 @@ import { downloadJobAssets } from './src/downloader.js';
 import { renderSlideshowVideo, renderPreviewVideo } from './src/ffmpegRunner.js';
 import { uploadVideoToR2 } from './src/r2Uploader.js';
 import { updateOrderStatus } from './src/orderUpdater.js';
-import { alignLyricsWithWhisper, generateAssKaraokeFile, renderKaraokeVideo } from './src/karaokeGenerator.js';
+import fs from 'node:fs/promises';
+import { uploadFileToR2 } from './src/r2Uploader.js';
+import { getSyncedLyrics } from './src/lyricsTiming.js';
+import { buildSlideshowLyricsAss, pickAccent } from './src/assLyrics.js';
+import { renderKaraokeVideo, swapAudio, separateVocals, getAverageColor } from './src/karaokeRenderer.js';
+
+/** Baixa um arquivo para o disco (áudio extra, playback já pronto etc.). */
+async function downloadTo(url, filePath) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(90000) });
+  if (!res.ok) throw new Error(`Falha ao baixar arquivo: HTTP ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!buf.length) throw new Error('Arquivo baixado está vazio');
+  await fs.writeFile(filePath, buf);
+  return filePath;
+}
 
 export function createApp(config = process.env) {
   const app = express();
@@ -57,7 +71,7 @@ export function createApp(config = process.env) {
 
   // Endpoint de solicitação de renderização
   app.post('/render', authMiddleware, async (req, res) => {
-    const { orderId, imageUrls, audioUrl, title } = req.body || {};
+    const { orderId, imageUrls, audioUrl, title, lyrics } = req.body || {};
 
     if (!orderId) {
       return res.status(400).json({ error: 'orderId é obrigatório' });
@@ -100,7 +114,19 @@ export function createApp(config = process.env) {
         assetContext = await downloadJobAssets(orderId, imageUrls, audioUrl);
         await updateOrderStatus(orderId, { status: 'GERANDO', progress: 30 }, config);
 
-        // 3. Renderização com FFmpeg
+        // 3. Letra sincronizada (opcional): sem letra ou sem como sincronizar, o vídeo sai só com fotos
+        let assSubtitleFilePath = null;
+        if (typeof lyrics === 'string' && lyrics.trim()) {
+          const synced = await getSyncedLyrics({ lyrics, audioFilePath: assetContext.audioFile, config });
+          console.log(`[Job:${orderId}] Letra: ${synced.lines.length} linhas (fonte: ${synced.source})`);
+          if (synced.lines.length) {
+            const accent = pickAccent(await getAverageColor(assetContext.imageFiles[0]));
+            assSubtitleFilePath = path.join(assetContext.workDir, 'letra.ass');
+            await fs.writeFile(assSubtitleFilePath, buildSlideshowLyricsAss({ lines: synced.lines, accent }), 'utf8');
+          }
+        }
+
+        // 4. Renderização com FFmpeg
         const outputMp4Path = path.join(assetContext.workDir, `video_${orderId}.mp4`);
         console.log(`[Job:${orderId}] Iniciando renderização FFmpeg...`);
 
@@ -108,6 +134,7 @@ export function createApp(config = process.env) {
           imageFiles: assetContext.imageFiles,
           audioFile: assetContext.audioFile,
           outputFilePath: outputMp4Path,
+          assSubtitleFilePath,
           onProgress: async (percent) => {
             if (jobFinalized) return;
             // Converte progresso do FFmpeg (0-100) para escala global (30% - 85%)
@@ -151,7 +178,7 @@ export function createApp(config = process.env) {
     });
   });
 
-  // Endpoint de renderização do Vídeo Karaokê
+  // Endpoint de renderização do Vídeo Karaokê (vertical 1080x1920, estilo player)
   app.post('/render-karaoke', authMiddleware, async (req, res) => {
     const { orderId, audioUrl, playbackUrl, coverUrl, lyrics, title } = req.body || {};
 
@@ -177,81 +204,78 @@ export function createApp(config = process.env) {
     });
 
     queue.enqueue(`karaoke_${orderId}`, async () => {
-      console.log(`[Karaoke:${orderId}] 🎤 Iniciando renderização do Karaokê para "${title || orderId}"...`);
+      console.log(`[Karaoke:${orderId}] 🎤 Iniciando karaokê...`);
       let assetContext = null;
-      let karaokeFinalized = false;
-      let lastKaraokeProgress = 50;
+      const step = (karaokeProgress) =>
+        updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress }, config).catch(() => {});
 
       try {
-        await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: 10 }, config);
+        await step(5);
+        // Capa (ou ícone padrão) + áudio original com voz
+        assetContext = await downloadJobAssets(orderId, [coverUrl || config.KARAOKE_FALLBACK_COVER || 'https://nsmusic.pages.dev/icon.png'], audioUrl);
+        const workDir = assetContext.workDir;
+        const originalAudio = assetContext.audioFile;
+        await step(15);
 
-        // Imagem da capa (ou fallback padrão)
-        const imageList = coverUrl ? [coverUrl] : [];
-        // Se temos playbackUrl (instrumental já separado), baixamos o playback para a trilha final
-        const effectiveAudioUrl = playbackUrl || audioUrl;
-
-        assetContext = await downloadJobAssets(orderId, imageList.length ? imageList : ['https://nsmusic.pages.dev/icon.png'], effectiveAudioUrl);
-        await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: 25 }, config);
-
-        // Baixa o áudio original com voz para o Whisper alinhar a letra
-        let origAudioPath = assetContext.audioFile;
+        // 1. Instrumental: usa o playback pronto do pedido; senão separa a voz aqui com Demucs
+        // (a faixa só de voz também ajuda o Whisper a achar o tempo de cada palavra)
+        let playbackAudio;
+        let vocalsAudio = null;
         if (playbackUrl && playbackUrl !== audioUrl) {
-          const dlRes = await fetch(audioUrl);
-          if (dlRes.ok) {
-            const buf = Buffer.from(await dlRes.arrayBuffer());
-            const origPath = path.join(assetContext.workDir, 'original_vocals.mp3');
-            await (await import('node:fs/promises')).writeFile(origPath, buf);
-            origAudioPath = origPath;
-          }
+          playbackAudio = await downloadTo(playbackUrl, path.join(workDir, 'playback_pronto.mp3'));
+        } else {
+          console.log(`[Karaoke:${orderId}] Separando a voz com Demucs...`);
+          const stems = await separateVocals({ audioPath: originalAudio, workDir, config });
+          playbackAudio = stems.instrumentalMp3;
+          vocalsAudio = stems.vocalsWav;
+        }
+        await step(45);
+
+        // 2. Letra sincronizada (Whisper aqui na VPS). Texto sempre da letra oficial do pedido.
+        const synced = await getSyncedLyrics({
+          lyrics: lyrics || '', audioFilePath: originalAudio, vocalsFilePath: vocalsAudio, config,
+        });
+        console.log(`[Karaoke:${orderId}] Letra: ${synced.lines.length} linhas (fonte: ${synced.source})`);
+        if (!synced.lines.length && lyrics) {
+          throw new Error('Não foi possível sincronizar a letra (Whisper da VPS falhou — veja o log do worker)');
+        }
+        await step(55);
+
+        // 3. Vídeo sem voz (principal) e versão com voz (mesma imagem, troca só o áudio)
+        const songTitle = title || 'Karaokê';
+        const semVoz = path.join(workDir, `karaoke_${orderId}.mp4`);
+        await renderKaraokeVideo({
+          coverPath: assetContext.imageFiles[0],
+          audioPath: playbackAudio,
+          lines: synced.lines,
+          title: songTitle,
+          workDir,
+          outputPath: semVoz,
+          onProgress: (p) => step(55 + Math.round((p * 30) / 100)),
+        });
+        const comVoz = path.join(workDir, `karaoke_${orderId}_com_voz.mp4`);
+        await swapAudio({ videoPath: semVoz, audioPath: originalAudio, outputPath: comVoz });
+        await step(90);
+
+        const karaokeUrl = await uploadVideoToR2(semVoz, orderId, config, { kind: 'karaoke' });
+        let karaokeComVozUrl = null;
+        try {
+          karaokeComVozUrl = await uploadFileToR2(comVoz, `videos/karaoke_${orderId}_com_voz-${Date.now()}.mp4`, 'video/mp4', config);
+        } catch (err) {
+          console.warn(`[Karaoke:${orderId}] Versão com voz não foi enviada: ${err?.message}`);
         }
 
-        console.log(`[Karaoke:${orderId}] Alinhando letra e timestamps com Whisper...`);
-        const openAiKey = config.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
-        const whisperData = await alignLyricsWithWhisper(origAudioPath, lyrics || '', openAiKey);
-        await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: 50 }, config);
-
-        // Gera o arquivo .ass com efeito de karaokê
-        const assPath = path.join(assetContext.workDir, 'karaoke.ass');
-        const assContent = generateAssKaraokeFile(whisperData, title || 'Karaokê');
-        await (await import('node:fs/promises')).writeFile(assPath, assContent, 'utf8');
-
-        // Renderiza o vídeo com FFmpeg
-        const outputMp4Path = path.join(assetContext.workDir, `karaoke_${orderId}.mp4`);
-        console.log(`[Karaoke:${orderId}] Renderizando MP4 16:9 no FFmpeg com legenda ASS...`);
-
-        await renderKaraokeVideo({
-          imageFilePath: assetContext.imageFiles[0],
-          audioFilePath: assetContext.audioFile,
-          assSubtitleFilePath: assPath,
-          outputFilePath: outputMp4Path,
-          onProgress: async (percent) => {
-            if (karaokeFinalized) return;
-            const scaled = 50 + Math.round((percent * 35) / 100);
-            if (scaled <= lastKaraokeProgress) return;
-            lastKaraokeProgress = scaled;
-            await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: scaled }, config).catch(() => {});
-          },
-        });
-
-        // Upload para o Cloudflare R2
-        console.log(`[Karaoke:${orderId}] Fazendo upload do Karaokê para o Cloudflare R2...`);
-        await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: 90 }, config);
-        const karaokeUrl = await uploadVideoToR2(outputMp4Path, orderId, config, { kind: 'karaoke' });
-
-        // Atualização final no Supabase
-        karaokeFinalized = true;
         await updateOrderStatus(orderId, {
           karaokeStatus: 'CONCLUIDO',
           karaokeProgress: 100,
           karaokeUrl,
-          hasKaraokeAccess: true,
+          karaokeError: null,
+          extras: { karaokeComVozUrl, karaokeLyricsSource: synced.source },
         }, config);
 
-        console.log(`[Karaoke:${orderId}] ✅ Vídeo Karaokê concluído com sucesso! URL: ${karaokeUrl}`);
-
+        console.log(`[Karaoke:${orderId}] ✅ Karaokê pronto: ${karaokeUrl}`);
       } catch (err) {
-        karaokeFinalized = true;
-        console.error(`[Karaoke:${orderId}] ❌ Erro ao renderizar karaokê:`, err);
+        console.error(`[Karaoke:${orderId}] ❌ Erro ao renderizar karaokê:`, err?.message, err?.details ? err.details.slice(-500) : '');
         await updateOrderStatus(orderId, {
           karaokeStatus: 'ERRO',
           karaokeError: err?.message || 'Falha ao gerar o karaokê',
@@ -264,6 +288,40 @@ export function createApp(config = process.env) {
     }).catch(err => {
       console.error(`[Karaoke:${orderId}] Erro na fila do karaokê:`, err?.message);
     });
+  });
+
+  // Playback: separa a voz com Demucs e grava playback_url/playback_status no pedido.
+  // Mesmo contrato do serviço de áudio antigo (/audio/separate): { orderId, audioUrl } → 202.
+  app.post('/separate', authMiddleware, async (req, res) => {
+    const { orderId, audioUrl } = req.body || {};
+    if (!orderId) return res.status(400).json({ error: 'orderId é obrigatório' });
+    if (!audioUrl) return res.status(400).json({ error: 'audioUrl é obrigatório' });
+
+    const jobKey = `playback_${orderId}`;
+    if (queue.isOrderProcessing(jobKey)) {
+      return res.status(202).json({ success: true, alreadyRunning: true, orderId });
+    }
+
+    res.status(202).json({ success: true, message: 'Separação de voz enfileirada', orderId, queue: queue.getStats() });
+
+    queue.enqueue(jobKey, async () => {
+      const os = await import('node:os');
+      const workDir = path.join(config.TEMP_DIR || path.join(os.tmpdir(), 'video-jobs'), `playback-${orderId}-${Date.now()}`);
+      try {
+        await fs.mkdir(workDir, { recursive: true });
+        const source = await downloadTo(audioUrl, path.join(workDir, 'original.mp3'));
+        console.log(`[Playback:${orderId}] Separando a voz com Demucs...`);
+        const { instrumentalMp3 } = await separateVocals({ audioPath: source, workDir, config });
+        const playbackUrl = await uploadFileToR2(instrumentalMp3, `playback/${orderId}-${Date.now()}.mp3`, 'audio/mpeg', config);
+        await updateOrderStatus(orderId, { playbackStatus: 'READY', playbackUrl, playbackError: null }, config);
+        console.log(`[Playback:${orderId}] ✅ Playback pronto: ${playbackUrl}`);
+      } catch (err) {
+        console.error(`[Playback:${orderId}] ❌ Falha:`, err?.message);
+        await updateOrderStatus(orderId, { playbackStatus: 'FAILED', playbackError: err?.message || 'Falha na separação' }, config).catch(() => {});
+      } finally {
+        await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }).catch((err) => console.error(`[Playback:${orderId}] Erro na fila:`, err?.message));
   });
 
   // Endpoint de solicitação de renderização de prévia de 60s leve para WhatsApp

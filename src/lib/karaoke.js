@@ -46,7 +46,7 @@ export async function triggerKaraokeRender(orderId, optionsOrEnv = {}, maybeEnv 
   const playbackUrl = order.playbackUrl || null;
   const coverUrl = order.coverUrl || (Array.isArray(order.slideshowImages) && order.slideshowImages[0]) || null;
   const lyrics = order.lyrics || '';
-  const title = `Karaokê - ${order.honoreeName || order.customerName || 'Música'}`;
+  const title = `Canção para ${order.honoreeName || order.recipientName || order.customerName || 'você'}`;
 
   const nowIso = new Date().toISOString();
   await updateOrder(orderId, {
