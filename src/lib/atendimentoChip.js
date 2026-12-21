@@ -66,9 +66,11 @@ async function responder(telefone, texto, env) {
   // respostas rápidas demais em 20/12/2026). O "digitando…" aparece durante a espera.
   // No máximo ~6 s por mensagem: o trabalho roda em segundo plano no Cloudflare, que corta depois de
   // uns 30 s — e a entrega das músicas manda texto + 2 áudios + fechamento.
-  await dormir(entre(1000, 2000));
+  // 21/12/2026: com ~6 s por mensagem o dono achou lento ("demorando pra porra"). Agora fica entre
+  // ~1,5 s e ~3 s — ainda com "digitando…", mas sem fazer o cliente esperar.
+  await dormir(entre(300, 700));
   await sendWhatsAppPresence(telefone, 'composing', env);
-  await dormir(entre(1500, 2500) + Math.min(String(texto || '').length * 10, 1500));
+  await dormir(entre(900, 1400) + Math.min(String(texto || '').length * 6, 900));
   const r = await sendWhatsAppTextMessage(telefone, texto, env);
   if (!r?.success) console.warn('[atendimentoChip] Resposta não saiu:', r?.error);
   return r;
@@ -119,6 +121,57 @@ const VALIDADE_MENU_MS = 2 * 60 * 60 * 1000;
 const SAUDACAO_PURA = /^(oi+|ol[aá]+|opa+|e a[ií]|bom dia|boa tarde|boa noite|tudo bem\??|oi,? tudo bem\??|ol[aá],? tudo bem\??|menu|op[cç][oõ]es|in[ií]cio)[\s!.,?😊🙂]*$/i;
 const VIM_DO_SUPORTE = /vim do chat de suporte/i;
 const ABERTURAS = ['Aqui é o assistente da NS Music. 🎵', 'Sou o assistente da NS Music e vou te ajudar por aqui. 🎶', 'Bem-vindo(a) à NS Music! 🎵'];
+
+/** Tira a mensagem pronta do botão do site ("Olá! Vim do chat de suporte do site. Pedido NS-…"). */
+export function semMensagemDoSite(texto) {
+  return String(texto || '')
+    .split('\n')
+    .filter((linha) => !VIM_DO_SUPORTE.test(linha) && !/^\s*pedido\s+[A-Za-z0-9_-]*\s*$/i.test(linha))
+    .join('\n')
+    .trim();
+}
+
+// ---------- Rajada: o cliente manda várias mensagens seguidas ----------
+
+const ESPERA_RAJADA_MS = 3000;
+const PREFIXO_RAJADA = 'frota_rajada_';
+
+/**
+ * Cliente costuma mandar 2 ou 3 mensagens seguidas ("Vim do chat…" + "Já fiz o pagamento por pix").
+ * Cada uma chega num webhook separado, e antes cada uma recebia uma resposta própria. Aqui cada
+ * mensagem grava uma linha, espera 3 s e só a ÚLTIMA da leva responde, com o texto de todas juntas.
+ * Uma linha por mensagem (em vez de ler-e-regravar uma lista) para duas mensagens ao mesmo tempo
+ * não apagarem uma à outra.
+ *
+ * @returns {Promise<string|null>} o texto de toda a leva, ou null se outra mensagem mais nova vai
+ *   responder por esta.
+ */
+export async function juntarRajada(supabase, telefone, texto, { espera = ESPERA_RAJADA_MS, aguardar = dormir } = {}) {
+  if (!supabase) return texto;
+  const base = `${PREFIXO_RAJADA}${telefoneCanonico(telefone)}_`;
+  const minha = `${base}${String(Date.now()).padStart(15, '0')}_${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const { error } = await supabase.from('config').insert({ chave: minha, valor: { texto, em: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message || 'insert recusado');
+  } catch (e) {
+    console.warn('[atendimentoChip] Rajada: não deu para anotar a mensagem:', e?.message);
+    return texto;
+  }
+  await aguardar(espera);
+  try {
+    const { data } = await supabase.from('config').select('chave, valor').like('chave', `${base}%`);
+    const linhas = (data || []).sort((a, b) => (a.chave < b.chave ? -1 : 1));
+    if (linhas.length && linhas[linhas.length - 1].chave !== minha) return null; // chegou outra depois
+    const recentes = linhas.filter((l) => Date.now() - Date.parse(l.valor?.em || '') < 2 * 60 * 1000);
+    const chaves = linhas.map((l) => l.chave);
+    if (chaves.length) await supabase.from('config').delete().in('chave', chaves);
+    const junto = recentes.map((l) => String(l.valor?.texto || '').trim()).filter(Boolean).join('\n');
+    return junto || texto;
+  } catch (e) {
+    console.warn('[atendimentoChip] Rajada: não deu para juntar as mensagens:', e?.message);
+    return texto;
+  }
+}
 
 export function ehSaudacaoOuMenu(texto) {
   return SAUDACAO_PURA.test(String(texto || '').trim());
@@ -295,11 +348,21 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     }
   }
 
-  // Veio do botão "Falar com atendente" do chat do site: mostra o menu sobre AQUELE pedido.
+  // Veio do botão "Falar com atendente" do chat do site. Só a mensagem pronta: mostra o menu sobre
+  // AQUELE pedido. Se o cliente já escreveu o que precisa junto ("Já fiz o pagamento por pix"),
+  // responde isso direto, sobre aquele pedido — antes ele recebia o menu e depois um "Tudo bem? Como
+  // posso te ajudar?" que ignorava o que ele disse (21/12/2026).
   if (VIM_DO_SUPORTE.test(texto)) {
     const ref = referenciaDePedido(texto);
-    const pedido = ref ? await findOrderByIdOrNumber(ref, env).catch(() => null) : null;
-    return mostrarMenu(telefone, pedido || await pedidoDaConversa(conversa, telefone, env), supabase, env);
+    const pedido = (ref ? await findOrderByIdOrNumber(ref, env).catch(() => null) : null)
+      || await pedidoDaConversa(conversa, telefone, env);
+    const resto = semMensagemDoSite(texto);
+    if (!resto || ehSaudacaoOuMenu(resto)) return mostrarMenu(telefone, pedido, supabase, env);
+    if (pedido) {
+      conversa.pedidoId = pedido.id;
+      await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
+    }
+    texto = resto;
   }
 
   // Escolheu uma opção do menu.

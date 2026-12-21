@@ -4,7 +4,7 @@ import { carregarFrota, salvarFrota, registrarClienteEscreveu, foiORobo } from '
 import { entregarFilaDoCliente, sendWhatsAppTextMessage } from '@/lib/whatsapp';
 import { somarSinal, classificarQueda } from '@/lib/saudeChip';
 import { numeroDoDono } from '@/lib/ownerPhone';
-import { atenderMensagemNoChip, atenderFotoNoChip } from '@/lib/atendimentoChip';
+import { atenderMensagemNoChip, atenderFotoNoChip, juntarRajada } from '@/lib/atendimentoChip';
 import { pauseAgentForPhone, resumeAgentForPhone } from '@/lib/whatsappAgent';
 import { extractAudioFromWebhook, transcribeAudioWithFailover } from '@/lib/transcribeAudio';
 import { dormir } from '@/lib/humanizar';
@@ -140,7 +140,13 @@ async function tratar(msg, chipId, supabase, env) {
   }
   if (!texto) return;
 
-  const r = await atenderMensagemNoChip({ telefone: msg.telefone, texto }, env);
+  // Várias mensagens seguidas viram UMA resposta (src/lib/atendimentoChip.js:juntarRajada).
+  const leva = await juntarRajada(supabase, msg.telefone, texto);
+  if (leva === null) {
+    console.log(`[frota/webhook] chip ${chipId}: juntou_na_rajada`);
+    return;
+  }
+  const r = await atenderMensagemNoChip({ telefone: msg.telefone, texto: leva }, env);
   console.log(`[frota/webhook] chip ${chipId}: ${r}`);
 }
 

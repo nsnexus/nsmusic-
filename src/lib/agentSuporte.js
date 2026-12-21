@@ -93,6 +93,13 @@ export async function classificarIntencao(mensagem, resumo, envVars) {
  *   `atendido: false` significa "isto não é suporte de pedido existente" — quem chama segue com o
  *   fluxo normal de coleta de pedido novo.
  */
+/** O cliente está dizendo que já pagou ("já fiz o pix", "paguei", "segue o comprovante"). */
+export function falouQuePagou(texto) {
+  const t = String(texto || '').toLowerCase();
+  if (/n[ãa]o (paguei|consegui pagar|fiz o (pix|pagamento))|como (eu )?pago|onde (eu )?pago|quero pagar/.test(t)) return false;
+  return /(j[áa] )?paguei|fiz o (pix|pagamento)|(efetuei|realizei|mandei|enviei) o (pix|pagamento)|pagamento (feito|realizado|efetuado)|(j[áa] )?(est[áa]|t[áa]) pago|comprovante|transferi/.test(t);
+}
+
 export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '' } = {}) {
   const contexto = await carregarContextoDoCliente(phone, envVars, { pedidoId });
 
@@ -100,7 +107,12 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
   if (!contexto.ok || !contexto.temPedido) return { atendido: false };
 
   const { pedido, resumo } = contexto;
-  const { intencao, detalhe } = await classificarIntencao(mensagem, resumo, envVars);
+  // "Já fiz o pagamento por pix" é claro demais para depender da IA: confere direto no banco. A IA
+  // chegou a classificar isso como conversa à toa e o cliente recebeu "Tudo bem? Como posso te
+  // ajudar?" (21/12/2026) — e ainda economiza a chamada.
+  const { intencao, detalhe } = falouQuePagou(mensagem)
+    ? { intencao: 'PAGUEI_NAO_LIBEROU', detalhe: '' }
+    : await classificarIntencao(mensagem, resumo, envVars);
 
   if (intencao === 'NOVO_PEDIDO') return { atendido: false };
 
@@ -159,6 +171,8 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
       return {
         atendido: true,
         resposta: `Seu pagamento está confirmado sim! ✅\n\nSua música está aqui:\n${links.linkEntrega}`,
+        // Nos chips, as músicas já vão em áudio na conversa (src/lib/atendimentoChip.js).
+        anexarMusicas: 'audio',
       };
     }
 

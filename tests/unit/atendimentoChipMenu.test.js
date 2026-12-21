@@ -63,6 +63,13 @@ describe('chip: menu e anexos', () => {
     expect(enviados[0]).toContain('NS-AB12');
   });
 
+  it('botão do site + "já fiz o pagamento" na mesma leva: responde o pagamento, sem menu', async () => {
+    suporteResposta = { atendido: true, resposta: 'Seu pagamento está confirmado sim! ✅' };
+    const r = await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'Olá! Vim do chat de suporte do site. Pedido NS-AB12\nJá fiz o pagamento por pix' });
+    expect(r).not.toBe('menu');
+    expect(enviados).toEqual(['Seu pagamento está confirmado sim! ✅']);
+  });
+
   it('"manda o mp3" manda os arquivos; pedido sem pagamento recebe o link da prévia', async () => {
     expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'me manda o mp3 por favor' })).toBe('mandou_mp3');
     expect(anexos.every((a) => a.tipo === 'documento')).toBe(true);
