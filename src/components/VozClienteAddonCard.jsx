@@ -39,12 +39,20 @@ export default function VozClienteAddonCard({ orderId, order }) {
   const [processandoVoz, setProcessandoVoz] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [erroVoz, setErroVoz] = useState('');
-  const [musicaGeradaUrl, setMusicaGeradaUrl] = useState(
-    order?.customVoiceAudioUrl ||
-    order?.extras?.customVoiceAudioUrl ||
-    ((order?.isCustomVoice || order?.voiceType === 'minha_voz' || order?.extras?.isCustomVoice) ? order?.audioUrl : '') ||
-    ''
-  );
+  // "Versão cantada por você" só quando a música do pedido saiu mesmo com a voz do cliente:
+  //  - customVoiceAudioUrl: gravado quando a tarefa pedida com a voz termina (desde 21/12/2026);
+  //  - pedidos antigos (sem vozGeracaoTaskId): marcados como voz e sem falha de voz (expirada).
+  // Antes bastava a marcação de voz: um pedido marcado cuja geração com voz falhou (voz expirada)
+  // mostrava a música antiga como se fosse com a voz do cliente (Plínio Sula, 21/12/2026).
+  const [musicaGeradaUrl, setMusicaGeradaUrl] = useState(() => {
+    const marcada = order?.customVoiceAudioUrl || order?.extras?.customVoiceAudioUrl;
+    if (marcada) return marcada;
+    const pedidoDeVoz = order?.isCustomVoice || order?.voiceType === 'minha_voz' || order?.extras?.isCustomVoice;
+    const novoFluxo = order?.vozGeracaoTaskId || order?.extras?.vozGeracaoTaskId;
+    const falhou = /voice|voz|expir/i.test(String(order?.sunoError || order?.extras?.sunoError || ''));
+    const gerando = String(order?.productionStatus || '').toUpperCase().includes('GERANDO');
+    return pedidoDeVoz && !novoFluxo && !falhou && !gerando ? (order?.audioUrl || '') : '';
+  });
   const [baixandoMp3, setBaixandoMp3] = useState(false);
 
   const baixarMusicaVoz = async (url) => {

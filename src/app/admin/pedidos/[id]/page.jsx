@@ -1015,6 +1015,24 @@ export default function OrderDetailsAdmin() {
       console.warn('Falha ao salvar o prompt de estilo antes de gerar:', err.message);
     }
 
+    // A geração não começou: o pedido volta para a versão ativa (antes ficava "Nova versão sendo
+    // gerada" para sempre, porque o status GERANDO_AUDIO já tinha sido gravado acima).
+    const voltarStatusSemGeracao = async () => {
+      const temAudio = Boolean(order?.audioUrl || (Array.isArray(order?.audioFiles) && order.audioFiles.length));
+      if (!temAudio) return;
+      try {
+        const token = await getAdminAuthToken();
+        await fetch('/api/orders/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ orderId, productionStatus: 'AUDIO_GERADO' }),
+        });
+        setProductionStatus('AUDIO_GERADO');
+      } catch (e) {
+        console.warn('Falha ao voltar o status do pedido:', e?.message);
+      }
+    };
+
     try {
       // O token marca a versão como pedida pelo painel (histórico: você x bot).
       const tokenAdmin = await getAdminAuthToken().catch(() => null);
@@ -1035,6 +1053,7 @@ export default function OrderDetailsAdmin() {
         data = JSON.parse(rawResponse);
       } catch (parseError) {
         const status = response.status ? `HTTP ${response.status}` : 'sem status HTTP';
+        if (!response.ok) await voltarStatusSemGeracao();
         throw new Error(
           response.ok
             ? 'O servidor retornou uma resposta inválida ao iniciar a geração.'
@@ -1043,6 +1062,7 @@ export default function OrderDetailsAdmin() {
       }
 
       if (!response.ok) {
+        await voltarStatusSemGeracao();
         throw new Error(data.error || 'Falha ao iniciar geração.');
       }
       
