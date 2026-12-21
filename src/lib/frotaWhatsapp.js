@@ -18,7 +18,7 @@
 
 import { getSupabaseEdge } from './supabase-edge.js';
 import { formatToWhatsAppNumber } from './whatsappTemplates.js';
-import { tempoDigitando } from './humanizar.js';
+import { tempoDigitando, tempoGravando, tempoAnexo } from './humanizar.js';
 import { somarSinal } from './saudeChip.js';
 
 export const CHAVE_FROTA = 'whatsapp_frota';
@@ -467,6 +467,46 @@ export async function responderPeloChip(env, telefone, texto, { evoBase } = {}) 
     return { success: false, semChip: true, error: r.erro };
   } catch (e) {
     return { success: false, semChip: true, error: e?.message };
+  }
+}
+
+/** Corpo da Evolution para cada tipo de anexo que o robô manda. */
+export function corpoDaMidia(numero, { tipo, url, fileName, caption }) {
+  if (tipo === 'audio') return { caminho: 'sendWhatsAppAudio', body: { number: numero, audio: url, delay: tempoGravando() } };
+  if (tipo === 'video') {
+    return { caminho: 'sendMedia', body: { number: numero, mediatype: 'video', mimetype: 'video/mp4', media: url, fileName: fileName || 'video.mp4', caption: caption || '', delay: tempoAnexo() } };
+  }
+  return { caminho: 'sendMedia', body: { number: numero, mediatype: 'document', mimetype: 'audio/mpeg', media: url, fileName: fileName || 'musica.mp3', caption: caption || '', delay: tempoAnexo() } };
+}
+
+/**
+ * Manda um anexo (música em áudio, MP3 em documento ou vídeo) na conversa que o cliente abriu, pelo
+ * chip dele. Mesmas regras de responderPeloChip: não troca de chip nem conta no teto do dia.
+ * @param {{tipo: 'audio'|'documento'|'video', url: string, fileName?: string, caption?: string}} midia
+ */
+export async function responderMidiaPeloChip(env, telefone, midia, { evoBase } = {}) {
+  if (!evoBase?.baseUrl || !evoBase?.token || !midia?.url) return { success: false, semChip: true };
+  try {
+    const { supabase, frota } = await carregarFrota(env);
+    if (!supabase) return { success: false, semChip: true };
+    const chipId = await lerVinculo(supabase, telefone);
+    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    if (!chip) return { success: false, semChip: true };
+    const evo = evolutionDoChip(evoBase, chip);
+    if ((await estadoDoChip(evo)) !== 'open') return { success: false, semChip: true };
+    let erro = '';
+    for (const numero of variantesDoNumero(telefone)) {
+      const { caminho, body } = corpoDaMidia(numero, midia);
+      const r = await chamar(evo, `/message/${caminho}/${evo.instanceName}`, { body, timeoutMs: 50000 });
+      if (r.ok) {
+        await anotarEco(supabase, telefone, String(r.json?.key?.id || ''));
+        return { success: true, provider: 'frota', chipId: chip.id };
+      }
+      erro = String(r.json?.response?.message || r.json?.message || `HTTP ${r.status}`).slice(0, 200);
+    }
+    return { success: false, error: erro };
+  } catch (e) {
+    return { success: false, error: e?.message };
   }
 }
 
