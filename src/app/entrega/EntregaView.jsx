@@ -2165,7 +2165,7 @@ function EntregaContent() {
           {abaProduto === 'retrospectiva' && <RetrospectivaAddonCard orderId={activeOrderId} order={activeOrder} onUnlocked={() => setRetrospectivaLiberadaLocal(true)} />}
           {abaProduto === 'playback' && <div id="card-playback"><PlaybackAddonCard orderId={activeOrderId} order={activeOrder} /></div>}
           {abaProduto === 'karaoke' && <KaraokeAddonCard orderId={activeOrderId} order={activeOrder} />}
-          {abaProduto === 'voz' && <VozClienteAddonCard orderId={activeOrderId} order={activeOrder} />}
+          {abaProduto === 'voz' && <VozClienteAddonCard key={activeOrderId} orderId={activeOrderId} order={activeOrder} />}
         </ProductWorkspace>
       <CoverCropperModal
         isOpen={cropperModalOpen}
@@ -3474,7 +3474,7 @@ function EntregaContent() {
 
                 {/* Add-on de Voz Personalizada do Cliente (clonagem de voz via IA) */}
                 {isPaid && Boolean(order?.audioUrl || order?.audioFiles?.length > 0 || order?.audioIds?.length > 0) && (
-                  <VozClienteAddonCard orderId={orderId} order={order} />
+                  <VozClienteAddonCard key={orderId} orderId={orderId} order={order} />
                 )}
 
                 {!isPaid && (
@@ -4082,7 +4082,7 @@ function EntregaContent() {
           {/* Aba Minha Voz — clonagem de voz e regeração com a voz do cliente */}
           {isPaid && abaProduto === 'voz' && (
             <div id="card-voz" style={{ maxWidth: '680px', margin: '0 auto', width: '100%' }}>
-              <VozClienteAddonCard orderId={order?.id || orderId} order={order} />
+              <VozClienteAddonCard key={order?.id || orderId} orderId={order?.id || orderId} order={order} />
             </div>
           )}
 
