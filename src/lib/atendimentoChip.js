@@ -8,9 +8,9 @@
 //
 // Quando o dono responde à mão pelo celular do chip, a IA também pausa (tratado no webhook).
 
-import { tentarAtenderSuporte } from './agentSuporte.js';
+import { tentarAtenderSuporte, classificarIntencao } from './agentSuporte.js';
 import { carregarContextoDoCliente, regerarMusica, montarLinksDaMusica } from './agentTools.js';
-import { findOrderByIdOrNumber } from './orderLookup.js';
+import { findOrderByIdOrNumber, findOrdersByPhone } from './orderLookup.js';
 import { avisosNaFila, tirarDaFila, telefoneCanonico, responderMidiaPeloChip } from './frotaWhatsapp.js';
 import { DICA_NAVEGADOR } from './agentSuporte.js';
 import { pauseAgentForPhone, isAgentPausedForPhone } from './whatsappAgent.js';
@@ -117,8 +117,8 @@ export function textoDoMenu(pedido, nome = '') {
   return `Oi${primeiro ? `, ${primeiro}` : ''}! 👋 ${abertura}${doPedido}
 
 Como posso te ajudar? Responde com o número:
-1️⃣ Receber minhas músicas (links para baixar)
-2️⃣ Receber as músicas em áudio aqui no WhatsApp
+1️⃣ Receber minhas músicas
+2️⃣ Receber os arquivos MP3 para baixar
 3️⃣ Vídeo com fotos
 4️⃣ Ajustar a letra ou o ritmo
 5️⃣ Ajuda com pagamento
@@ -144,7 +144,7 @@ function nomeDoArquivo(pedido, i) {
  * Manda as músicas como anexo pelo chip: `audio` (toca na conversa) ou `documento` (arquivo MP3).
  * Só com o pedido pago — sem pagamento vai o link da prévia.
  */
-async function mandarMusicasComoAnexo(telefone, pedido, tipo, env) {
+async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = true } = {}) {
   if (!pedido) return passarParaAdm(telefone, env);
   if (!pedidoPago(pedido)) {
     await responder(telefone, `As músicas completas são liberadas depois do pagamento. 🎧 Ouve a prévia e libera aqui:\n${montarLinksDaMusica(pedido).linkEntrega}`, env);
@@ -155,7 +155,7 @@ async function mandarMusicasComoAnexo(telefone, pedido, tipo, env) {
     await responder(telefone, textoDoPedido(pedido), env);
     return 'sem_audio';
   }
-  await responder(telefone, tipo === 'audio' ? 'Mandando as suas músicas em áudio aqui. 🎧' : 'Mandando os arquivos MP3 das suas músicas aqui. 🎶', env);
+  if (comIntro) await responder(telefone, tipo === 'audio' ? 'Te mando as músicas em áudio aqui mesmo. 🎧' : 'Te mando os arquivos MP3 aqui mesmo, é só tocar e salvar. 🎶', env);
   const evoBase = await getEvolutionConfig(env);
   let enviados = 0;
   for (let i = 0; i < faixas.length; i++) {
@@ -171,6 +171,18 @@ async function mandarMusicasComoAnexo(telefone, pedido, tipo, env) {
   return tipo === 'audio' ? 'mandou_audio' : 'mandou_mp3';
 }
 
+/** Entrega as músicas do jeito mais fácil: pago → arquivos MP3 na conversa; não pago → prévia. */
+async function entregarMusicas(telefone, pedido, env) {
+  if (!pedidoPago(pedido) || !faixasDoPedido(pedido).length) {
+    await responder(telefone, textoDoPedido(pedido), env);
+    return 'mandou_pedido';
+  }
+  const quem = pedido.honoreeName ? ` de ${pedido.honoreeName}` : '';
+  await responder(telefone, `Aqui estão as músicas${quem}! 🎶 Seguem em áudio aqui embaixo, e o seu pedido completo fica neste link: ${montarLinksDaMusica(pedido).linkEntrega}`, env);
+  await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, { comIntro: false });
+  return 'mandou_pedido';
+}
+
 async function mandarVideo(telefone, pedido, env) {
   if (!pedido) return passarParaAdm(telefone, env);
   const link = montarLinksDaMusica(pedido).linkEntrega;
@@ -183,6 +195,21 @@ async function mandarVideo(telefone, pedido, env) {
   }
   await responder(telefone, `O vídeo com fotos é feito na página do seu pedido: você escolhe as fotos e ele sai na hora, já com a sua música. 🎬📸\n${link}\n\n${DICA_NAVEGADOR}`, env);
   return 'video_pagina';
+}
+
+/** Pedido que o cliente informou: código NS-… / id, ou um telefone (o pedido mais recente dele). */
+export async function acharPedidoInformado(texto, env) {
+  const ref = referenciaDePedido(texto) || String(texto || '').match(/\b(NS-[A-Z0-9-]{6,})\b/i)?.[1] || '';
+  if (ref) {
+    const p = await findOrderByIdOrNumber(ref, env).catch(() => null);
+    if (p) return p;
+  }
+  const digitos = String(texto || '').replace(/\D/g, '');
+  if (digitos.length >= 10 && digitos.length <= 13) {
+    const lista = await findOrdersByPhone(digitos, env, 5).catch(() => []);
+    if (lista[0]) return lista[0];
+  }
+  return null;
 }
 
 async function pedidoDaConversa(conversa, telefone, env) {
@@ -224,6 +251,23 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     return 'regravou_letra';
   }
 
+  // Estava esperando o cliente dizer qual é o pedido (código NS-… ou o telefone usado no site).
+  if (conversa.aguardando === 'pedido' && Date.now() - Date.parse(conversa.em || '') < VALIDADE_ESPERA_MS) {
+    const achado = await acharPedidoInformado(texto, env);
+    if (achado) {
+      await gravarConversa(supabase, telefone, { pedidoId: achado.id });
+      const pendente = String(conversa.pendente || '').trim();
+      await responder(telefone, `Achei! ✅ Pedido *${achado.orderNumber || achado.id}*${achado.honoreeName ? `, música de ${achado.honoreeName}` : ''}.`, env);
+      // Retoma o que ele tinha pedido ("não consegui baixar"), agora com o pedido certo.
+      if (/^[1-6]$/.test(pendente)) {
+        await gravarConversa(supabase, telefone, { pedidoId: achado.id, aguardando: 'menu', em: new Date().toISOString() });
+        return atenderMensagemNoChip({ telefone, texto: pendente }, env);
+      }
+      if (pendente && !ehSaudacaoOuMenu(pendente)) return atenderMensagemNoChip({ telefone, texto: pendente }, env);
+      return mostrarMenu(telefone, achado, supabase, env);
+    }
+  }
+
   // Veio do botão "Falar com atendente" do chat do site: mostra o menu sobre AQUELE pedido.
   if (VIM_DO_SUPORTE.test(texto)) {
     const ref = referenciaDePedido(texto);
@@ -238,11 +282,12 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     const pedido = await pedidoDaConversa(conversa, telefone, env);
     if (opcao === 6) return passarParaAdm(telefone, env);
     if (!pedido) {
-      await responder(telefone, `Não achei um pedido neste número. 🤔 Me manda o código do pedido (começa com NS-) ou crie sua música aqui: ${resolveCriarUrl()}`, env);
+      await responder(telefone, 'Não achei seu pedido por este número de WhatsApp. 🤔 Me manda o *código do pedido* (começa com NS-) ou o *número de WhatsApp* que você usou no site, que eu procuro aqui.', env);
+      await gravarConversa(supabase, telefone, { aguardando: 'pedido', pendente: String(opcao), tentativasPedido: 1, em: new Date().toISOString() });
       return 'sem_pedido';
     }
-    if (opcao === 1) { await responder(telefone, textoDoPedido(pedido), env); return 'mandou_pedido'; }
-    if (opcao === 2) return mandarMusicasComoAnexo(telefone, pedido, 'audio', env);
+    if (opcao === 1) return entregarMusicas(telefone, pedido, env);
+    if (opcao === 2) return mandarMusicasComoAnexo(telefone, pedido, 'documento', env);
     if (opcao === 3) return mandarVideo(telefone, pedido, env);
     if (opcao === 4) {
       await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
@@ -278,7 +323,8 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
   if (ref) {
     const pedido = await findOrderByIdOrNumber(ref, env).catch(() => null);
     if (pedido) {
-      await responder(telefone, textoDoPedido(pedido), env);
+      await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
+      await entregarMusicas(telefone, pedido, env);
       if (supabase && pedido.customerPhone) {
         for (const item of await avisosNaFila(supabase, { telefone: pedido.customerPhone })) await tirarDaFila(supabase, item.chave);
       }
@@ -288,7 +334,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
 
   let suporte = { atendido: false };
   try {
-    suporte = await tentarAtenderSuporte(telefone, texto, env);
+    suporte = await tentarAtenderSuporte(telefone, texto, env, { pedidoId: conversa.pedidoId || '' });
   } catch (err) {
     console.warn('[atendimentoChip] Falha na IA de suporte:', err?.message);
     return passarParaAdm(telefone, env);
@@ -296,19 +342,35 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
 
   if (suporte.atendido) {
     if (suporte.entregarHumano) return passarParaAdm(telefone, env);
-    await responder(telefone, suporte.resposta, env);
-    await gravarConversa(supabase, telefone, suporte.aguardando ? { aguardando: suporte.aguardando, em: new Date().toISOString() } : {});
+    const pedidoAnexo = suporte.anexarMusicas ? await pedidoDaConversa(conversa, telefone, env) : null;
+    if (pedidoAnexo) {
+      await responder(telefone, suporte.respostaComAnexo || suporte.resposta, env);
+      const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, { comIntro: false });
+      if (r === 'anexo_falhou') console.warn('[atendimentoChip] Anexo falhou; os links foram no lugar.');
+    } else {
+      await responder(telefone, suporte.resposta, env);
+    }
+    const manter = conversa.pedidoId ? { pedidoId: conversa.pedidoId } : {};
+    await gravarConversa(supabase, telefone, suporte.aguardando ? { ...manter, aguardando: suporte.aguardando, em: new Date().toISOString() } : manter);
     return 'respondeu';
   }
 
-  // Sem pedido neste número, ou quer uma música nova: manda o caminho do site uma vez; se insistir
-  // sem dar para entender, passa para o ADM uma vez; depois disso fica quieto (não vira spam).
-  const ultima = Date.parse(conversa.semContextoEm || '');
-  const recente = !Number.isNaN(ultima) && Date.now() - ultima < INTERVALO_SEM_CONTEXTO_MS;
-  if (!recente) {
-    await responder(telefone, `Oi! Pra criar uma música é rapidinho pelo site: ${resolveCriarUrl()}\n\nSe for outra coisa, me conta o que você precisa que eu te ajudo. 🙂`, env);
+  // Sem pedido neste número. Quem quer música nova vai para o site; quem fala de um pedido (não
+  // baixou, pagou, quer ajustar) quase sempre fez o pedido com OUTRO número — então pergunta qual é
+  // o pedido em vez de mandar criar música (o que irritava o cliente, 20/12/2026).
+  const { intencao } = await classificarIntencao(texto, null, env).catch(() => ({ intencao: 'OUTRO' }));
+  if (intencao === 'NOVO_PEDIDO') {
+    await responder(telefone, `Que legal! 🎶 Você cria a sua música rapidinho por aqui: ${resolveCriarUrl()}\n\nÉ só contar a história, escolher o estilo e em uns 3 minutinhos ela fica pronta. Se travar em alguma parte, me chama.`, env);
     await gravarConversa(supabase, telefone, { semContextoEm: new Date().toISOString() });
     return 'mandou_site';
+  }
+  const tentativas = Number(conversa.tentativasPedido) || 0;
+  if (tentativas < 2) {
+    await responder(telefone, tentativas === 0
+      ? 'Poxa, vamos resolver isso! 🙏 Só não achei seu pedido por este número de WhatsApp — às vezes ele foi feito com outro número.\n\nMe manda o *código do pedido* (começa com NS-, vem na mensagem do Pix ou da confirmação) ou o *número de WhatsApp* que você usou no pedido, que eu já procuro aqui.'
+      : 'Ainda não consegui achar. 😕 Confere o código do pedido (começa com NS-) ou o número de telefone que você colocou no site e me manda aqui?', env);
+    await gravarConversa(supabase, telefone, { aguardando: 'pedido', pendente: texto, tentativasPedido: tentativas + 1, em: new Date().toISOString() });
+    return 'perguntou_pedido';
   }
   if (!conversa.admEm) {
     await gravarConversa(supabase, telefone, { ...conversa, admEm: new Date().toISOString() });

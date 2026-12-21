@@ -5,7 +5,7 @@ import { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhats
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { enviarMusicaProntaCloud, enviarPagamentoConfirmadoCloud, getCloudApiConfig } from './whatsappCloudApi.js';
 import { lerApiOficial } from './apiOficialConfig.js';
-import { enviarPelaFrota, responderPeloChip, presencaPeloChip, frotaAtiva, clienteEmConversa, enfileirarAviso, avisosNaFila, tirarDaFila } from './frotaWhatsapp.js';
+import { enviarPelaFrota, responderPeloChip, responderMidiaPeloChip, presencaPeloChip, frotaAtiva, clienteEmConversa, enfileirarAviso, avisosNaFila, tirarDaFila } from './frotaWhatsapp.js';
 import { getSupabaseEdge as getSupabaseEdgeFila } from './supabase-edge.js';
 import { textoMusicaPronta, textoPagamentoAprovado } from './avisosVariados.js';
 
@@ -264,7 +264,22 @@ function enviarCloudPorTipo(phone, tipo, dados, env) {
  * Com a frota ligada, o aviso espera o cliente chamar (botão "Receber pelo WhatsApp" do site) — ver
  * a fila em src/lib/frotaWhatsapp.js. `esperarCliente: false` é o agendador mandando o que venceu.
  */
-async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution, cloud }, env = {}, { esperarCliente = true } = {}) {
+/**
+ * Depois do aviso de pagamento pelo chip: as músicas em áudio (tocam na conversa). Se algum áudio
+ * não sair, manda os links de download para o cliente não ficar sem nada.
+ */
+async function enviarAudiosDoAviso(phone, audios, linksReserva, env, evoBase) {
+  const lista = (Array.isArray(audios) ? audios : []).filter((a) => a?.url).slice(0, 2);
+  if (!lista.length) return;
+  let falhou = false;
+  for (const a of lista) {
+    const r = await responderMidiaPeloChip(env, phone, { tipo: 'audio', url: a.url, fileName: a.fileName }, { evoBase });
+    if (!r.success) { falhou = true; console.warn('[WhatsApp] Áudio do aviso de pagamento não saiu:', r.error); }
+  }
+  if (falhou && linksReserva) await responderPeloChip(env, phone, linksReserva, { evoBase }).catch(() => {});
+}
+
+async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution, cloud, audios = [], linksReserva = '' }, env = {}, { esperarCliente = true } = {}) {
   const erros = [];
   const cloudPronta = Boolean(cloud) && getCloudApiConfig(env).enabled;
   // Interruptor do painel (src/lib/apiOficialConfig.js): API oficial ligada = ela manda primeiro.
@@ -284,12 +299,13 @@ async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution,
 
   if (evoConfig.enabled && !isTestOrMockPhone(phone)) {
     if (esperarCliente && await frotaAtiva(env, evoConfig) && !(await clienteEmConversa(env, phone))) {
-      const naFila = await enfileirarAviso(env, phone, { tipo, textoFrota, textoEvolution, cloud });
+      const naFila = await enfileirarAviso(env, phone, { tipo, textoFrota, textoEvolution, cloud, audios, linksReserva });
       if (naFila) return { success: true, provider: 'frota_fila', queued: true, phoneUsed: formatToWhatsAppNumber(phone) };
     }
     const frota = await enviarPelaFrota(env, phone, textoFrota, { evoBase: evoConfig });
     if (frota.success) {
       await recordWhatsAppSentSuccess(phone, tipo, env);
+      await enviarAudiosDoAviso(phone, audios, linksReserva, env, evoConfig).catch((e) => console.warn('[WhatsApp] Falha nos áudios do aviso:', e?.message));
       return frota;
     }
     if (!frota.semFrota) erros.push(frota.error);
@@ -464,15 +480,20 @@ ${url}${videoBlock}
 
 Qualquer dúvida ou se precisar de alguma coisa, é só me chamar por aqui! Muito obrigado pela confiança! 💜`;
 
+  const downloads = urls.map((link, idx) => buildAudioDownloadLink(link, `NS-Music-${honoree}-Versao-${idx + 1}.mp3`));
   return enviarComFrotaPrimeiro(phone, {
     tipo: 'payment',
+    // Pelos chips: texto curto + as músicas em áudio logo depois (sem a lista de links).
     textoFrota: textoPagamentoAprovado({
       nome: primeiroNome(customerName || ''),
       homenageado: honoree,
       url,
-      downloads: urls.map((link, idx) => buildAudioDownloadLink(link, `NS-Music-${honoree}-Versao-${idx + 1}.mp3`)),
+      downloads,
       temVideo: Boolean(hasVideoAccess),
+      comAudio: urls.length > 0,
     }),
+    audios: urls.slice(0, 2).map((link, idx) => ({ url: link, fileName: `NS-Music-${honoree}-Versao-${idx + 1}.mp3` })),
+    linksReserva: downloads.length ? `Se os áudios não tocarem, baixa por aqui:\n\n${downloads.map((l, i) => `🎵 Versão ${i + 1}: ${l}`).join('\n')}` : '',
     textoEvolution: message,
     cloud: {
       cliente: primeiroNome(name),

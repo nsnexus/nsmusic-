@@ -7,6 +7,7 @@ import {
   regerarMusica,
   avisarDono,
   listarMusicasPagas,
+  outroPedidoPago,
 } from './agentTools.js';
 
 // Atendimento de quem JÁ tem pedido. É a metade que faltava no agente: ele só sabia coletar dados
@@ -92,8 +93,8 @@ export async function classificarIntencao(mensagem, resumo, envVars) {
  *   `atendido: false` significa "isto não é suporte de pedido existente" — quem chama segue com o
  *   fluxo normal de coleta de pedido novo.
  */
-export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
-  const contexto = await carregarContextoDoCliente(phone, envVars);
+export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '' } = {}) {
+  const contexto = await carregarContextoDoCliente(phone, envVars, { pedidoId });
 
   // Sem pedido no histórico não há o que atender: é cliente novo, segue o fluxo de coleta.
   if (!contexto.ok || !contexto.temPedido) return { atendido: false };
@@ -131,7 +132,7 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
     return {
       atendido: true,
       entregarHumano: true,
-      resposta: 'Claro! Já chamei aqui — em instantes uma pessoa da equipe te responde por aqui mesmo. 🙏',
+      resposta: 'Claro! Vou te passar pra uma pessoa da equipe. 🙏',
     };
   }
 
@@ -159,6 +160,18 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
         atendido: true,
         resposta: `Seu pagamento está confirmado sim! ✅\n\nSua música está aqui:\n${links.linkEntrega}`,
       };
+    }
+
+    // Pagou um pedido novo pelo mesmo número (e não este): entrega o que foi pago.
+    if (conferencia.estado === 'ainda_nao_pago' || conferencia.estado === 'sem_cobranca') {
+      const outro = await outroPedidoPago(pedido, envVars);
+      if (outro) {
+        const links = montarLinksDaMusica(outro);
+        return {
+          atendido: true,
+          resposta: `Achei seu pagamento! ✅ Ele caiu no pedido ${outro.orderNumber || outro.id}${outro.honoreeName ? ` (música de ${outro.honoreeName})` : ''}, que já está liberado.\n\nSua música está aqui:\n${links.linkEntrega}`,
+        };
+      }
     }
 
     if (conferencia.estado === 'ainda_nao_pago') {
@@ -198,7 +211,10 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
     const baixar = links.downloads.map((l, i) => `Versão ${i + 1}: ${l}`).join('\n');
     return {
       atendido: true,
-      resposta: `Vamos resolver! 🙌 Tenta por estes links, que baixam o MP3 direto:\n\n${baixar}\n\n${DICA_NAVEGADOR}`,
+      resposta: `Poxa, vamos resolver! 🙌 Tenta por estes links, que baixam o MP3 direto:\n\n${baixar}\n\n${DICA_NAVEGADOR}`,
+      // Nos chips: em vez dos links, a música vai como arquivo na própria conversa.
+      respostaComAnexo: 'Poxa, vamos resolver! 🙌 Te mando os arquivos aqui mesmo no WhatsApp, aí é só tocar e salvar no celular.',
+      anexarMusicas: 'documento',
     };
   }
 
@@ -252,6 +268,8 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}) {
     return {
       atendido: true,
       resposta: `Aqui está sua música! 🎶\n\n${baixar}\n\nE a página completa fica aqui:\n${links.linkEntrega}`,
+      respostaComAnexo: `Aqui estão as músicas${resumo.homenageado ? ` de ${resumo.homenageado}` : ''}! 🎶 Seguem em áudio aqui embaixo, e o seu pedido completo fica neste link: ${links.linkEntrega}`,
+      anexarMusicas: 'audio',
     };
   }
 

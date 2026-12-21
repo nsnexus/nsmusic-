@@ -25,9 +25,16 @@ import { applyPaymentApproval } from './payments.js';
  * É a primeira coisa que o atendente precisa saber: sem isso ele responde no vácuo e pede dados que
  * já estão no banco.
  */
-export async function carregarContextoDoCliente(phone, env = {}) {
+export async function carregarContextoDoCliente(phone, env = {}, { pedidoId = '' } = {}) {
   try {
-    const pedido = await findRecentOrderByPhone(phone, env);
+    // `pedidoId`: o cliente já disse qual é o pedido (pelo código, ou o pedido foi feito com outro
+    // número). Sem ele, vale o pedido mais recente do telefone.
+    let pedido = null;
+    if (pedidoId) {
+      const { findOrderByIdOrNumber } = await import('./orderLookup.js');
+      pedido = await findOrderByIdOrNumber(pedidoId, env).catch(() => null);
+    }
+    if (!pedido) pedido = await findRecentOrderByPhone(phone, env);
     if (!pedido) return { ok: true, temPedido: false };
 
     const pago = pedido.paymentStatus === 'PAGAMENTO_APROVADO' || pedido.paymentStatus === 'PAGO';
@@ -159,6 +166,31 @@ export async function listarMusicasPagas(phone, env = {}) {
   }));
 }
 
+/**
+ * O cliente diz que pagou o pedido X, a Efí diz que X não foi pago — mas muitas vezes ele criou um
+ * pedido NOVO pelo mesmo número e pagou esse (caso de 20/12/2026: "Para Genilson" não pago de 19/12,
+ * "Para Théo" pago em 20/12). Devolve esse outro pedido pago (criado depois deste, até 7 dias), ou null.
+ */
+export async function outroPedidoPago(pedido, env = {}) {
+  if (!pedido?.id || !pedido?.customerPhone) return null;
+  try {
+    const desde = Date.parse(pedido.createdAt || '') || 0;
+    const pedidos = await findOrdersByPhone(pedido.customerPhone, env, 10);
+    const candidatos = pedidos
+      .filter((p) => p?.id && p.id !== pedido.id)
+      .filter((p) => p.paymentStatus === 'PAGAMENTO_APROVADO' || p.paymentStatus === 'PAGO')
+      .filter((p) => {
+        const criado = Date.parse(p.createdAt || '') || 0;
+        return criado >= desde && criado - desde <= 7 * 24 * 60 * 60 * 1000;
+      })
+      .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+    return candidatos[0] || null;
+  } catch (e) {
+    console.warn('[agentTools] Falha ao procurar outro pedido pago:', e?.message);
+    return null;
+  }
+}
+
 export function montarLinksDaMusica(pedido) {
   if (!pedido?.id) return { ok: false, motivo: 'sem_pedido' };
 
@@ -244,6 +276,8 @@ export async function avisarDono(pedido, motivo, env = {}) {
     const { sendWApiTextMessage } = await import('./whatsapp.js');
 
     if (pedido.alertaDonoEnviadoEm) return { ok: true, estado: 'ja_avisado' };
+    // Pagou outro pedido do mesmo número: não há nada para o dono conferir.
+    if (await outroPedidoPago(pedido, env)) return { ok: true, estado: 'pago_em_outro_pedido' };
 
     const numero = pedido.orderNumber || pedido.id;
     const cliente = pedido.customerName || 'Cliente';

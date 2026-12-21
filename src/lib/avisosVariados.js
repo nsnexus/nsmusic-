@@ -37,7 +37,7 @@ export function textoMusicaPronta({ nome = '', homenageado = 'alguém especial',
   return `${saudacao(nome)} ${pronta}\n\n${versoes} ${ouvir}\n${url}\n\n${fecho}`;
 }
 
-export function textoPagamentoAprovado({ nome = '', homenageado = 'alguém especial', url, downloads = [], temVideo = false }) {
+export function textoPagamentoAprovado({ nome = '', homenageado = 'alguém especial', url, downloads = [], temVideo = false, comAudio = false }) {
   const e = variar(['🎉', '✅', '🥳', '💚']);
   const pago = variar([
     `Seu pagamento foi confirmado ${e} A música de *${homenageado}* tá liberada.`,
@@ -62,5 +62,12 @@ export function textoPagamentoAprovado({ nome = '', homenageado = 'alguém espec
     '💡 Não baixou? Abre o link no navegador: 3 pontinhos lá em cima (ou a bússola 🧭 no iPhone) → *Abrir no navegador*.',
   ]);
   const fecho = variar(['Qualquer coisa, me chama aqui! 💜', 'Precisando de algo, é só responder. 💜', 'Obrigado pela confiança! Qualquer dúvida, tô aqui. 💜']);
+  // Pelos chips as músicas vão em áudio logo depois desta mensagem (pedido do dono em 20/12/2026):
+  // no lugar da lista de links para baixar, só avisa que elas vêm aí e manda a página do pedido.
+  if (comAudio) {
+    const abaixo = variar(['🎧 Seguem suas músicas em áudio aqui embaixo.', '🎧 Tô te mandando as músicas em áudio logo abaixo.', '🎧 As músicas vão em áudio aqui embaixo, é só dar o play.']);
+    const completo = variar(['📱 *Seu pedido completo fica aqui:*', '📱 *Link do seu pedido completo:*', '📱 *Página do seu pedido (MP3, vídeo e mais):*']);
+    return `${saudacao(nome)} ${pago}\n\n${abaixo}\n\n${completo}\n${url}${video}\n\n${fecho}`;
+  }
   return `${saudacao(nome)} ${pago}\n\n${lista ? `${lista}\n\n` : ''}${pagina}\n${url}${video}\n\n${dica}\n\n${fecho}`;
 }
