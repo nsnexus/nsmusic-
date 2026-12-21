@@ -11,10 +11,10 @@
 import { tentarAtenderSuporte } from './agentSuporte.js';
 import { carregarContextoDoCliente, regerarMusica, montarLinksDaMusica } from './agentTools.js';
 import { findOrderByIdOrNumber } from './orderLookup.js';
-import { avisosNaFila, tirarDaFila, telefoneCanonico } from './frotaWhatsapp.js';
+import { avisosNaFila, tirarDaFila, telefoneCanonico, responderMidiaPeloChip } from './frotaWhatsapp.js';
 import { DICA_NAVEGADOR } from './agentSuporte.js';
 import { pauseAgentForPhone, isAgentPausedForPhone } from './whatsappAgent.js';
-import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl } from './whatsapp.js';
+import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvolutionConfig } from './whatsapp.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { dormir, entre } from './humanizar.js';
@@ -79,14 +79,125 @@ export function referenciaDePedido(texto) {
   return t.match(/\b(NS-[A-Z0-9-]+)\b/i)?.[1] || t.match(/pedido\s*#?\s*([A-Za-z0-9_-]{6,64})/i)?.[1] || '';
 }
 
+function pedidoPago(pedido) {
+  return ['PAGAMENTO_APROVADO', 'PAGO'].includes(String(pedido?.paymentStatus || ''));
+}
+
 function textoDoPedido(pedido) {
-  const pago = ['PAGAMENTO_APROVADO', 'PAGO'].includes(String(pedido.paymentStatus || ''));
+  const pago = pedidoPago(pedido);
   const links = montarLinksDaMusica(pedido);
   const quem = pedido.honoreeName || 'sua homenagem';
   if (!links.temMusica) return `Achei seu pedido! A música de ${quem} ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta eu te aviso por aqui.`;
   if (!pago) return `Achei! A música de ${quem} ficou pronta. 🎧 Gravei 2 versões pra você escolher — ouve aqui:\n${links.linkEntrega}\n\nQualquer coisa que quiser ajustar (letra, ritmo), é só me falar.`;
   const baixar = links.downloads.map((l, i) => `Versão ${i + 1}: ${l}`).join('\n');
-  return `Aqui está a música de ${quem}! 🎶\n\n${baixar}\n\nA página completa (com vídeo e mais) fica aqui:\n${links.linkEntrega}\n\n${DICA_NAVEGADOR}`;
+  return `Aqui está a música de ${quem}! 🎶\n\n${baixar}\n\nA página completa (com vídeo e mais) fica aqui:\n${links.linkEntrega}\n\n${DICA_NAVEGADOR}\n\nSe quiser as músicas em áudio aqui no WhatsApp, é só mandar *áudio*. Pra ver todas as opções, manda *menu*.`;
+}
+
+// ---------- Menu de boas-vindas (pedido do dono em 20/12/2026) ----------
+
+const VALIDADE_MENU_MS = 2 * 60 * 60 * 1000;
+const SAUDACAO_PURA = /^(oi+|ol[aá]+|opa+|e a[ií]|bom dia|boa tarde|boa noite|tudo bem\??|oi,? tudo bem\??|ol[aá],? tudo bem\??|menu|op[cç][oõ]es|in[ií]cio)[\s!.,?😊🙂]*$/i;
+const VIM_DO_SUPORTE = /vim do chat de suporte/i;
+const ABERTURAS = ['Aqui é o assistente da NS Music. 🎵', 'Sou o assistente da NS Music e vou te ajudar por aqui. 🎶', 'Bem-vindo(a) à NS Music! 🎵'];
+
+export function ehSaudacaoOuMenu(texto) {
+  return SAUDACAO_PURA.test(String(texto || '').trim());
+}
+
+/** "1".."6" sozinho (ou "1️⃣", "opção 2"). */
+export function opcaoDoMenu(texto) {
+  const m = String(texto || '').trim().match(/^(?:op[cç][aã]o\s*)?([1-6])(?:\uFE0F?\u20E3)?[\s.)!]*$/i);
+  return m ? Number(m[1]) : 0;
+}
+
+export function textoDoMenu(pedido, nome = '') {
+  const primeiro = String(nome || pedido?.customerName || '').trim().split(/\s+/)[0];
+  const abertura = ABERTURAS[Math.floor(Math.random() * ABERTURAS.length)];
+  const doPedido = pedido ? `\nSeu pedido: *${pedido.orderNumber || pedido.id}*${pedido.honoreeName ? ` (música de ${pedido.honoreeName})` : ''}.` : '';
+  return `Oi${primeiro ? `, ${primeiro}` : ''}! 👋 ${abertura}${doPedido}
+
+Como posso te ajudar? Responde com o número:
+1️⃣ Receber minhas músicas (links para baixar)
+2️⃣ Receber as músicas em áudio aqui no WhatsApp
+3️⃣ Vídeo com fotos
+4️⃣ Ajustar a letra ou o ritmo
+5️⃣ Ajuda com pagamento
+6️⃣ Falar com um atendente
+
+Se preferir, é só escrever o que você precisa. 🙂`;
+}
+
+/** Faixas de áudio do pedido (URL direta, que a Evolution baixa para mandar como anexo). */
+function faixasDoPedido(pedido) {
+  const faixas = Array.isArray(pedido?.audioFiles) && pedido.audioFiles.some(Boolean)
+    ? pedido.audioFiles.filter(Boolean)
+    : [pedido?.audioUrl].filter(Boolean);
+  return faixas.slice(0, 2);
+}
+
+function nomeDoArquivo(pedido, i) {
+  const nome = pedido?.honoreeName ? String(pedido.honoreeName).replace(/[^\p{L}\p{N} _-]/gu, '').trim() : '';
+  return `${nome || 'musica'}-versao-${i + 1}.mp3`;
+}
+
+/**
+ * Manda as músicas como anexo pelo chip: `audio` (toca na conversa) ou `documento` (arquivo MP3).
+ * Só com o pedido pago — sem pagamento vai o link da prévia.
+ */
+async function mandarMusicasComoAnexo(telefone, pedido, tipo, env) {
+  if (!pedido) return passarParaAdm(telefone, env);
+  if (!pedidoPago(pedido)) {
+    await responder(telefone, `As músicas completas são liberadas depois do pagamento. 🎧 Ouve a prévia e libera aqui:\n${montarLinksDaMusica(pedido).linkEntrega}`, env);
+    return 'nao_pago';
+  }
+  const faixas = faixasDoPedido(pedido);
+  if (!faixas.length) {
+    await responder(telefone, textoDoPedido(pedido), env);
+    return 'sem_audio';
+  }
+  await responder(telefone, tipo === 'audio' ? 'Mandando as suas músicas em áudio aqui. 🎧' : 'Mandando os arquivos MP3 das suas músicas aqui. 🎶', env);
+  const evoBase = await getEvolutionConfig(env);
+  let enviados = 0;
+  for (let i = 0; i < faixas.length; i++) {
+    const r = await responderMidiaPeloChip(env, telefone, { tipo, url: faixas[i], fileName: nomeDoArquivo(pedido, i) }, { evoBase });
+    if (r.success) enviados += 1;
+    else console.warn('[atendimentoChip] Anexo não saiu:', r.error);
+  }
+  if (!enviados) {
+    // Anexo falhou (arquivo grande, chip instável): manda os links, que sempre funcionam.
+    await responder(telefone, textoDoPedido(pedido), env);
+    return 'anexo_falhou';
+  }
+  return tipo === 'audio' ? 'mandou_audio' : 'mandou_mp3';
+}
+
+async function mandarVideo(telefone, pedido, env) {
+  if (!pedido) return passarParaAdm(telefone, env);
+  const link = montarLinksDaMusica(pedido).linkEntrega;
+  if (pedido.videoUrl) {
+    const evoBase = await getEvolutionConfig(env);
+    const r = await responderMidiaPeloChip(env, telefone, { tipo: 'video', url: pedido.videoUrl, fileName: 'video-homenagem.mp4', caption: 'Aqui está o vídeo da sua homenagem! 🎬' }, { evoBase });
+    if (r.success) return 'mandou_video';
+    await responder(telefone, `Seu vídeo está pronto! 🎬 Assiste e baixa aqui:\n${link}`, env);
+    return 'video_link';
+  }
+  await responder(telefone, `O vídeo com fotos é feito na página do seu pedido: você escolhe as fotos e ele sai na hora, já com a sua música. 🎬📸\n${link}\n\n${DICA_NAVEGADOR}`, env);
+  return 'video_pagina';
+}
+
+async function pedidoDaConversa(conversa, telefone, env) {
+  if (conversa?.pedidoId) {
+    const p = await findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null);
+    if (p) return p;
+  }
+  const contexto = await carregarContextoDoCliente(telefone, env).catch(() => null);
+  return contexto?.ok && contexto.temPedido ? contexto.pedido : null;
+}
+
+async function mostrarMenu(telefone, pedido, supabase, env) {
+  await responder(telefone, textoDoMenu(pedido), env);
+  await gravarConversa(supabase, telefone, { aguardando: 'menu', pedidoId: pedido?.id || '', em: new Date().toISOString() });
+  return 'menu';
 }
 
 /**
@@ -111,6 +222,54 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     if (!nova.ok) return passarParaAdm(telefone, env);
     await responder(telefone, `Mandei pro estúdio! 🎙️ Leva uns 2 a 3 minutinhos.\n\nA versão nova aparece aqui assim que ficar pronta:\n${contexto.resumo.linkEntrega}`, env);
     return 'regravou_letra';
+  }
+
+  // Veio do botão "Falar com atendente" do chat do site: mostra o menu sobre AQUELE pedido.
+  if (VIM_DO_SUPORTE.test(texto)) {
+    const ref = referenciaDePedido(texto);
+    const pedido = ref ? await findOrderByIdOrNumber(ref, env).catch(() => null) : null;
+    return mostrarMenu(telefone, pedido || await pedidoDaConversa(conversa, telefone, env), supabase, env);
+  }
+
+  // Escolheu uma opção do menu.
+  const menuAberto = conversa.aguardando === 'menu' && Date.now() - Date.parse(conversa.em || '') < VALIDADE_MENU_MS;
+  const opcao = menuAberto ? opcaoDoMenu(texto) : 0;
+  if (opcao) {
+    const pedido = await pedidoDaConversa(conversa, telefone, env);
+    if (opcao === 6) return passarParaAdm(telefone, env);
+    if (!pedido) {
+      await responder(telefone, `Não achei um pedido neste número. 🤔 Me manda o código do pedido (começa com NS-) ou crie sua música aqui: ${resolveCriarUrl()}`, env);
+      return 'sem_pedido';
+    }
+    if (opcao === 1) { await responder(telefone, textoDoPedido(pedido), env); return 'mandou_pedido'; }
+    if (opcao === 2) return mandarMusicasComoAnexo(telefone, pedido, 'audio', env);
+    if (opcao === 3) return mandarVideo(telefone, pedido, env);
+    if (opcao === 4) {
+      await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
+      await responder(telefone, 'Me conta o que você quer mudar na letra, ou qual ritmo prefere (ex.: sertanejo, pagode, gospel, forró), que eu já preparo pra você. ✍️', env);
+      return 'pediu_ajuste';
+    }
+    if (opcao === 5) texto = 'paguei e não liberou';
+  }
+
+  // "oi", "boa tarde", "menu": mostra as opções.
+  if (!opcao && ehSaudacaoOuMenu(texto)) return mostrarMenu(telefone, await pedidoDaConversa(conversa, telefone, env), supabase, env);
+
+  // Pediu as músicas em áudio / MP3 ou o vídeo com as próprias palavras.
+  if (!opcao) {
+    const t = String(texto).toLowerCase();
+    // \b não funciona com letra acentuada ("áudio"); por isso as bordas são feitas com \p{L}.
+    const palavra = (re) => new RegExp(`(?:^|[^\\p{L}\\d])(?:${re})(?![\\p{L}\\d])`, 'u').test(t);
+    const querAudio = palavra('[áa]udios?') && !/n[ãa]o (consigo|d[áa]|t[áa]) (ouvir|tocar|escutar)/u.test(t);
+    const querMp3 = palavra('mp3|arquivos?');
+    const querVideo = palavra('v[ií]deo') && palavra('manda|envia|mandar|enviar|quero|cad[êe]');
+    if (querAudio || querMp3 || querVideo) {
+      const pedido = await pedidoDaConversa(conversa, telefone, env);
+      if (pedido) {
+        if (querVideo) return mandarVideo(telefone, pedido, env);
+        return mandarMusicasComoAnexo(telefone, pedido, querMp3 && !querAudio ? 'documento' : 'audio', env);
+      }
+    }
   }
 
   // Veio pelo botão do site (ou mandou o código): responde sobre AQUELE pedido, mesmo que o número do

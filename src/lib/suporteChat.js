@@ -675,14 +675,35 @@ export function dadosDoCliente(pedido) {
   return { customerName: pedido?.customerName || '', customerPhone: String(pedido?.customerPhone || '').replace(/\D/g, '') };
 }
 
+/**
+ * Conversa no WhatsApp com o chip da frota que atende este cliente (pedido do dono em 20/12/2026:
+ * o atendimento vai para os chips, onde o robô resolve; o número ADM é só quando a IA não consegue).
+ * Sem chip conectado, cai no ADM.
+ */
+async function linkDoChip(pedido, env) {
+  try {
+    const { getEvolutionConfig } = await import('./whatsapp.js');
+    const { chipDoCliente } = await import('./frotaWhatsapp.js');
+    const evoBase = await getEvolutionConfig(env);
+    const chip = await chipDoCliente(env, pedido?.customerPhone || '', { evoBase });
+    if (chip?.numero) {
+      const msg = `Olá! Vim do chat de suporte do site. Pedido ${pedido?.orderNumber || pedido?.id || ''}`.trim();
+      return `https://wa.me/${chip.numero}?text=${encodeURIComponent(msg)}`;
+    }
+  } catch (err) {
+    console.warn('[suporteChat] Sem chip para o atendimento, usando o ADM:', err?.message);
+  }
+  return linkAtendente(pedido, env);
+}
+
 async function acaoHumano(pedido, env, motivo = '') {
-  // Sem aviso no WhatsApp do dono (pedido dele em 20/12/2026): o cliente já recebe o botão do
-  // WhatsApp ADM com o pedido na mensagem, e o aviso gastava envio dos chips.
+  // Sem aviso no WhatsApp do dono (pedido dele em 20/12/2026): o cliente vai para o chip, onde o
+  // robô atende e só passa para o ADM o que não resolver.
   void motivo;
   return {
     mensagens: [
-      texto('Claro! Pra falar com uma pessoa agora, toca no botão abaixo. Seu pedido já vai junto na mensagem.'),
-      { tipo: 'whatsapp', url: await linkAtendente(pedido, env), titulo: 'Falar com atendente no WhatsApp' },
+      texto('Claro! Toca no botão abaixo pra falar com a gente no WhatsApp. Seu pedido já vai junto na mensagem.'),
+      { tipo: 'whatsapp', url: await linkDoChip(pedido, env), titulo: 'Falar com a gente no WhatsApp' },
     ],
   };
 }
