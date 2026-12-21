@@ -117,8 +117,8 @@ export function textoDoMenu(pedido, nome = '') {
   return `Oi${primeiro ? `, ${primeiro}` : ''}! 👋 ${abertura}${doPedido}
 
 Como posso te ajudar? Responde com o número:
-1️⃣ Receber minhas músicas (arquivos MP3)
-2️⃣ Receber as músicas em áudio aqui no WhatsApp
+1️⃣ Receber minhas músicas
+2️⃣ Receber os arquivos MP3 para baixar
 3️⃣ Vídeo com fotos
 4️⃣ Ajustar a letra ou o ritmo
 5️⃣ Ajuda com pagamento
@@ -178,11 +178,8 @@ async function entregarMusicas(telefone, pedido, env) {
     return 'mandou_pedido';
   }
   const quem = pedido.honoreeName ? ` de ${pedido.honoreeName}` : '';
-  await responder(telefone, `Aqui estão as músicas${quem}! 🎶 Te mando os arquivos aqui mesmo, é só tocar e salvar.`, env);
-  const r = await mandarMusicasComoAnexo(telefone, pedido, 'documento', env, { comIntro: false });
-  if (r === 'mandou_mp3') {
-    await responder(telefone, `Se quiser ouvir aqui como áudio, me manda *áudio*. A página com tudo (vídeo, carta e mais) fica aqui: ${montarLinksDaMusica(pedido).linkEntrega}`, env);
-  }
+  await responder(telefone, `Aqui estão as músicas${quem}! 🎶 Seguem em áudio aqui embaixo, e o seu pedido completo fica neste link: ${montarLinksDaMusica(pedido).linkEntrega}`, env);
+  await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, { comIntro: false });
   return 'mandou_pedido';
 }
 
@@ -290,7 +287,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
       return 'sem_pedido';
     }
     if (opcao === 1) return entregarMusicas(telefone, pedido, env);
-    if (opcao === 2) return mandarMusicasComoAnexo(telefone, pedido, 'audio', env);
+    if (opcao === 2) return mandarMusicasComoAnexo(telefone, pedido, 'documento', env);
     if (opcao === 3) return mandarVideo(telefone, pedido, env);
     if (opcao === 4) {
       await gravarConversa(supabase, telefone, { pedidoId: pedido.id });

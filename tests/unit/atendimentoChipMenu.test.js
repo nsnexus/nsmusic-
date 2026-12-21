@@ -47,11 +47,11 @@ const { atenderMensagemNoChip } = await import('@/lib/atendimentoChip');
 beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; });
 
 describe('chip: menu e anexos', () => {
-  it('"oi" mostra o menu; "2" manda as duas músicas em áudio', async () => {
+  it('"oi" mostra o menu; "2" manda os dois MP3 para baixar', async () => {
     expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'oi' })).toBe('menu');
     expect(enviados[0]).toContain('2️⃣');
-    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: '2' })).toBe('mandou_audio');
-    expect(anexos.map((a) => a.tipo)).toEqual(['audio', 'audio']);
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: '2' })).toBe('mandou_mp3');
+    expect(anexos.map((a) => a.tipo)).toEqual(['documento', 'documento']);
     expect(anexos[0].url).toBe('https://cdn/v1.mp3');
   });
 
@@ -85,9 +85,10 @@ describe('chip: menu e anexos', () => {
     expect(anexos.map((a) => a.tipo)).toEqual(['documento', 'documento']);
   });
 
-  it('opção 1 com pedido pago manda os MP3 na conversa', async () => {
+  it('opção 1 com pedido pago manda as músicas em áudio + o link do pedido', async () => {
     await atenderMensagemNoChip({ telefone: '5511999990000', texto: 'oi' });
     expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: '1' })).toBe('mandou_pedido');
-    expect(anexos.map((a) => a.tipo)).toEqual(['documento', 'documento']);
+    expect(anexos.map((a) => a.tipo)).toEqual(['audio', 'audio']);
+    expect(enviados.at(-1)).toContain('https://nsmusic.ia.br/entrega?orderId=p1');
   });
 });

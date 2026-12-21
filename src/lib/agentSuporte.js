@@ -268,8 +268,8 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
     return {
       atendido: true,
       resposta: `Aqui está sua música! 🎶\n\n${baixar}\n\nE a página completa fica aqui:\n${links.linkEntrega}`,
-      respostaComAnexo: `Aqui estão as músicas${resumo.homenageado ? ` de ${resumo.homenageado}` : ''}! 🎶 Te mando os arquivos aqui mesmo, é só tocar e salvar.`,
-      anexarMusicas: 'documento',
+      respostaComAnexo: `Aqui estão as músicas${resumo.homenageado ? ` de ${resumo.homenageado}` : ''}! 🎶 Seguem em áudio aqui embaixo, e o seu pedido completo fica neste link: ${links.linkEntrega}`,
+      anexarMusicas: 'audio',
     };
   }
 
