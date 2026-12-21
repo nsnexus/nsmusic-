@@ -9,9 +9,12 @@
 | `POST /separate` | Playback (só instrumental) com Demucs, MP3 320k | `playback_url`, `playback_status` |
 | `POST /render-preview` | Prévia leve de 60 s para WhatsApp | `extras.previewVideoUrl` |
 
-**Tempo da letra:** vem do Kie.ai (`KIE_API_KEY`), que devolve o tempo de cada palavra das músicas
-geradas pelo Suno. Se a música não veio do Kie ou ele falhar, usa o Whisper da OpenAI
-(`OPENAI_API_KEY`). O texto mostrado é sempre a letra oficial do pedido.
+**Tempo da letra:** sai do Whisper rodando aqui mesmo (faster-whisper em CPU, modelo
+`WHISPER_MODEL`, padrão `small`, já baixado na imagem). Nada vai para serviço de fora: nem Kie, nem
+OpenAI. No karaokê ele escuta a faixa só de voz que o Demucs separou, o que acerta bem mais; no
+vídeo de fotos escuta a música inteira. O texto mostrado é sempre a letra oficial do pedido — o
+Whisper só dá o tempo de cada palavra. Uma música de 4 min leva uns 1-3 min a mais por karaokê
+(depende da CPU); `WHISPER_MODEL=medium` acerta mais e demora umas 2-3x mais.
 
 **Máquina recomendada:** 4 vCPU e 8 GB de RAM (o Demucs usa ~2-3 GB por música). Uma música de
 4 min leva ~2 min de karaokê e ~1-2 min de playback em 2 vCPU. Com `MAX_CONCURRENT_JOBS=2` a fila

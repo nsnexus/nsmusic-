@@ -71,7 +71,7 @@ export function createApp(config = process.env) {
 
   // Endpoint de solicitação de renderização
   app.post('/render', authMiddleware, async (req, res) => {
-    const { orderId, imageUrls, audioUrl, title, lyrics, sunoTaskId, audioId, sunoProvider } = req.body || {};
+    const { orderId, imageUrls, audioUrl, title, lyrics } = req.body || {};
 
     if (!orderId) {
       return res.status(400).json({ error: 'orderId é obrigatório' });
@@ -115,10 +115,7 @@ export function createApp(config = process.env) {
         // 3. Letra sincronizada (opcional): sem letra ou sem como sincronizar, o vídeo sai só com fotos
         let assSubtitleFilePath = null;
         if (typeof lyrics === 'string' && lyrics.trim()) {
-          const synced = await getSyncedLyrics({
-            lyrics, sunoTaskId, audioId, provider: sunoProvider,
-            audioFilePath: assetContext.audioFile, config,
-          });
+          const synced = await getSyncedLyrics({ lyrics, audioFilePath: assetContext.audioFile, config });
           console.log(`[Job:${orderId}] Letra: ${synced.lines.length} linhas (fonte: ${synced.source})`);
           if (synced.lines.length) {
             const accent = pickAccent(await getAverageColor(assetContext.imageFiles[0]));
@@ -176,7 +173,7 @@ export function createApp(config = process.env) {
 
   // Endpoint de renderização do Vídeo Karaokê (vertical 1080x1920, estilo player)
   app.post('/render-karaoke', authMiddleware, async (req, res) => {
-    const { orderId, audioUrl, playbackUrl, coverUrl, lyrics, title, sunoTaskId, audioId, sunoProvider } = req.body || {};
+    const { orderId, audioUrl, playbackUrl, coverUrl, lyrics, title } = req.body || {};
 
     if (!orderId) {
       return res.status(400).json({ error: 'orderId é obrigatório' });
@@ -214,23 +211,26 @@ export function createApp(config = process.env) {
         await step(15);
 
         // 1. Instrumental: usa o playback pronto do pedido; senão separa a voz aqui com Demucs
+        // (a faixa só de voz também ajuda o Whisper a achar o tempo de cada palavra)
         let playbackAudio;
+        let vocalsAudio = null;
         if (playbackUrl && playbackUrl !== audioUrl) {
           playbackAudio = await downloadTo(playbackUrl, path.join(workDir, 'playback_pronto.mp3'));
         } else {
           console.log(`[Karaoke:${orderId}] Separando a voz com Demucs...`);
-          playbackAudio = (await separateVocals({ audioPath: originalAudio, workDir, config })).instrumentalMp3;
+          const stems = await separateVocals({ audioPath: originalAudio, workDir, config });
+          playbackAudio = stems.instrumentalMp3;
+          vocalsAudio = stems.vocalsWav;
         }
         await step(45);
 
-        // 2. Letra sincronizada (Kie → Whisper). Texto sempre da letra oficial do pedido.
+        // 2. Letra sincronizada (Whisper aqui na VPS). Texto sempre da letra oficial do pedido.
         const synced = await getSyncedLyrics({
-          lyrics: lyrics || '', sunoTaskId, audioId, provider: sunoProvider,
-          audioFilePath: originalAudio, config,
+          lyrics: lyrics || '', audioFilePath: originalAudio, vocalsFilePath: vocalsAudio, config,
         });
         console.log(`[Karaoke:${orderId}] Letra: ${synced.lines.length} linhas (fonte: ${synced.source})`);
         if (!synced.lines.length && lyrics) {
-          throw new Error('Não foi possível sincronizar a letra (configure KIE_API_KEY ou OPENAI_API_KEY na VPS)');
+          throw new Error('Não foi possível sincronizar a letra (Whisper da VPS falhou — veja o log do worker)');
         }
         await step(55);
 
