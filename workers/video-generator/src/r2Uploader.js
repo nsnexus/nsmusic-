@@ -5,8 +5,10 @@ import fsPromises from 'node:fs/promises';
 /**
  * Gera a chave única no bucket R2 para o vídeo do pedido.
  */
-export function generateR2Key(orderId) {
-  return `videos/${orderId}-${Date.now()}.mp4`;
+export function generateR2Key(orderId, kind = 'video') {
+  const cleanKind = String(kind || 'video').trim().toLowerCase();
+  const prefix = cleanKind === 'video' ? '' : `${cleanKind}_`;
+  return `videos/${prefix}${orderId}-${Date.now()}.mp4`;
 }
 
 /**
@@ -56,13 +58,15 @@ function getS3Client(config) {
  * @param {Object} [config] - Variáveis de ambiente opcionais
  * @returns {Promise<string>} URL pública do vídeo
  */
-export async function uploadVideoToR2(filePath, orderId, config = process.env) {
+export async function uploadVideoToR2(filePath, orderId, config = process.env, options = {}) {
   if (!filePath) {
     throw new Error('Caminho do arquivo de vídeo obrigatório');
   }
   if (!orderId) {
     throw new Error('ID do pedido obrigatório');
   }
+
+  const kind = String(options?.kind || 'video').trim().toLowerCase();
 
   // 1. Se qualquer chave R2 S3 foi fornecida, valida e utiliza S3 nativo
   const hasR2Config = ('R2_ACCOUNT_ID' in config) || ('R2_ACCESS_KEY_ID' in config) || ('R2_SECRET_ACCESS_KEY' in config);
@@ -75,7 +79,7 @@ export async function uploadVideoToR2(filePath, orderId, config = process.env) {
 
     const bucketName = config.R2_BUCKET_NAME || 'nsmusic-media';
     const publicBaseUrl = config.R2_PUBLIC_URL || 'https://pub-e90fb1c45fb048ee8e1136c9ee7a1463.r2.dev';
-    const key = generateR2Key(orderId);
+    const key = generateR2Key(orderId, kind);
     const fileStream = fs.createReadStream(filePath);
 
     console.log(`[R2Uploader] Iniciando upload para R2 via S3 (${stat.size} bytes) -> key: ${key}`);
@@ -103,17 +107,23 @@ export async function uploadVideoToR2(filePath, orderId, config = process.env) {
   }
 
   const appUrl = (config.NSMUSIC_APP_URL || config.APP_URL || 'https://nsmusic.nsnexus.com.br').replace(/\/+$/, '');
-  const targetUrl = `${appUrl}/api/video/upload?orderId=${encodeURIComponent(orderId)}&ext=mp4`;
+  const targetUrl = `${appUrl}/api/video/upload?orderId=${encodeURIComponent(orderId)}&ext=mp4&kind=${encodeURIComponent(kind)}`;
+  const vpsSecret = String(config.VPS_VIDEO_SECRET || process.env.VPS_VIDEO_SECRET || '').trim();
 
-  console.log(`[R2Uploader] Enviando vídeo para o R2 via Pages API: ${targetUrl} (${stat.size} bytes)...`);
+  console.log(`[R2Uploader] Enviando vídeo (${kind}) para o R2 via Pages API: ${targetUrl} (${stat.size} bytes)...`);
 
   const buffer = await fsPromises.readFile(filePath);
+  const headers = {
+    'Content-Type': 'video/mp4',
+    'Content-Length': String(stat.size),
+  };
+  if (vpsSecret) {
+    headers.Authorization = `Bearer ${vpsSecret}`;
+  }
+
   const response = await fetch(targetUrl, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'video/mp4',
-      'Content-Length': String(stat.size),
-    },
+    headers,
     body: buffer,
   });
 

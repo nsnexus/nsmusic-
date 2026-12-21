@@ -224,7 +224,7 @@ export function createApp(config = process.env) {
         // Upload para o Cloudflare R2
         console.log(`[Karaoke:${orderId}] Fazendo upload do Karaokê para o Cloudflare R2...`);
         await updateOrderStatus(orderId, { karaokeStatus: 'GERANDO', karaokeProgress: 90 }, config);
-        const karaokeUrl = await uploadVideoToR2(outputMp4Path, `karaoke_${orderId}`, config);
+        const karaokeUrl = await uploadVideoToR2(outputMp4Path, orderId, config, { kind: 'karaoke' });
 
         // Atualização final no Supabase
         await updateOrderStatus(orderId, {
@@ -302,7 +302,7 @@ export function createApp(config = process.env) {
         console.log(`[Preview:${orderId}] 📦 Tamanho final da prévia: ${sizeMb} MB`);
 
         // Upload para o Cloudflare R2
-        const previewUrl = await uploadVideoToR2(outputMp4Path, `preview_${orderId}`, config);
+        const previewUrl = await uploadVideoToR2(outputMp4Path, orderId, config, { kind: 'preview' });
 
         // Atualiza pedido no Supabase
         await updateOrderStatus(orderId, {

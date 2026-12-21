@@ -36,6 +36,8 @@ export function buildOrderUpdates(params = {}) {
   }
   if (params.karaokeError !== undefined) {
     updates.karaoke_error = params.karaokeError;
+  } else if (params.karaokeStatus === 'CONCLUIDO') {
+    updates.karaoke_error = null;
   }
   if (params.hasKaraokeAccess !== undefined) {
     updates.has_karaoke_access = params.hasKaraokeAccess;
@@ -100,7 +102,11 @@ export async function updateOrderStatus(orderId, params, config = process.env) {
       throw error;
     }
 
-    console.log(`[OrderUpdater] Pedido ${orderId} atualizado no Supabase -> status: ${updates.video_status}`);
+    const statusResumo = updates.video_status
+      || (updates.karaoke_status ? `karaoke=${updates.karaoke_status}${updates.karaoke_progress !== undefined ? ` (${updates.karaoke_progress}%)` : ''}` : null)
+      || (params.previewVideoStatus ? `preview=${params.previewVideoStatus}` : null)
+      || 'atualizado';
+    console.log(`[OrderUpdater] Pedido ${orderId} atualizado no Supabase -> status: ${statusResumo}`);
     return data;
   } catch (err) {
     console.error(`[OrderUpdater] Falha na chamada ao Supabase para o pedido ${orderId}:`, err?.message);

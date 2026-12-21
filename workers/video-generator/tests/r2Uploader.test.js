@@ -7,6 +7,10 @@ describe('R2 Uploader Module', () => {
     const key = generateR2Key('order-xyz');
     assert.ok(key.startsWith('videos/order-xyz-'), 'key starts with videos/orderId');
     assert.ok(key.endsWith('.mp4'), 'key ends with .mp4');
+
+    const karaokeKey = generateR2Key('order-xyz', 'karaoke');
+    assert.ok(karaokeKey.startsWith('videos/karaoke_order-xyz-'), 'karaoke key keeps prefix');
+    assert.ok(karaokeKey.endsWith('.mp4'), 'karaoke key ends with .mp4');
   });
 
   test('constructPublicUrl formats public URL correctly', () => {

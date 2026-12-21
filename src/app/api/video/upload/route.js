@@ -31,11 +31,15 @@ export async function POST(req) {
   const { searchParams } = new URL(req.url);
   const orderId = String(searchParams.get('orderId') || '').trim();
   const ext = String(searchParams.get('ext') || '').trim();
+  const kind = String(searchParams.get('kind') || 'video').trim().toLowerCase();
   if (!orderId || !/^[A-Za-z0-9_-]+$/.test(orderId)) {
     return NextResponse.json({ error: 'orderId inválido.' }, { status: 400 });
   }
   if (!['mp4', 'webm'].includes(ext)) {
     return NextResponse.json({ error: 'Extensão de vídeo inválida.' }, { status: 400 });
+  }
+  if (!['video', 'karaoke', 'preview'].includes(kind)) {
+    return NextResponse.json({ error: 'Tipo de vídeo inválido.' }, { status: 400 });
   }
 
   // Validação de autorização e posse (S08):
@@ -46,14 +50,36 @@ export async function POST(req) {
     return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
   }
 
+  const vpsSecret = String(env?.VPS_VIDEO_SECRET || process.env.VPS_VIDEO_SECRET || '').trim();
+  const authHeader = String(req.headers.get('authorization') || '');
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const hasValidVpsToken = Boolean(vpsSecret && bearerToken && bearerToken === vpsSecret);
+
   // 2ª música de um pedido com vídeo pago: o acesso vem do pedido original.
   const idPai = order.parentOrderId || order.extras?.parentOrderId || order.originalOrderId || order.extras?.originalOrderId;
   const pai = idPai && idPai !== orderId ? await getOrder(idPai, env).catch(() => null) : null;
-  const hasVideoAccess = temAcessoVideo(order, pai) || await jaTemVideoSalvo(order, r2Bucket, r2PublicUrl);
 
-  if (!hasVideoAccess) {
-    console.warn('[video/upload] Recusado: pedido sem acesso a vídeo', orderId);
-    return NextResponse.json({ error: 'O vídeo não está liberado neste pedido. Fale com o suporte no WhatsApp que a gente resolve.' }, { status: 403 });
+  if (kind === 'karaoke') {
+    const hasKaraokeAccess = hasValidVpsToken || Boolean(
+      order.hasKaraokeAccess || order.karaokeAddonPaid || order.has_karaoke_access
+      || order.extras?.hasKaraokeAccess || order.extras?.karaokeAddonPaid
+      || pai?.hasKaraokeAccess || pai?.karaokeAddonPaid || pai?.has_karaoke_access
+    );
+    if (!hasKaraokeAccess) {
+      console.warn('[video/upload] Recusado: pedido sem acesso a karaokê', orderId);
+      return NextResponse.json({ error: 'O Vídeo Karaokê não está liberado neste pedido.' }, { status: 403 });
+    }
+  } else if (kind === 'preview') {
+    if (!hasValidVpsToken) {
+      console.warn('[video/upload] Recusado: upload de prévia não autorizado', orderId);
+      return NextResponse.json({ error: 'Upload de prévia não autorizado.' }, { status: 403 });
+    }
+  } else {
+    const hasVideoAccess = temAcessoVideo(order, pai) || await jaTemVideoSalvo(order, r2Bucket, r2PublicUrl);
+    if (!hasVideoAccess) {
+      console.warn('[video/upload] Recusado: pedido sem acesso a vídeo', orderId);
+      return NextResponse.json({ error: 'O vídeo não está liberado neste pedido. Fale com o suporte no WhatsApp que a gente resolve.' }, { status: 403 });
+    }
   }
 
   const contentType = req.headers.get('content-type') || '';
@@ -84,7 +110,8 @@ export async function POST(req) {
 
   // Nome versionado único para evitar sobrescrita destrutiva (S08)
   const timestamp = Date.now();
-  const destPath = `videos/${orderId}/video_${timestamp}.${ext}`;
+  const filePrefix = kind === 'karaoke' ? 'karaoke' : (kind === 'preview' ? 'preview' : 'video');
+  const destPath = `videos/${orderId}/${filePrefix}_${timestamp}.${ext}`;
   try {
     await r2Bucket.put(destPath, buffer, { httpMetadata: { contentType } });
   } catch (err) {
@@ -94,15 +121,27 @@ export async function POST(req) {
 
   const url = `${r2PublicUrl.replace(/\/$/, '')}/${destPath}`;
 
-  // Atualiza a URL do vídeo no banco com segurança
-  await updateOrder(orderId, {
-    videoUrl: url,
-    videoStatus: 'CONCLUIDO',
-    videoError: null,
-    videoCreatedAt: new Date().toISOString()
-  }, env).catch(err => {
-    console.warn('[video/upload] Falha ao atualizar pedido com nova URL:', err?.message);
-  });
+  // Atualiza a URL correspondente no banco com segurança sem misturar vídeo slideshow e karaokê
+  if (kind === 'karaoke') {
+    await updateOrder(orderId, {
+      karaokeUrl: url,
+      karaokeStatus: 'CONCLUIDO',
+      karaokeProgress: 100,
+      karaokeError: null,
+      hasKaraokeAccess: true
+    }, env).catch(err => {
+      console.warn('[video/upload] Falha ao atualizar pedido com nova URL de karaokê:', err?.message);
+    });
+  } else if (kind === 'video') {
+    await updateOrder(orderId, {
+      videoUrl: url,
+      videoStatus: 'CONCLUIDO',
+      videoError: null,
+      videoCreatedAt: new Date().toISOString()
+    }, env).catch(err => {
+      console.warn('[video/upload] Falha ao atualizar pedido com nova URL:', err?.message);
+    });
+  }
 
   return NextResponse.json({ url, bytes: buffer.byteLength });
 }

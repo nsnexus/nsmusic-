@@ -27,6 +27,22 @@ describe('Order Updater Module', () => {
     assert.ok(updates.updated_at, 'has updated_at timestamp');
   });
 
+  test('buildOrderUpdates formats karaoke updates correctly', () => {
+    const updates = buildOrderUpdates({
+      karaokeStatus: 'CONCLUIDO',
+      karaokeProgress: 100,
+      karaokeUrl: 'https://media.nsmusic.ia.br/videos/ord-1/karaoke_123.mp4',
+      hasKaraokeAccess: true,
+    });
+
+    assert.equal(updates.karaoke_status, 'CONCLUIDO');
+    assert.equal(updates.karaoke_progress, 100);
+    assert.equal(updates.karaoke_url, 'https://media.nsmusic.ia.br/videos/ord-1/karaoke_123.mp4');
+    assert.equal(updates.karaoke_error, null);
+    assert.equal(updates.has_karaoke_access, true);
+    assert.equal(updates.video_status, undefined);
+  });
+
   test('updateOrderStatus throws if orderId is missing', async () => {
     await assert.rejects(async () => {
       await updateOrderStatus(null, { status: 'GERANDO' });
