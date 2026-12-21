@@ -26,7 +26,8 @@ vi.mock('@/lib/frotaWhatsapp.js', () => ({
   avisosNaFila: async () => [], tirarDaFila: async () => {}, telefoneCanonico: (t) => t,
   responderMidiaPeloChip: async (_env, _tel, midia) => { anexos.push(midia); return { success: true }; },
 }));
-vi.mock('@/lib/whatsappAgent.js', () => ({ pauseAgentForPhone: async () => {}, isAgentPausedForPhone: async () => false }));
+let pausado = false;
+vi.mock('@/lib/whatsappAgent.js', () => ({ pauseAgentForPhone: async () => {}, isAgentPausedForPhone: async () => pausado, resumeAgentForPhone: async () => { pausado = false; } }));
 vi.mock('@/lib/whatsapp.js', () => ({
   sendWhatsAppTextMessage: async (_t, texto) => { enviados.push(texto); return { success: true }; },
   sendWhatsAppPresence: async () => {}, resolveCriarUrl: () => 'https://nsmusic.ia.br/criar', getEvolutionConfig: async () => ({ baseUrl: 'x', token: 'y' }),
@@ -44,7 +45,7 @@ vi.mock('@/lib/humanizar.js', () => ({ dormir: async () => {}, entre: () => 0, v
 
 const { atenderMensagemNoChip } = await import('@/lib/atendimentoChip');
 
-beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; });
+beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; pausado = false; });
 
 describe('chip: menu e anexos', () => {
   it('"oi" mostra o menu; "2" manda os dois MP3 para baixar', async () => {
@@ -92,5 +93,12 @@ describe('chip: menu e anexos', () => {
     expect(enviados.at(-1)).toContain('https://nsmusic.ia.br/entrega?orderId=p1');
     expect(enviados.at(-1)).toContain('instagram.com/_nsmusic');
     expect(enviados.at(-1)).toContain('nsmusic.ia.br');
+  });
+
+  it('robô pausado: ignora conversa comum, mas responde o botão do site com o código do pedido', async () => {
+    pausado = true;
+    expect(await atenderMensagemNoChip({ telefone: '5511987337279', texto: 'oi' })).toBe('pausado');
+    expect(await atenderMensagemNoChip({ telefone: '5511987337279', texto: 'Oi! Quero receber minha música 🎵 (pedido NS-AB12)' })).toBe('mandou_pedido');
+    expect(pausado).toBe(false);
   });
 });

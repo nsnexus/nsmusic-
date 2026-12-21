@@ -3,7 +3,7 @@ import {
   ordemDosChips, normalizarFrota, limiteDoChip, variantesDoNumero, chaveFila, LIMITE_AQUECENDO, telefoneCanonico, chaveCliente,
 } from '@/lib/frotaWhatsapp';
 import { referenciaDePedido, confirmaGravar, mensagemParaAdm } from '@/lib/atendimentoChip';
-import { lerMensagemDoChip } from '@/app/api/whatsapp/frota/webhook/[segredo]/route';
+import { lerMensagemDoChip, ehMensagemAutomaticaDoWhatsApp } from '@/app/api/whatsapp/frota/webhook/[segredo]/route';
 import { textoMusicaPronta, textoPagamentoAprovado } from '@/lib/avisosVariados';
 
 const chip = (id, extra = {}) => ({ id, apelido: id, ligado: true, aquecendo: false, limiteDia: 100, ...extra });
@@ -116,5 +116,12 @@ describe('avisos variados', () => {
     expect(t).toContain('https://x/d1');
     expect(t).toContain('https://x/d2');
     expect(t).toContain('https://x/p');
+  });
+});
+
+describe('saudação automática do WhatsApp Business', () => {
+  it('não conta como o dono assumindo a conversa', () => {
+    expect(ehMensagemAutomaticaDoWhatsApp('🎵 Bem-vindo(a) à NSMusic!\n\nOlá! 😊 Como podemos te ajudar?\n\n✅ Digite o número da opção desejada.')).toBe(true);
+    expect(ehMensagemAutomaticaDoWhatsApp('Oi, já vou te mandar a música')).toBe(false);
   });
 });
