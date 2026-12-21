@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from '@/lib/configSite';
+import { normalizarNumeroWhatsapp } from '@/lib/configSite';
 import { linkWhatsapp } from '@/lib/useWhatsappSuporte';
 
 // O número de suporte passou a vir do banco, editável pelo painel. Se a normalização deixar passar
@@ -23,18 +23,14 @@ describe('número de WhatsApp do suporte', () => {
     expect(normalizarNumeroWhatsapp('9999999999999999')).toBe('');
   });
 
-  it('nunca gera link sem destino', () => {
-    // Valor inválido salvo por engano não pode virar "https://wa.me/?text=..." — cai no padrão.
-    expect(linkWhatsapp('', 'oi')).toContain(`wa.me/${WHATSAPP_SUPORTE_PADRAO}`);
-    expect(linkWhatsapp('lixo', 'oi')).toContain(`wa.me/${WHATSAPP_SUPORTE_PADRAO}`);
+  // Desde 21/12/2026 os botões passam por /whatsapp, que escolhe o número de atendimento (rodando
+  // entre os conectados) e cai no número do painel/padrão se não houver nenhum.
+  it('botões do site passam por /whatsapp, com a mensagem escapada', () => {
+    expect(linkWhatsapp('', 'oi')).toBe('/whatsapp?t=oi');
+    expect(linkWhatsapp('94991064043', 'Olá! Pedido #123')).toBe('/whatsapp?t=Ol%C3%A1!%20Pedido%20%23123');
   });
 
-  it('monta o link com a mensagem escapada', () => {
-    const url = linkWhatsapp('94991064043', 'Olá! Pedido #123');
-    expect(url).toBe('https://wa.me/5594991064043?text=Ol%C3%A1!%20Pedido%20%23123');
-  });
-
-  it('sem mensagem, devolve só o link', () => {
-    expect(linkWhatsapp('94991064043')).toBe('https://wa.me/5594991064043');
+  it('sem mensagem, devolve só /whatsapp', () => {
+    expect(linkWhatsapp('94991064043')).toBe('/whatsapp');
   });
 });

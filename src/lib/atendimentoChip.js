@@ -17,7 +17,8 @@ import { pauseAgentForPhone, isAgentPausedForPhone, resumeAgentForPhone } from '
 import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvolutionConfig } from './whatsapp.js';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { getSupabaseEdge } from './supabase-edge.js';
-import { dormir, entre } from './humanizar.js';
+import { dormir, entre, variar } from './humanizar.js';
+import { numeroDoDono } from './ownerPhone.js';
 import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
@@ -61,16 +62,34 @@ export function mensagemParaAdm(adm) {
 }
 
 async function responder(telefone, texto, env) {
+  // Pessoa de verdade lê, pensa e digita: espera uns segundos antes de responder (o dono achou as
+  // respostas rápidas demais em 20/12/2026). O "digitando…" aparece durante a espera.
+  // No máximo ~6 s por mensagem: o trabalho roda em segundo plano no Cloudflare, que corta depois de
+  // uns 30 s — e a entrega das músicas manda texto + 2 áudios + fechamento.
+  await dormir(entre(1000, 2000));
   await sendWhatsAppPresence(telefone, 'composing', env);
-  await dormir(entre(900, 1800));
+  await dormir(entre(1500, 2500) + Math.min(String(texto || '').length * 10, 1500));
   const r = await sendWhatsAppTextMessage(telefone, texto, env);
   if (!r?.success) console.warn('[atendimentoChip] Resposta não saiu:', r?.error);
   return r;
 }
 
+/**
+ * O que a IA não resolve vai para uma pessoa — NA MESMA conversa (os números de atendimento são os
+ * do dono; 21/12/2026). O robô sai da conversa por 12 h e o dono recebe um aviso com o número.
+ */
 async function passarParaAdm(telefone, env) {
-  await responder(telefone, mensagemParaAdm(await numeroAdm(env)), env);
+  await responder(telefone, variar([
+    'Isso eu vou passar pra uma pessoa da nossa equipe resolver com você. 🙏 Já já te respondem aqui mesmo.',
+    'Vou chamar alguém da equipe pra te ajudar com isso, tá? 🙏 Te respondem aqui nesta conversa.',
+    'Deixa eu passar isso pra nossa equipe. 🙏 Daqui a pouco uma pessoa te responde por aqui.',
+  ]), env);
   await pauseAgentForPhone(telefone, env);
+  try {
+    await sendWhatsAppTextMessage(numeroDoDono(env), `🙋 Cliente precisa de atendimento\n\nWhatsApp: +${telefoneCanonico(telefone)}\nO robô saiu da conversa por 12 h. Responda pelo número em que ele chamou.`, env);
+  } catch (e) {
+    console.warn('[atendimentoChip] Aviso ao dono não saiu:', e?.message);
+  }
   return 'adm';
 }
 
@@ -387,4 +406,32 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     return passarParaAdm(telefone, env);
   }
   return 'silencio';
+}
+
+/**
+ * Cliente mandou foto(s) sem legenda. Vem uma mensagem por foto, então responde UMA vez por leva
+ * (antes saía um "Oi, tudo bem?" por foto — 20/12/2026). Pedido pago: as fotos são para o vídeo;
+ * sem pagamento: quase sempre é o comprovante do Pix.
+ */
+export async function atenderFotoNoChip({ telefone }, env = {}) {
+  if (!telefone) return 'vazio';
+  if (await isAgentPausedForPhone(telefone, env)) return 'pausado';
+  const supabase = getSupabaseEdge(env);
+  if (supabase) {
+    // Trava por leva (janela de 3 min): só a primeira foto da leva consegue gravar a chave.
+    const chave = `frota_fotos_${telefoneCanonico(telefone)}_${Math.floor(Date.now() / (3 * 60 * 1000))}`;
+    const { error } = await supabase.from('config').insert({ chave, valor: { em: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    if (error) return 'fotos_ja_respondidas';
+  }
+  // Espera a leva terminar de chegar antes de responder.
+  await dormir(entre(4000, 6000));
+  const conversa = await lerConversa(supabase, telefone);
+  const pedido = await pedidoDaConversa(conversa, telefone, env);
+  if (!pedido || !pedidoPago(pedido)) return atenderMensagemNoChip({ telefone, texto: 'enviei o comprovante, já paguei' }, env);
+  const link = montarLinksDaMusica(pedido).linkEntrega;
+  const liberado = Boolean(pedido.hasVideoAccess || pedido.videoAddonPaid);
+  await responder(telefone, liberado
+    ? `Recebi suas fotos! 📸😍 Ainda não consigo montar o vídeo por aqui no WhatsApp, mas na página do pedido é rapidinho: toca em *Vídeo*, escolhe essas mesmas fotos e ele sai na hora, já com a música.\n${link}\n\n${DICA_NAVEGADOR}`
+    : `Que fotos lindas! 📸😍 Pra virar vídeo com a música (perfeito pro Status e pro Reels), é na página do pedido: toca em *Vídeo* e escolhe as fotos.\n${link}\n\n${DICA_NAVEGADOR}`, env);
+  return 'fotos_video';
 }
