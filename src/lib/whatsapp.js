@@ -1,4 +1,5 @@
 import { tempoDigitando } from './humanizar.js';
+import { enviarEmEtapas } from './envioEmEtapas.js';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { DOMINIO_CANONICO } from './siteUrl.js';
 import { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink } from './whatsappTemplates.js';
@@ -271,14 +272,12 @@ function enviarCloudPorTipo(phone, tipo, dados, env) {
 async function enviarAudiosDoAviso(phone, audios, linksReserva, env, evoBase, textoDepois = '') {
   const lista = (Array.isArray(audios) ? audios : []).filter((a) => a?.url).slice(0, 2);
   if (!lista.length) return;
-  let falhou = false;
-  for (const a of lista) {
-    const r = await responderMidiaPeloChip(env, phone, { tipo: 'audio', url: a.url, fileName: a.fileName }, { evoBase });
-    if (!r.success) { falhou = true; console.warn('[WhatsApp] Áudio do aviso de pagamento não saiu:', r.error); }
-  }
-  if (falhou && linksReserva) await responderPeloChip(env, phone, linksReserva, { evoBase }).catch(() => {});
+  // Uma música por requisição (src/lib/envioEmEtapas.js): as duas juntas passavam do tempo da
+  // Cloudflare e a segunda nunca chegava (21/12/2026).
+  const etapas = lista.map((a) => ({ tipo: 'audio', url: a.url, fileName: a.fileName }));
   // Link do pedido + Instagram + "mostra pros amigos", por último.
-  if (textoDepois) await responderPeloChip(env, phone, textoDepois, { evoBase }).catch(() => {});
+  if (textoDepois) etapas.push({ tipo: 'texto', texto: textoDepois });
+  await enviarEmEtapas(env, phone, etapas, { evoBase, reserva: linksReserva });
 }
 
 async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution, cloud, audios = [], linksReserva = '', textoDepois = '' }, env = {}, { esperarCliente = true } = {}) {

@@ -25,6 +25,9 @@ vi.mock('@/lib/orderLookup.js', () => ({
 vi.mock('@/lib/frotaWhatsapp.js', () => ({
   avisosNaFila: async () => [], tirarDaFila: async () => {}, telefoneCanonico: (t) => t,
   responderMidiaPeloChip: async (_env, _tel, midia) => { anexos.push(midia); return { success: true }; },
+  responderPeloChip: async (_env, _tel, texto) => { enviados.push(texto); return { success: true }; },
+  presencaPeloChip: async () => true,
+  carregarFrota: async () => ({ frota: { segredo: '' } }),
 }));
 let pausado = false;
 const chavesFotos = new Set();

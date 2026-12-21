@@ -20,6 +20,7 @@ import { getSupabaseEdge } from './supabase-edge.js';
 import { dormir, entre, variar } from './humanizar.js';
 import { numeroDoDono } from './ownerPhone.js';
 import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
+import { enviarEmEtapas } from './envioEmEtapas.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
 const INTERVALO_SEM_CONTEXTO_MS = 6 * 60 * 60 * 1000;
@@ -217,7 +218,7 @@ function nomeDoArquivo(pedido, i) {
  * Manda as músicas como anexo pelo chip: `audio` (toca na conversa) ou `documento` (arquivo MP3).
  * Só com o pedido pago — sem pagamento vai o link da prévia.
  */
-async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = true } = {}) {
+async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = true, textoDepois = '' } = {}) {
   if (!pedido) return passarParaAdm(telefone, env);
   if (!pedidoPago(pedido)) {
     await responder(telefone, `As músicas completas são liberadas depois do pagamento. 🎧 Ouve a prévia e libera aqui:\n${montarLinksDaMusica(pedido).linkEntrega}`, env);
@@ -230,30 +231,26 @@ async function mandarMusicasComoAnexo(telefone, pedido, tipo, env, { comIntro = 
   }
   if (comIntro) await responder(telefone, tipo === 'audio' ? 'Te mando as músicas em áudio aqui mesmo. 🎧' : 'Te mando os arquivos MP3 aqui mesmo, é só tocar e salvar. 🎶', env);
   const evoBase = await getEvolutionConfig(env);
-  let enviados = 0;
-  for (let i = 0; i < faixas.length; i++) {
-    const r = await responderMidiaPeloChip(env, telefone, { tipo, url: faixas[i], fileName: nomeDoArquivo(pedido, i) }, { evoBase });
-    if (r.success) enviados += 1;
-    else console.warn('[atendimentoChip] Anexo não saiu:', r.error);
-  }
-  if (!enviados) {
-    // Anexo falhou (arquivo grande, chip instável): manda os links, que sempre funcionam.
-    await responder(telefone, textoDoPedido(pedido), env);
-    return 'anexo_falhou';
-  }
+  // Uma música por requisição (src/lib/envioEmEtapas.js): as duas juntas passavam dos ~30 s da
+  // Cloudflare e só a primeira chegava (21/12/2026). Se uma falhar, vão os links no lugar.
+  const etapas = faixas.map((url, i) => ({ tipo, url, fileName: nomeDoArquivo(pedido, i) }));
+  if (textoDepois) etapas.push({ tipo: 'texto', texto: textoDepois });
+  const r = await enviarEmEtapas(env, telefone, etapas, { evoBase, reserva: textoDoPedido(pedido) });
+  if (!r.adiante && !r.enviadas) return 'anexo_falhou';
   return tipo === 'audio' ? 'mandou_audio' : 'mandou_mp3';
 }
 
-/** Entrega as músicas do jeito mais fácil: pago → arquivos MP3 na conversa; não pago → prévia. */
+/** Entrega as músicas do jeito mais fácil: pago → áudios na conversa; não pago → prévia. */
 async function entregarMusicas(telefone, pedido, env) {
   if (!pedidoPago(pedido) || !faixasDoPedido(pedido).length) {
     await responder(telefone, textoDoPedido(pedido), env);
     return 'mandou_pedido';
   }
   await responder(telefone, textoAntesDosAudios({ homenageado: pedido.honoreeName }), env);
-  const r = await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, { comIntro: false });
-  // Se os áudios falharam, mandarMusicasComoAnexo já mandou os links com a página do pedido.
-  if (r !== 'anexo_falhou') await responder(telefone, textoDepoisDosAudios({ url: montarLinksDaMusica(pedido).linkEntrega, homenageado: pedido.honoreeName }), env);
+  await mandarMusicasComoAnexo(telefone, pedido, 'audio', env, {
+    comIntro: false,
+    textoDepois: textoDepoisDosAudios({ url: montarLinksDaMusica(pedido).linkEntrega, homenageado: pedido.honoreeName }),
+  });
   return 'mandou_pedido';
 }
 
@@ -436,9 +433,11 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     if (pedidoAnexo) {
       const emAudio = suporte.anexarMusicas === 'audio';
       await responder(telefone, emAudio ? textoAntesDosAudios({ homenageado: pedidoAnexo.honoreeName }) : (suporte.respostaComAnexo || suporte.resposta), env);
-      const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, { comIntro: false });
+      const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, {
+        comIntro: false,
+        textoDepois: emAudio ? textoDepoisDosAudios({ url: montarLinksDaMusica(pedidoAnexo).linkEntrega, homenageado: pedidoAnexo.honoreeName }) : '',
+      });
       if (r === 'anexo_falhou') console.warn('[atendimentoChip] Anexo falhou; os links foram no lugar.');
-      else if (emAudio) await responder(telefone, textoDepoisDosAudios({ url: montarLinksDaMusica(pedidoAnexo).linkEntrega, homenageado: pedidoAnexo.honoreeName }), env);
     } else {
       await responder(telefone, suporte.resposta, env);
     }
