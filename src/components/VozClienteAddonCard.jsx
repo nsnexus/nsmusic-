@@ -113,6 +113,28 @@ export default function VozClienteAddonCard({ orderId, order }) {
   const hasAccess = unlocked || order?.hasCustomVoiceAccess || order?.customVoiceAddonPaid || order?.extras?.customVoiceAddonPaid || order?.extras?.hasCustomVoiceAccess;
   const customerPhone = order?.customerPhone || order?.customer_phone || '';
 
+  // Voz expirada na IA: pede o link de renovação (ler uma frase nova) e abre a página de gravação.
+  const [renovandoVoz, setRenovandoVoz] = useState(false);
+  const renovarVoz = async () => {
+    if (renovandoVoz) return;
+    setRenovandoVoz(true);
+    setErroVoz('');
+    try {
+      const res = await fetch('/api/voice/renovar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Não deu para renovar a voz agora.');
+      if (data.ativa) {
+        setCustomVoiceData((v) => (v ? { ...v, expirada: false } : v));
+        return;
+      }
+      if (data.link) window.location.href = data.link;
+    } catch (e) {
+      setErroVoz(e.message || 'Não deu para renovar a voz agora.');
+    } finally {
+      setRenovandoVoz(false);
+    }
+  };
+
   // Verifica se o cliente já possui voz cadastrada pelo telefone
   useEffect(() => {
     if (!customerPhone) return;
@@ -583,7 +605,23 @@ export default function VozClienteAddonCard({ orderId, order }) {
             </div>
           ) : (
             <div>
-              {customVoiceData ? (
+              {customVoiceData?.expirada ? (
+                <div style={{ marginBottom: '8px' }}>
+                  <p style={{ fontSize: '0.9rem', color: '#92400e', marginBottom: '14px', lineHeight: 1.45 }}>
+                    A sua voz salva (<strong>{customVoiceData.customerName}</strong>) expirou na IA. 😕 Pra usar de novo, é só
+                    ler uma frase curta em voz alta (uns 20 segundos). Quando a voz voltar, a música deste pedido com a sua voz é feita sozinha.
+                  </p>
+                  {erroVoz && <p role="alert" style={{ margin: '0 0 10px', padding: '10px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.9rem', lineHeight: 1.4 }}>{erroVoz}</p>}
+                  <button
+                    type="button"
+                    onClick={renovarVoz}
+                    disabled={renovandoVoz}
+                    style={{ width: '100%', maxWidth: '340px', display: 'block', margin: '0 auto', background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#fff', border: 'none', padding: '14px 20px', borderRadius: '12px', fontWeight: '800', fontSize: '0.95rem', cursor: renovandoVoz ? 'not-allowed' : 'pointer' }}
+                  >
+                    {renovandoVoz ? '⏳ Preparando...' : '🎙️ Renovar minha voz'}
+                  </button>
+                </div>
+              ) : customVoiceData ? (
                 <div style={{ marginBottom: '8px' }}>
                   <p style={{ fontSize: '0.88rem', color: '#92400e', marginBottom: '14px', lineHeight: 1.4 }}>
                     Identificamos o seu timbre de voz salvo (<strong>{customVoiceData.customerName}</strong>).
