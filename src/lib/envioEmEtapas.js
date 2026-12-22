@@ -1,11 +1,10 @@
-// Envio longo pelos chips (músicas em áudio/MP3 + textos), uma música por requisição.
+// Envio longo pelos chips (músicas em áudio/MP3 + textos), com as músicas saindo TODAS JUNTAS.
 //
-// A Cloudflare corta o trabalho em segundo plano uns 30 s depois da resposta. Uma música de 4 min
-// em áudio leva de 10 a 20 s para a Evolution converter e mandar — então a segunda música e o texto
-// final nunca saíam (21/12/2026: cliente recebeu só a 1ª música). Aqui cada requisição manda no
-// máximo UMA música; o resto segue numa requisição nova para o próprio site
-// (/api/whatsapp/frota/continuar/[segredo]), que tem outros ~30 s. É o mesmo truque do número ADM
-// (src/lib/whatsappAdm.js:continuarEmOutraRequisicao).
+// A Cloudflare corta o trabalho em segundo plano uns 30 s depois da resposta, e uma música de 4 min
+// em áudio leva de 10 a 20 s para a Evolution converter e mandar. Uma atrás da outra não cabia: o
+// cliente recebia só a primeira (21 e 22/12/2026). Agora o envio vai para uma requisição nova no
+// próprio site (/api/whatsapp/frota/continuar/[segredo]), com os ~30 s inteiros, e lá as músicas são
+// pedidas à Evolution ao mesmo tempo; os textos saem depois.
 
 import { carregarFrota, responderMidiaPeloChip, responderPeloChip, presencaPeloChip } from './frotaWhatsapp.js';
 import { isAllowedMediaUrl } from './proxyAllowlist.js';
@@ -53,32 +52,48 @@ async function passarAdiante(env, telefone, etapas, reserva, fetchImpl) {
   }
 }
 
+// Intervalo entre os pedidos à Evolution: não espera a música anterior terminar, só mantém a ordem.
+const INTERVALO_ENTRE_MUSICAS_MS = 600;
+
 /**
- * Manda as etapas em ordem. Se uma música falhar, manda o texto `reserva` (os links) uma vez e pula
- * as outras músicas — os textos que vêm depois continuam saindo. Nunca lança.
+ * Manda as etapas: as músicas seguidas saem ao mesmo tempo, os textos na ordem. Se alguma música
+ * falhar, manda o texto `reserva` (os links) uma vez. Nunca lança.
+ *
+ * Com 2 músicas ou mais, passa o envio inteiro para uma requisição nova (`direto: false`); se não der,
+ * manda daqui mesmo.
  *
  * @returns {Promise<{enviadas: number, falhou: boolean, adiante: boolean}>}
  */
-export async function enviarEmEtapas(env, telefone, etapas, { evoBase, reserva = '', fetchImpl = fetch } = {}) {
+export async function enviarEmEtapas(env, telefone, etapas, { evoBase, reserva = '', fetchImpl = fetch, direto = false } = {}) {
   let enviadas = 0;
   let falhou = false;
-  let midiaNestaRequisicao = false;
   const lista = Array.isArray(etapas) ? etapas : [];
+  if (!direto && lista.filter(ehMidia).length > 1 && await passarAdiante(env, telefone, lista, reserva, fetchImpl)) {
+    return { enviadas, falhou, adiante: true };
+  }
+
+  const mandarMidia = async (etapa, ordem) => {
+    try {
+      if (ordem) await dormir(ordem * INTERVALO_ENTRE_MUSICAS_MS);
+      const r = await responderMidiaPeloChip(env, telefone, etapa, { evoBase });
+      if (r?.success) return true;
+      console.warn('[envioEmEtapas] Música não saiu:', r?.error);
+    } catch (e) {
+      console.warn('[envioEmEtapas] Música não saiu:', e?.message);
+    }
+    return false;
+  };
+
   for (let i = 0; i < lista.length; i++) {
     const etapa = lista[i];
     try {
       if (ehMidia(etapa)) {
-        if (falhou) continue;
-        if (midiaNestaRequisicao && await passarAdiante(env, telefone, lista.slice(i), reserva, fetchImpl)) {
-          return { enviadas, falhou, adiante: true };
-        }
-        midiaNestaRequisicao = true;
-        const r = await responderMidiaPeloChip(env, telefone, etapa, { evoBase });
-        if (r?.success) {
-          enviadas += 1;
-        } else {
+        const grupo = [etapa];
+        while (ehMidia(lista[i + 1])) grupo.push(lista[++i]);
+        const resultados = await Promise.all(grupo.map(mandarMidia));
+        enviadas += resultados.filter(Boolean).length;
+        if (resultados.includes(false) && !falhou) {
           falhou = true;
-          console.warn('[envioEmEtapas] Música não saiu:', r?.error);
           if (reserva) await responderPeloChip(env, telefone, reserva, { evoBase });
         }
       } else if (etapa?.tipo === 'texto' && etapa.texto) {
