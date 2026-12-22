@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
-import { obterMetricasDias, somarDias } from '@/lib/metricasDiarias';
+import { obterMetricasDias, inicioDiaUtc, somarDias } from '@/lib/metricasDiarias';
 import { gastoAnunciosComManual } from '@/lib/resumoDia';
 import { fetchMetaHourlySpend, fetchTikTokHourlySpend, roasAcumuladoPorHora } from '@/lib/adsSpendHora';
 import { diaSp } from '@/lib/relogioSp';
@@ -39,16 +39,51 @@ export async function GET(req) {
   if (dias.length === 0) return NextResponse.json({ ok: true, mes, dias: [], hoje: null });
 
   try {
-    const pendentes = [];
-    const [linhas, ads] = await Promise.all([
-      // Hoje vale por 15 min aqui (5 min no resto): o card de ROAS abre junto com "Como está o dia" e
-      // o resumo do mês, e os três recalculando "hoje" ao mesmo tempo sobrecarregavam o banco.
-      obterMetricasDias(supabase, dias, hoje, agora, { maxRecalculos: 4, pendentes, validadeHojeMs: 15 * 60 * 1000 }),
+    const ehMesAtual = mes === hoje.slice(0, 7);
+    const pDeMes = inicioDiaUtc(inicio);
+    const pAteMes = inicioDiaUtc(somarDias(dias[dias.length - 1], 1));
+
+    // Caminho rápido: faturamento diário e horário direto das RPCs em `payments` (23 MB, ~0,5 s),
+    // sem acionar obterMetricasDias() em `orders` (1,16 GB). Cai no modo antigo só se a RPC falhar.
+    const buscarRpc = async () => {
+      if (typeof supabase?.rpc !== 'function') return null;
+      const [diaRes, horaRes] = await Promise.all([
+        supabase.rpc('vendas_por_dia', { p_de: pDeMes, p_ate: pAteMes }, { timeout: 10000 }),
+        ehMesAtual
+          ? supabase.rpc('vendas_por_hora', { p_de: inicioDiaUtc(hoje), p_ate: inicioDiaUtc(somarDias(hoje, 1)) }, { timeout: 10000 })
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+      if (diaRes.error || !Array.isArray(diaRes.data)) return null;
+      const faturamentoPorDia = {};
+      for (const l of diaRes.data) {
+        const d = String(l?.dia || '').slice(0, 10);
+        if (d) faturamentoPorDia[d] = r2(l.faturamento);
+      }
+      const receitaHora = ehMesAtual && !horaRes.error && Array.isArray(horaRes.data) && horaRes.data.length === 24
+        ? horaRes.data.map(Number)
+        : null;
+      return { faturamentoPorDia, receitaHora };
+    };
+
+    const [rpcData, ads, horariaGasto] = await Promise.all([
+      buscarRpc().catch((e) => {
+        console.warn('[roas] RPCs indisponíveis, usando metricas_diarias:', e?.message);
+        return null;
+      }),
       gastoAnunciosComManual(env, supabase, inicio, dias[dias.length - 1]).catch((e) => {
         console.warn('[roas] Gasto com anúncios indisponível:', e?.message);
         return null;
       }),
+      ehMesAtual
+        ? Promise.all([fetchMetaHourlySpend(hoje, env), fetchTikTokHourlySpend(hoje, env)])
+        : Promise.resolve(null),
     ]);
+
+    let linhas = null;
+    const pendentes = [];
+    if (!rpcData || (ehMesAtual && !rpcData.receitaHora)) {
+      linhas = await obterMetricasDias(supabase, dias, hoje, agora, { maxRecalculos: 2, pendentes, validadeHojeMs: 15 * 60 * 1000 });
+    }
 
     const gastoDoDia = (dia) => {
       const meta = Number(ads?.meta?.byDate?.[dia]) || 0;
@@ -57,8 +92,9 @@ export async function GET(req) {
     };
 
     const porDia = dias.map((dia) => {
-      const linha = linhas[dia];
-      const faturamento = linha ? r2(linha.faturamento) : null;
+      const faturamento = rpcData
+        ? (rpcData.faturamentoPorDia[dia] ?? 0)
+        : (linhas?.[dia] ? r2(linhas[dia].faturamento) : null);
       const gasto = ads ? gastoDoDia(dia) : null;
       return {
         dia,
@@ -70,15 +106,16 @@ export async function GET(req) {
 
     // Hoje, hora a hora (só quando o mês pedido é o atual).
     let horaria = null;
-    if (mes === hoje.slice(0, 7) && linhas[hoje]) {
-      const [meta, tiktok] = await Promise.all([fetchMetaHourlySpend(hoje, env), fetchTikTokHourlySpend(hoje, env)]);
+    const receitaHoje = rpcData?.receitaHora || (linhas?.[hoje]?.receita_hora || []).map(Number);
+    if (ehMesAtual && horariaGasto && receitaHoje.length === 24) {
+      const [meta, tiktok] = horariaGasto;
       const gastoHora = Array.from({ length: 24 }, (_, h) => (
         meta.porHora[h] + meta.tributavelPorHora[h] * IMPOSTO_META + tiktok.porHora[h]
       ));
       const horaAtual = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(agora));
       horaria = {
         dia: hoje,
-        horas: roasAcumuladoPorHora((linhas[hoje].receita_hora || []).map(Number), gastoHora, horaAtual),
+        horas: roasAcumuladoPorHora(receitaHoje, gastoHora, horaAtual),
         metaOk: meta.ok,
         tiktokOk: tiktok.ok,
         // Google só tem total diário (manual): fica fora da curva por hora.

@@ -20,17 +20,20 @@ export function somarDias(dia, n) {
   return new Date(new Date(`${dia}T12:00:00-03:00`).getTime() + n * DIA_MS).toISOString().slice(0, 10);
 }
 
+const PAGINA_METRICAS = 500;
+const calculosEmVoo = new Map();
+
 async function paginar(supabase, montar) {
   const out = [];
   let ultimo = null;
   while (true) {
     let q = montar(supabase.from('orders').select(COLUNAS_LEVES_RELATORIO), ultimo);
-    q = q.is('deleted_at', null).order('created_at', { ascending: true }).limit(1000);
+    q = q.is('deleted_at', null).order('created_at', { ascending: true }).limit(PAGINA_METRICAS);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
     if (!data || data.length === 0) break;
     out.push(...data);
-    if (data.length < 1000) break;
+    if (data.length < PAGINA_METRICAS) break;
     ultimo = data[data.length - 1].created_at;
   }
   return out;
@@ -129,9 +132,18 @@ export async function obterMetricasDias(supabase, dias, hoje, agora = new Date()
   // vez de derrubar a rota inteira com 503 (24/11/2026: "Dashboard sempre falha nos dados de hoje").
   // Só propaga o erro quando não há nada guardado para mostrar.
   const novas = [];
+  const calcularComDedup = (d) => {
+    const existente = calculosEmVoo.get(d);
+    if (existente) return existente;
+    const promessa = calcularDia(supabase, d, agora).finally(() => {
+      calculosEmVoo.delete(d);
+    });
+    calculosEmVoo.set(d, promessa);
+    return promessa;
+  };
   for (let i = 0; i < vencidos.length; i += 2) {
     const lote = vencidos.slice(i, i + 2);
-    const resultados = await Promise.allSettled(lote.map((d) => calcularDia(supabase, d, agora)));
+    const resultados = await Promise.allSettled(lote.map((d) => calcularComDedup(d)));
     resultados.forEach((r, j) => {
       const d = lote[j];
       if (r.status === 'fulfilled') {

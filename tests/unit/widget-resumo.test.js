@@ -104,10 +104,10 @@ describe('resumo do dia (mesmas contas do Dashboard)', () => {
     expect(Object.keys(tabela)).toHaveLength(7); // só os 7 dias anteriores
     expect(tabela['2026-11-17']).toBeUndefined();
     const primeira = consultasPedidos;
-    expect(primeira).toBe(7 * 3 + 2); // 7 dias × 3 consultas (A, B, C) + pagos do mês e add-ons (ao vivo)
+    expect(primeira).toBe(7 * 3 + 4); // 7 dias × 3 consultas (A, B, C) + ontem/hoje separados no fallback sem RPC (2 × 2)
 
     await calcularResumoDia({}, new Date(AGORA.getTime() + 6 * 60 * 1000));
-    expect(consultasPedidos).toBe(primeira + 2); // dias fechados não relê; só a consulta ao vivo
+    expect(consultasPedidos).toBe(primeira + 4); // dias fechados não relê; só ontem/hoje ao vivo (fallback sem RPC)
   });
 
   it('sem a tabela, calcula assim mesmo', async () => {
