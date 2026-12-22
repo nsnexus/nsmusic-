@@ -534,7 +534,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     await gravarConversa(supabase, telefone, {});
     const contexto = await carregarContextoDoCliente(telefone, env);
     if (!contexto?.ok || !contexto.temPedido) return passarParaAdm(telefone, env);
-    const nova = await regerarMusica(contexto.pedido, { manterBatida: true }, env);
+    const nova = await regerarMusica(contexto.pedido, { manterBatida: true, registro: { tipo: 'letra', pedido: conversa.pedidoDoCliente || null } }, env);
     if (!nova.ok) return passarParaAdm(telefone, env);
     await responder(telefone, `Mandei pro estúdio! 🎙️ Leva uns 2 a 3 minutinhos.\n\nA versão nova aparece aqui assim que ficar pronta:\n${contexto.resumo.linkEntrega}`, env);
     return 'regravou_letra';
@@ -685,7 +685,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
       await responder(telefone, suporte.resposta, env);
     }
     const manter = conversa.pedidoId ? { pedidoId: conversa.pedidoId } : {};
-    await gravarConversa(supabase, telefone, suporte.aguardando ? { ...manter, aguardando: suporte.aguardando, em: new Date().toISOString() } : manter);
+    await gravarConversa(supabase, telefone, suporte.aguardando ? { ...manter, aguardando: suporte.aguardando, em: new Date().toISOString(), ...(suporte.pedidoDoCliente ? { pedidoDoCliente: suporte.pedidoDoCliente } : {}) } : manter);
     return 'respondeu';
   }
 

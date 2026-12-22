@@ -12,6 +12,7 @@ import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
+import OrigemVersao from '@/components/admin/OrigemVersao';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
@@ -1567,6 +1568,8 @@ export default function OrderDetailsAdmin() {
                             )}
                           </div>
 
+                          <OrigemVersao orderId={order.id || orderId} origem={ver.origem} />
+
                           {/* Prompt de Estilo / Tags da versão */}
                           {(ver.tags || ver.sunoPrompt) && (
                             <div style={{ marginBottom: '10px', fontSize: '0.75rem', background: isCurrentActive ? '#ffffff' : '#f8fafc', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
@@ -1599,7 +1602,8 @@ export default function OrderDetailsAdmin() {
                                     type="button"
                                     onClick={() => {
                                       setLyrics(ver.lyrics);
-                                      alert('Letra desta versão copiada para o campo de edição do pedido!');
+                                      marcar('lyrics');
+                                      alert('Letra desta versão colocada no pedido. Toque em Salvar para confirmar.');
                                     }}
                                     style={{ background: 'none', border: 'none', color: '#059669', fontSize: '0.72rem', fontWeight: 'bold', cursor: 'pointer', padding: 0 }}
                                   >

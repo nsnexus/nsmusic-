@@ -53,7 +53,7 @@ export async function gerarPagosSemMusica(env, supabase, { regerar, avisar } = {
 
   const fazerRegeracao = regerar || (async (pedido) => {
     const { regerarMusica } = await import('./agentTools.js');
-    return regerarMusica(pedido, { pago: true }, env);
+    return regerarMusica(pedido, { pago: true, registro: { por: 'auto', tipo: 'pago_sem_musica' } }, env);
   });
   const fazerAviso = avisar || (async (texto) => {
     const { sendWApiTextMessage } = await import('./whatsapp.js');

@@ -3,6 +3,7 @@ import { getRequestContext } from '@cloudflare/next-on-pages';
 import { findOrderByIdOrNumber } from '@/lib/orderLookup';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { buildOrderAudioHistory } from '@/lib/audioHistory';
+import { origemDaVersao } from '@/lib/origemVersao';
 import { requireAdmin } from '@/lib/auth';
 import { assinaturaAudio } from '@/lib/assinaturaAudio';
 import { estaGravando, puxarResultadoDaGeracao } from '@/lib/puxarGeracao';
@@ -39,6 +40,7 @@ export async function GET(req, { params }) {
     // somavam 20-28 s e a página de entrega desistia (20/11/2026).
     const pedidoBase = { ...order };
 
+    const refeitas = {}; // nova tarefa → tarefa que falhou (para saber quem pediu a versão)
     const historicoPromise = (async () => {
     try {
       const supabase = getSupabaseEdge(env);
@@ -46,12 +48,12 @@ export async function GET(req, { params }) {
       if (supabase && order.id) {
         const { data } = await supabase
           .from('suno_tasks')
-          .select('id, order_id, status, provider, created_at, result')
+          .select('id, order_id, status, provider, created_at, result, retry_task_id')
           .eq('order_id', order.id)
-          .eq('status', 'COMPLETED')
           .order('created_at', { ascending: false });
         if (Array.isArray(data)) {
-          tasks = data;
+          for (const t of data) if (t.retry_task_id) refeitas[t.retry_task_id] = t.id;
+          tasks = data.filter((t) => t.status === 'COMPLETED');
         }
       }
       return buildOrderAudioHistory(pedidoBase, tasks);
@@ -187,6 +189,17 @@ export async function GET(req, { params }) {
 
     const [audioHistory, isAdmin] = await Promise.all([historicoPromise, adminPromise, vinculadoPromise]);
     order.audioHistory = audioHistory;
+
+    if (isAdmin) {
+      order.audioHistory = audioHistory.map((v) => ({ ...v, origem: origemDaVersao(v, order, refeitas) }));
+    } else {
+      // Quem pediu cada versão e o texto do cliente são só para o painel.
+      delete order.geracoesRegistradas;
+      if (order.extras?.geracoesRegistradas) {
+        const { geracoesRegistradas: _interno, ...resto } = order.extras;
+        order.extras = resto;
+      }
+    }
 
     const safeOrder = isAdmin ? order : sanitizeOrderForResponse(order);
 
