@@ -4,26 +4,29 @@ export const runtime = 'edge';
 
 import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
+import { montarAlteracoes } from '@/lib/alteracoesDoPedido';
 import { onAuthStateChanged, auth, getAdminAuthToken } from '@/lib/authClient';
 import { explicarFalhaGeracao } from '@/lib/motivoFalhaGeracao';
-import MusicaManual from '@/components/admin/MusicaManual';
-import PuxarMusica from '@/components/admin/PuxarMusica';
 import { formatToWhatsAppNumber } from '@/lib/whatsappTemplates';
 import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
+import OrigemVersao from '@/components/admin/OrigemVersao';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
-import EnviarMusicasAoCliente from '@/components/admin/EnviarMusicasAoCliente';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
-import OrderWhatsAppFeedbackCard from '@/components/admin/OrderWhatsAppFeedbackCard';
 import { getOrderPlatform, PLATFORMS } from '@/lib/trafficSource';
 import { isStripePayment, calculateStripeFee, calculateStripeNet, getPayoutStatus } from '@/lib/paymentFees';
 import { isUSOrder } from '@/lib/country';
-import BonusOrderManager from '@/components/admin/BonusOrderManager';
 import Link from 'next/link';
-import Image from 'next/image';
+import dynamic from 'next/dynamic';
+
+// Ferramentas de uso raro: o código só baixa quando a seção é aberta.
+const BonusOrderManager = dynamic(() => import('@/components/admin/BonusOrderManager'));
+const EnviarMusicasAoCliente = dynamic(() => import('@/components/admin/EnviarMusicasAoCliente'));
+const MusicaManual = dynamic(() => import('@/components/admin/MusicaManual'));
+const PuxarMusica = dynamic(() => import('@/components/admin/PuxarMusica'));
 
 export default function OrderDetailsAdmin() {
   const [user, setUser] = useState(null);
@@ -32,6 +35,11 @@ export default function OrderDetailsAdmin() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const [erroCarga, setErroCarga] = useState('');
+  // Campos que o admin mexeu. Só eles vão no "Salvar": mandar o formulário inteiro devolvia o pedido
+  // para a música de quando a página foi aberta se uma versão nova chegasse no meio (21/12/2026).
+  const [editados, setEditados] = useState(() => new Set());
+  const marcar = (campo) => setEditados((antes) => (antes.has(campo) ? antes : new Set(antes).add(campo)));
   // Editable fields
   const [customerName, setCustomerName] = useState('');
   const [honoreeName, setHonoreeName] = useState('');
@@ -39,9 +47,7 @@ export default function OrderDetailsAdmin() {
   const [lyrics, setLyrics] = useState('');
   const [audioUrl, setAudioUrl] = useState('');
   const [audioUrl2, setAudioUrl2] = useState('');
-  const [wavUrl, setWavUrl] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
-  const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('PENDENTE');
   const [hasVideoAccess, setHasVideoAccess] = useState(false);
   // Liberação manual dos outros add-ons (cortesia/suporte) — mesmo padrão do vídeo, pedido
@@ -60,7 +66,6 @@ export default function OrderDetailsAdmin() {
   const [copiedImpactLink, setCopiedImpactLink] = useState(false);
   const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [copiedTags, setCopiedTags] = useState(false);
-  const [copiedBonus, setCopiedBonus] = useState('');
 
   const [sunoPrompt, setSunoPrompt] = useState('');
   const [useCustomVoice, setUseCustomVoice] = useState(false);
@@ -147,6 +152,8 @@ export default function OrderDetailsAdmin() {
       }
 
       if (data) {
+        setErroCarga('');
+        setEditados(new Set());
         setOrder(data);
         setOrderUserId(data.userId || data.user_id || null);
         setCustomerName(data.customerName || data.customer_name || '');
@@ -178,9 +185,7 @@ export default function OrderDetailsAdmin() {
         }
         setAudioUrl(initialAudio1);
         setAudioUrl2(initialAudio2);
-        setWavUrl(data.wavFiles?.[0] || data.wavUrl || '');
         setVideoUrl(data.videoFile || data.videoUrl || '');
-        setQrCodeUrl(data.qrCodeFile || data.qrCodeUrl || '');
         setLyrics(data.lyrics || data.sunoTracks?.[0]?.prompt || '');
         // Achado 04/09/2026: `value={sunoPrompt || getSunoStylePrompt()}` no input fazia o campo
         // "voltar pro que estava" sempre que ficava vazio no meio de uma edição (selecionar tudo e
@@ -199,21 +204,13 @@ export default function OrderDetailsAdmin() {
         if (Array.isArray(data.audioHistory)) {
           setAudioHistory(data.audioHistory);
         }
-      } else {
-        setOrder({
-          orderNumber: orderId,
-          customerName: 'Cliente',
-          customerPhone: '',
-          honoreeName: 'Homenageado',
-          occasion: 'Especial',
-          musicStyle: 'Pop',
-          total: 9.99,
-          paymentStatus: 'PAGAMENTO_APROVADO',
-          productionStatus: 'EM_PRODUCAO'
-        });
+      } else if (res.status !== 404) {
+        // Antes mostrava um pedido inventado ("Cliente", pago) e deixava salvar por cima do real.
+        setErroCarga('Não consegui abrir o pedido agora. O servidor pode estar lento.');
       }
     } catch (err) {
       console.error("Erro ao buscar pedido:", err);
+      setErroCarga('Não consegui abrir o pedido agora. Confira a internet e tente de novo.');
     } finally {
       setLoading(false);
     }
@@ -222,7 +219,6 @@ export default function OrderDetailsAdmin() {
   useEffect(() => {
     if (!user || !orderId) return;
     fetchOrder();
-    fetchAccounts();
   }, [user, orderId]);
 
   const fetchAccounts = async () => {
@@ -308,98 +304,41 @@ export default function OrderDetailsAdmin() {
     }
   };
 
-  const handleSaveOrder = async (e) => {
-    if (e && typeof e.preventDefault === 'function') {
-      e.preventDefault();
-    }
+  const handleSaveOrder = async (extra = {}) => {
     setUpdating(true);
     setSuccessMsg('');
-
-    const isProxyUrl = (u) => typeof u === 'string' && u.includes('/api/audio/proxy');
-    const safeAudioUrl = isProxyUrl(audioUrl) ? (order?.audioUrl && !isProxyUrl(order.audioUrl) ? order.audioUrl : '') : audioUrl;
-    const safeAudioUrl2 = isProxyUrl(audioUrl2) ? (order?.audioFiles?.[1] && !isProxyUrl(order.audioFiles[1]) ? order.audioFiles[1] : '') : audioUrl2;
-    const safeAudioFiles = [safeAudioUrl, safeAudioUrl2].filter(Boolean);
-
-    const updatePayload = {
-      orderId,
-      customerName,
-      honoreeName,
-      productionStatus,
-      paymentStatus,
-      hasVideoAccess,
-      videoAddonPaid: hasVideoAccess,
-      hasPlaybackAccess,
-      playbackAddonPaid: hasPlaybackAccess,
-      hasCartaAccess,
-      cartaAddonPaid: hasCartaAccess,
-      hasRetrospectivaAccess,
-      retrospectivaAddonPaid: hasRetrospectivaAccess,
-      hasKaraokeAccess,
-      karaokeAddonPaid: hasKaraokeAccess,
-      hasCustomVoiceAccess,
-      customVoiceAddonPaid: hasCustomVoiceAccess,
-      lyrics,
-      audioUrl: safeAudioUrl,
-      audioFiles: safeAudioFiles,
-      audioHistory: audioHistory || [],
-      wavUrl,
-      wavFiles: wavUrl ? [wavUrl] : [],
-      videoFile: videoUrl,
-      videoUrl: videoUrl,
-      qrCodeFile: qrCodeUrl,
-      sunoPrompt,
-      updatedAt: new Date().toISOString()
+    const mudancas = {
+      ...montarAlteracoes(editados, {
+        customerName, honoreeName, productionStatus, paymentStatus, lyrics, sunoPrompt, videoUrl, audioUrl, audioUrl2,
+        hasVideoAccess, hasPlaybackAccess, hasCartaAccess, hasRetrospectivaAccess, hasKaraokeAccess, hasCustomVoiceAccess,
+      }),
+      ...extra,
     };
-
     try {
       const token = await getAdminAuthToken();
       const res = await fetch('/api/orders/update', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify(updatePayload)
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ orderId, ...mudancas })
       });
-      if (!res.ok) {
-        throw new Error('Falha ao atualizar pedido via API');
-      }
-      setOrder(prev => ({
-        ...prev,
-        customerName,
-        honoreeName,
-        productionStatus,
-        paymentStatus,
-        hasVideoAccess,
-        videoAddonPaid: hasVideoAccess,
-        hasPlaybackAccess,
-        playbackAddonPaid: hasPlaybackAccess,
-        hasCartaAccess,
-        cartaAddonPaid: hasCartaAccess,
-        hasRetrospectivaAccess,
-        retrospectivaAddonPaid: hasRetrospectivaAccess,
-        hasKaraokeAccess,
-        karaokeAddonPaid: hasKaraokeAccess,
-        hasCustomVoiceAccess,
-        customVoiceAddonPaid: hasCustomVoiceAccess,
-        lyrics,
-        audioUrl,
-        audioFiles: [audioUrl, audioUrl2].filter(Boolean),
-        audioHistory,
-        wavUrl,
-        videoFile: videoUrl,
-        qrCodeFile: qrCodeUrl,
-        sunoPrompt
-      }));
-      setSuccessMsg('✅ Pedido atualizado com sucesso no banco de dados!');
-      setTimeout(() => setSuccessMsg(''), 4000);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setOrder(prev => ({ ...prev, ...mudancas }));
+      if (extra.paymentStatus) setPaymentStatus(extra.paymentStatus);
+      setEditados(new Set());
+      setSuccessMsg('✓ Salvo');
+      setTimeout(() => setSuccessMsg(''), 3000);
     } catch (err) {
       console.error(err);
-      setSuccessMsg('❌ Erro ao salvar dados no banco.');
-      setTimeout(() => setSuccessMsg(''), 4000);
+      setSuccessMsg('❌ Não salvou. Tente de novo.');
+      setTimeout(() => setSuccessMsg(''), 6000);
     } finally {
       setUpdating(false);
     }
+  };
+
+  const handleLiberarPedido = () => {
+    if (!window.confirm('Liberar este pedido como pago? O cliente passa a ouvir e baixar as músicas completas.')) return;
+    handleSaveOrder({ paymentStatus: 'PAGAMENTO_APROVADO' });
   };
 
   // Reenvia a notificação de "pagamento aprovado" — necessário quando o status é aprovado manualmente
@@ -763,6 +702,7 @@ export default function OrderDetailsAdmin() {
   // vocal" e deixava "woman singing" — e a música continuava saindo feminina (07/12/2026).
   const setVoiceTag = (type) => {
     setSunoPrompt(trocarVozNasTags(sunoPrompt || getSunoStylePrompt(), type));
+    marcar('sunoPrompt');
   };
 
   const pedidoTemVoz = Boolean(order?.customVoiceId || order?.isCustomVoice || order?.extras?.customVoiceId || order?.extras?.isCustomVoice);
@@ -998,7 +938,7 @@ export default function OrderDetailsAdmin() {
     const tagsFinal = sunoPrompt || getSunoStylePrompt();
     try {
       const token = await getAdminAuthToken();
-      await fetch('/api/orders/update', {
+      const salvou = await fetch('/api/orders/update', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1007,10 +947,13 @@ export default function OrderDetailsAdmin() {
         body: JSON.stringify({
           orderId,
           sunoPrompt: tagsFinal,
+          // A letra editada só era salva pelo botão Salvar: gerava com a nova e o pedido ficava com a velha.
+          ...(editados.has('lyrics') ? { lyrics } : {}),
           productionStatus: 'GERANDO_AUDIO'
         })
       });
       setProductionStatus('GERANDO_AUDIO');
+      if (salvou.ok) setEditados((antes) => new Set([...antes].filter((c) => c !== 'lyrics' && c !== 'sunoPrompt')));
     } catch (err) {
       console.warn('Falha ao salvar o prompt de estilo antes de gerar:', err.message);
     }
@@ -1146,13 +1089,6 @@ export default function OrderDetailsAdmin() {
     }, 5000);
   };
 
-  const copyToClipboard = (text, alertMsg) => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      alert(alertMsg);
-    }
-  };
-
   if (checkingAuth || loading) {
     return (
       <div style={styles.loadingWrapper}>
@@ -1165,7 +1101,8 @@ export default function OrderDetailsAdmin() {
     return (
       <div style={styles.wrapper}>
         <div className="container" style={{ padding: '60px 20px', textAlign: 'center' }}>
-          <h2 style={{ color: '#0f172a' }}>Pedido não encontrado</h2>
+          <h2 style={{ color: '#0f172a' }}>{erroCarga || 'Pedido não encontrado'}</h2>
+          {erroCarga && <button type="button" onClick={() => { setLoading(true); fetchOrder(); }} style={{ ...styles.acao, margin: '16px 16px 0 0' }}>Tentar de novo</button>}
           <Link href="/admin" style={{ color: '#7c3aed', fontWeight: 'bold', marginTop: '16px', display: 'inline-block' }}>
             ← Voltar ao painel admin
           </Link>
@@ -1174,67 +1111,744 @@ export default function OrderDetailsAdmin() {
     );
   }
 
+  const ehBonus = Boolean(order.isSecondGeneration || order.parentOrderId || order.origem === 'segunda_geracao' || order.paidSku === 'segunda_geracao_bonus');
+  const pago = order.paymentStatus === 'PAGAMENTO_APROVADO' || order.paymentStatus === 'PAGO';
+  const paiId = order.parentOrderId || order.relatedOrder?.id;
+  const bonus = ehBonus ? null : order.secondGeneration;
+  const temAlteracao = editados.size > 0;
+  const pacotes = [
+    ['hasVideoAccess', '🎬 Vídeo', hasVideoAccess, setHasVideoAccess],
+    ['hasKaraokeAccess', '🎤 Karaokê', hasKaraokeAccess, setHasKaraokeAccess],
+    ['hasPlaybackAccess', '🎧 Playback', hasPlaybackAccess, setHasPlaybackAccess],
+    ['hasCartaAccess', '💌 Carta', hasCartaAccess, setHasCartaAccess],
+    ['hasRetrospectivaAccess', '📖 Retrospectiva', hasRetrospectivaAccess, setHasRetrospectivaAccess],
+    ['hasCustomVoiceAccess', '🎙️ Minha voz', hasCustomVoiceAccess, setHasCustomVoiceAccess],
+  ];
+  const detalhes = [
+    ['Ocasião', order.occasion], ['Relação', order.relationship], ['Ritmo', order.musicStyle], ['Clima', order.musicMood],
+    ['Qualidades', order.qualities], ['Frase obrigatória', order.requiredPhrase], ['Assuntos proibidos', order.forbiddenSubjects],
+    ['História', order.story], ['Momentos marcantes', order.importantMoments],
+  ].filter(([, v]) => v);
+
   return (
-    <div className="admin-order-page-wrapper" style={styles.wrapper}>
-      {/* Header Tema Claro */}
+    <div className="admin-order-page-wrapper" style={{ ...styles.wrapper, paddingBottom: '88px' }}>
       <header style={styles.header}>
         <div style={styles.headerContainer}>
-          <div style={styles.logo}>
-            <Image src="/logo.png" alt="NSMusic" width={36} height={36} style={{ height: '36px', width: 'auto' }} priority />
-            <span style={{ fontSize: '0.9rem', color: '#0f172a', fontWeight: '800', textTransform: 'uppercase' }}>Gerenciar Pedido</span>
-          </div>
-          <Link href="/admin" style={styles.backLink}>
-            ← Voltar ao Painel
-          </Link>
+          <Link href="/admin" style={styles.backLink}>← Painel</Link>
+          <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '700' }}>{order.orderNumber || orderId}</span>
         </div>
       </header>
 
-      <main style={{ flex: 1, padding: '32px 0', width: '100%', maxWidth: '100vw', boxSizing: 'border-box' }}>
+      <main style={{ flex: 1, padding: '16px 0', width: '100%', boxSizing: 'border-box' }}>
         <div className="container" style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 20px', width: '100%', boxSizing: 'border-box' }}>
-          
-          <div style={styles.titleRow}>
-            <div>
-              <h1 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <span>Pedido {order.orderNumber || orderId}</span>
-                {isUSOrder(order) ? (
-                  <span style={{
-                    fontSize: '0.85rem',
-                    fontWeight: '800',
-                    backgroundColor: '#eff6ff',
-                    color: '#1d4ed8',
-                    border: '1px solid #bfdbfe',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}>
-                    🇺🇸 Estados Unidos (Dólar USD)
-                  </span>
-                ) : (
-                  <span style={{
-                    fontSize: '0.85rem',
-                    fontWeight: '800',
-                    backgroundColor: '#f0fdf4',
-                    color: '#166534',
-                    border: '1px solid #bbf7d0',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}>
-                    🇧🇷 Brasil (Real BRL)
-                  </span>
-                )}
-              </h1>
-              <p style={{ color: '#475569', fontSize: '0.95rem', marginTop: '4px', fontWeight: '500' }}>
-                Cliente: <strong style={{ color: '#0f172a' }}>{order.customerName}</strong> ({order.customerEmail || 'Sem e-mail'}) • <EditarTelefoneCliente orderId={orderId} telefone={order.customerPhone} onSalvo={(novo) => setOrder(prev => ({ ...prev, customerPhone: novo }))} />
-              </p>
 
-              {/* Card de Vínculo de Conta de Usuário (recolhido: uso raro) */}
-              <details style={{ marginTop: '10px' }}>
-                <summary style={{ cursor: 'pointer', fontSize: '0.85rem', fontWeight: 700, color: '#475569' }}>Conta vinculada e rastreio</summary>
+          {/* Quem é, situação e a página do cliente */}
+          <section className="admin-card-responsive" style={styles.card}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '800', color: '#0f172a' }}>{order.honoreeName || 'Sem nome'}</h1>
+              <span role="status" style={{ ...styles.selo, background: pago ? '#dcfce7' : '#fef3c7', color: pago ? '#166534' : '#92400e' }}>{pago ? '✓ Pago' : 'Não pago'}</span>
+              {ehBonus && <span style={{ ...styles.selo, background: '#dbeafe', color: '#1e40af' }}>Música bônus</span>}
+              {isUSOrder(order) && <span style={{ ...styles.selo, background: '#eff6ff', color: '#1d4ed8' }}>🇺🇸 EUA</span>}
+            </div>
+            <p style={{ margin: '6px 0 0', color: '#475569', fontSize: '0.92rem' }}>
+              {order.customerName || 'Cliente'} • <EditarTelefoneCliente orderId={orderId} telefone={order.customerPhone} onSalvo={(novo) => setOrder(prev => ({ ...prev, customerPhone: novo }))} />
+            </p>
+            <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: order.previewListenedAt ? '#15803d' : '#64748b' }}>
+              {order.previewListenedAt ? `🎧 Ouviu a prévia em ${new Date(order.previewListenedAt).toLocaleString('pt-BR')}` : hasPreviewTrackingData(order) ? 'Ainda não ouviu a prévia' : ''}
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px', marginTop: '14px' }}>
+              <a href={`/entrega?orderId=${orderId}`} target="_blank" rel="noopener noreferrer" style={{ ...styles.acao, ...styles.acaoForte }}>Abrir página do cliente</a>
+              <button type="button" onClick={handleCopyClientLink} style={styles.acao}>{copiedClientLink ? '✓ Link copiado' : 'Copiar link da página'}</button>
+              {order.customerPhone && (
+                <a href={`https://wa.me/${formatToWhatsAppNumber(order.customerPhone)}`} target="_blank" rel="noopener noreferrer" style={styles.acao}>Abrir WhatsApp</a>
+              )}
+              {ehBonus && paiId && <Link href={`/admin/pedidos/${paiId}`} style={styles.acao}>Abrir pedido principal</Link>}
+              {bonus?.id && <Link href={`/admin/pedidos/${bonus.id}`} style={styles.acao}>Abrir música bônus</Link>}
+            </div>
+          </section>
+
+          <div className="admin-order-grid-enxuto">
+            <div>
+              <section className="admin-card-responsive" style={styles.card}>
+                <h2 style={styles.cardTitle}>Liberar pedido e pacotes</h2>
+                {!pago && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginBottom: '14px' }}>
+                    <button type="button" onClick={handleLiberarPedido} disabled={updating} style={{ ...styles.acao, background: '#166534', borderColor: '#166534', color: '#fff' }}>Liberar pedido</button>
+                    <button type="button" onClick={handleCheckPaymentNow} disabled={checkingPayment} style={styles.acao}>{checkingPayment ? 'Consultando…' : 'Conferir pagamento na Efí'}</button>
+                  </div>
+                )}
+                {checkPaymentMsg && <p role="status" style={styles.aviso}>{checkPaymentMsg}</p>}
+                <div role="group" aria-label="Pacotes liberados" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: '8px' }}>
+                  {pacotes.map(([campo, rotulo, ligado, mudar]) => (
+                    <button key={campo} type="button" aria-pressed={ligado} onClick={() => { mudar(!ligado); marcar(campo); }}
+                      style={{ ...styles.acao, justifyContent: 'space-between', background: ligado ? '#dcfce7' : '#fff', borderColor: ligado ? '#86efac' : '#cbd5e1', color: ligado ? '#166534' : '#334155' }}>
+                      <span>{rotulo}</span><span aria-hidden="true">{ligado ? '✓' : '+'}</span>
+                    </button>
+                  ))}
+                </div>
+                <p style={{ margin: '10px 0 0', fontSize: '0.8rem', color: '#64748b' }}>Toque para liberar ou tirar e depois em Salvar.</p>
+                {pago && (
+                  <div style={{ marginTop: '14px' }}>
+                    <button type="button" onClick={handleNotifyPayment} disabled={notifying || notifyCooldown > 0} style={{ ...styles.acao, width: '100%' }}>
+                      {notifying ? 'Enviando…' : notifyCooldown > 0 ? `Aguarde ${notifyCooldown}s` : 'Avisar o cliente que está liberado'}
+                    </button>
+                    {notifyMsg && <p role="status" style={styles.aviso}>{notifyMsg}</p>}
+                  </div>
+                )}
+              </section>
+
+              <section id="card-suno" className="admin-card-responsive" style={styles.card}>
+                <h2 style={styles.cardTitle}>Letra e tags</h2>
+                <div style={styles.formGroup}>
+                  <div style={styles.linhaRotulo}>
+                    <label htmlFor="pedido-letra" style={{ ...styles.label, margin: 0 }}>Letra</label>
+                    <button type="button" onClick={handleCopyLyrics} style={styles.copiar}>{copiedLyrics ? '✓ Copiada' : 'Copiar'}</button>
+                  </div>
+                  <textarea id="pedido-letra" value={lyrics} onChange={(e) => { setLyrics(e.target.value); marcar('lyrics'); }} rows={12} style={styles.textarea} />
+                </div>
+                <div style={styles.formGroup}>
+                  <div style={styles.linhaRotulo}>
+                    <label htmlFor="pedido-tags" style={{ ...styles.label, margin: 0 }}>Tags</label>
+                    <button type="button" onClick={handleCopyTags} style={styles.copiar}>{copiedTags ? '✓ Copiadas' : 'Copiar'}</button>
+                  </div>
+                  <textarea id="pedido-tags" value={sunoPrompt} onChange={(e) => { setSunoPrompt(e.target.value); marcar('sunoPrompt'); }} rows={4} style={{ ...styles.textarea, lineHeight: 1.45, fontFamily: 'inherit' }} />
+                </div>
+                {/* Seletores rápidos de tipo de voz para o prompt */}
+                <div style={{ marginBottom: '16px' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '6px' }}>
+                    🎤 Tipo de Voz no Prompt (Tags):
+                  </span>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceTag('masculina')}
+                      style={{
+                        fontSize: '0.75rem',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                        background: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '#eff6ff' : '#ffffff',
+                        color: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '#1d4ed8' : '#334155',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                      title="Força voz masculina no Suno (male lead vocal)"
+                    >
+                      👨 Masculina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceTag('feminina')}
+                      style={{
+                        fontSize: '0.75rem',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '1.5px solid #db2777' : '1px solid #cbd5e1',
+                        background: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '#fdf2f8' : '#ffffff',
+                        color: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '#be185d' : '#334155',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                      title="Força voz feminina no Suno (female lead vocal)"
+                    >
+                      👩 Feminina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceTag('dueto')}
+                      style={{
+                        fontSize: '0.75rem',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: vozAtualTags.dueto ? '1.5px solid #7c3aed' : '1px solid #cbd5e1',
+                        background: vozAtualTags.dueto ? '#f5f3ff' : '#ffffff',
+                        color: vozAtualTags.dueto ? '#6d28d9' : '#334155',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                      title="Força dueto masculino e feminino no Suno"
+                    >
+                      👫 Dueto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceTag('nenhuma')}
+                      style={{
+                        fontSize: '0.75rem',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        background: '#f8fafc',
+                        color: '#64748b',
+                        fontWeight: '600',
+                        cursor: 'pointer'
+                      }}
+                      title="Remove a especificação de gênero da voz e deixa a IA decidir"
+                    >
+                      🚫 Sem preferência
+                    </button>
+                  </div>
+                  {vozAtualTags.conflito && (
+                    <p role="alert" style={{ margin: '8px 0 0', padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1.5px solid #fca5a5', color: '#b91c1c', fontSize: '0.8rem', fontWeight: '700' }}>
+                      ⚠️ As tags pedem voz masculina E feminina ao mesmo tempo. Clique em Masculina ou Feminina para deixar só uma.
+                    </p>
+                  )}
+                </div>
+
+                {/* Cliente tem voz clonada em outro pedido/cadastro, mas este pedido não: oferecer vincular */}
+                {!pedidoTemVoz && vozDisponivel && (
+                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', background: '#fefce8', border: '1.5px solid #fde68a' }}>
+                    <p style={{ margin: '0 0 8px', fontSize: '0.84rem', fontWeight: '700', color: '#854d0e' }}>
+                      🎙️ Esta cliente tem voz clonada ({vozDisponivel.origem}), mas este pedido está sem ela.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleAttachCustomVoice}
+                      disabled={vinculandoVoz}
+                      style={{ fontSize: '0.82rem', padding: '8px 12px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: '700', cursor: vinculandoVoz ? 'wait' : 'pointer' }}
+                    >
+                      {vinculandoVoz ? 'Vinculando…' : 'Usar a voz dela neste pedido'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Se o pedido possui Voz Clonada (Minha Voz) */}
+                {Boolean(order?.customVoiceId || order?.isCustomVoice || order?.extras?.customVoiceId || order?.extras?.isCustomVoice) && (
+                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', background: useCustomVoice ? '#f5f3ff' : '#f8fafc', border: `1.5px solid ${useCustomVoice ? '#c4b5fd' : '#cbd5e1'}` }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: '700', color: useCustomVoice ? '#6d28d9' : '#475569', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={useCustomVoice}
+                          onChange={(e) => { setUseCustomVoice(e.target.checked); setKieVoiceDiagnostic(null); }}
+                          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                        />
+                        🎙️ Usar Voz Clonada da Cliente nesta geração
+                      </label>
+                      <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: '4px', background: useCustomVoice ? '#ede9fe' : '#e2e8f0', color: useCustomVoice ? '#5b21b6' : '#64748b', fontWeight: '700' }}>
+                        {useCustomVoice ? 'Clonagem Ativa' : 'Voz Padrão Ativa'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', gap: '8px', flexWrap: 'wrap' }}>
+                      <p style={{ margin: 0, fontSize: '0.76rem', color: useCustomVoice ? '#7c3aed' : '#059669', fontWeight: '600' }}>
+                        {useCustomVoice
+                          ? `Usando timbre clonado (Persona ID: ${order?.customVoiceId || order?.extras?.customVoiceId || 'Vinculada'}). Desmarque para gerar com voz padrão.`
+                          : '✓ A próxima geração usará vozes normais do Suno (sem o timbre da cliente).'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleDetachCustomVoice}
+                        style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.74rem', fontWeight: '700', textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+                      >
+                        Desvincular voz permanentemente
+                      </button>
+                    </div>
+                    <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #ddd6fe' }}>
+                      <button
+                        type="button"
+                        onClick={handleDiagnoseKieVoice}
+                        disabled={checkingKieVoice || generatingSuno}
+                        style={{ padding: '10px 12px', border: '1px solid #8b5cf6', borderRadius: '8px', fontWeight: 800, background: '#fff', color: '#6d28d9', cursor: checkingKieVoice ? 'wait' : 'pointer', width: '100%' }}
+                      >
+                        {checkingKieVoice ? '🔎 Consultando a KIE...' : '🔎 Verificar voz diretamente na KIE (grátis)'}
+                      </button>
+                      {kieVoiceDiagnostic && (
+                        <div role="status" style={{ marginTop: '10px', padding: '10px', borderRadius: '8px', fontSize: '0.78rem', lineHeight: 1.55, background: kieVoiceDiagnostic.error || !kieVoiceDiagnostic.voiceAvailable || !kieVoiceDiagnostic.willUseClonedVoice ? '#fff7ed' : '#ecfdf5', color: '#334155', border: '1px solid #cbd5e1' }}>
+                          {kieVoiceDiagnostic.error ? (
+                            <strong>⚠️ {kieVoiceDiagnostic.error}</strong>
+                          ) : (<>
+                            <strong>
+                              {kieVoiceDiagnostic.voiceAvailable ? '✅ Voice ID disponível na KIE.' : '❌ Voice ID indisponível na KIE.'}
+                            </strong>
+                            <div>{kieVoiceDiagnostic.message}</div>
+                            <div style={{ marginTop: '6px' }}>
+                              {kieVoiceDiagnostic.willUseClonedVoice
+                                ? '✅ O pedido está configurado para enviar a voz clonada.'
+                                : `⚠️ ${kieVoiceDiagnostic.reason}`}
+                            </div>
+                            {kieVoiceDiagnostic.voiceIdSuffix && <div>Identificador final: ...{kieVoiceDiagnostic.voiceIdSuffix}</div>}
+                            {kieVoiceDiagnostic.investigacao && (
+                              <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
+                                {kieVoiceDiagnostic.investigacao.expirada && (
+                                  <div style={{ marginBottom: '8px', padding: '8px', borderRadius: '8px', background: '#fef3c7', border: '1px solid #f59e0b' }}>
+                                    <strong>⏳ A voz deste cliente expirou na Kie.</strong>
+                                    <div>Não adianta gerar: o cliente precisa renovar a voz lendo uma frase curta (a amostra que ele já gravou é aproveitada).</div>
+                                    <button type="button" onClick={handleRenovarVoz} disabled={checkingKieVoice || renovandoVoz}
+                                      style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#d97706', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
+                                      {renovandoVoz ? 'Criando link…' : '🔄 Renovar voz (mandar link ao cliente)'}
+                                    </button>
+                                    {linkRenovacao && (
+                                      <div style={{ marginTop: '6px', wordBreak: 'break-all' }}>
+                                        Link: <a href={linkRenovacao} target="_blank" rel="noopener noreferrer">{linkRenovacao}</a>
+                                        <div>Quando o cliente ler a frase, a música com a voz dele é gerada sozinha.</div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                                {kieVoiceDiagnostic.investigacao.expirada ? null : kieVoiceDiagnostic.investigacao.idCorreto ? (<>
+                                  <strong>🔧 A Kie devolveu outro ID para esta voz, e ele está disponível: ...{kieVoiceDiagnostic.investigacao.idCorreto.slice(-8)}</strong>
+                                  <button type="button" onClick={() => handleCorrigirVozKie(kieVoiceDiagnostic.investigacao.idCorreto)} disabled={checkingKieVoice}
+                                    style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
+                                    Corrigir a voz deste pedido
+                                  </button>
+                                </>) : (
+                                  <strong>{(kieVoiceDiagnostic.investigacao.candidatos || []).length ? 'Outros IDs que a Kie devolveu também estão indisponíveis.' : 'A Kie não devolveu nenhum outro ID para esta voz.'}</strong>
+                                )}
+                                {(kieVoiceDiagnostic.investigacao.candidatos || []).map((c) => (
+                                  <div key={c.id}>ID ...{c.id.slice(-8)}: {c.disponivel === true ? '✅ disponível' : c.disponivel === false ? '❌ indisponível' : '⚠️ sem resposta'}</div>
+                                ))}
+                                <details style={{ marginTop: '6px' }}>
+                                  <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Resposta completa da Kie (para o suporte)</summary>
+                                  <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '0.68rem', maxHeight: '320px', overflow: 'auto', background: '#f8fafc', padding: '8px', borderRadius: '6px' }}>
+                                    {JSON.stringify(kieVoiceDiagnostic.investigacao.respostasDaKie || kieVoiceDiagnostic.investigacao, null, 2)}
+                                  </pre>
+                                </details>
+                              </div>
+                            )}
+                            <small>Este teste não gera música, não verifica fidelidade auditiva e não confirma o uso da voz em gerações anteriores.</small>
+                          </>)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <button type="button" onClick={handleGenerateSuno} disabled={generatingSuno} style={{ ...styles.acao, width: '100%', padding: '13px 14px', background: '#7c3aed', borderColor: '#7c3aed', color: '#fff', opacity: generatingSuno ? 0.7 : 1 }}>
+                  {generatingSuno ? 'Gerando música…' : 'Gerar música com esta letra e tags'}
+                </button>
+
+                {pollingStatus && (
+                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#7c3aed', backgroundColor: '#f5f3ff', padding: '10px', borderRadius: '6px', border: '1px solid #ddd6fe', textAlign: 'center', fontWeight: 'bold', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
+                    {pollingStatus}
+                  </div>
+                )}
+
+                {!sunoError && order?.sunoError && !order?.gerandoNovaVersao && (
+                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fca5a5', wordBreak: 'break-word' }}>
+                    <strong>Última falha de geração{order?.sunoErrorAt ? ` (${new Date(order.sunoErrorAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})` : ''}:</strong>{' '}
+                    {explicarFalhaGeracao(order.sunoError)}
+                    <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#7f1d1d', fontFamily: 'monospace' }}>{order.sunoError}</div>
+                  </div>
+                )}
+
+                {sunoError && (
+                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#dc2626', backgroundColor: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fca5a5', textAlign: 'center', fontWeight: 'bold', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
+                    ⚠️ {sunoError}
+                  </div>
+                )}
+
+                {generatedTracks.length > 0 && (
+                  <div style={{ marginTop: '20px', borderTop: '1px solid #e2e8f0', paddingTop: '16px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
+                    <h4 style={{ fontSize: '0.9rem', marginBottom: '10px', color: '#0f172a', fontWeight: 'bold' }}>Versões Geradas:</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, maxWidth: '100%' }}>
+                      {generatedTracks.map((track, idx) => (
+                        <div key={track.id || idx} style={{ padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
+                          <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#0f172a' }}>Versão {idx + 1} ({track.status})</span>
+                          {track.audio_url ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
+                              <AdminAudioPlayer url={track.audio_url} eager />
+                              <button 
+                                type="button" 
+                                onClick={() => handleSetTrackAsPrimary(track.audio_url, `Versão Gerada ${idx + 1}`)}
+                                style={{ fontSize: '0.8rem', padding: '8px 10px', width: '100%', maxWidth: '100%', backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+                              >
+                                Usar como Áudio Principal 🎯
+                              </button>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Processando áudio...</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <div>
+              <section className="admin-card-responsive" style={styles.card}>
+                <h2 style={styles.cardTitle}>Versões da música ({audioHistory.length})</h2>
+                {order?.gerandoNovaVersao && (
+                  <div role="status" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '12px 14px', marginBottom: '14px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '0.82rem', lineHeight: '1.45' }}>
+                    <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>⏳</span>
+                    <span>
+                      <strong>Nova versão sendo gerada</strong>
+                      {order?.sunoRequestedAt ? ` (pedida às ${new Date(order.sunoRequestedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })})` : ''}.
+                      {' '}Ela entra nesta lista quando a música chegar. Até lá o cliente continua ouvindo a versão ativa.
+                    </span>
+                  </div>
+                )}
+
+                {audioHistory.length === 0 ? (
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.88rem' }}>Nenhuma música gerada ainda.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
+                    {audioHistory.map((ver, vIdx) => {
+                      const isCurrentActive = ver.active || (
+                        ver.audioUrl && (ver.audioUrl === audioUrl || (Array.isArray(ver.audioFiles) && ver.audioFiles.includes(audioUrl)))
+                      );
+                      const formattedDate = ver.createdAt
+                        ? new Date(ver.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                        : 'Data n/d';
+                      const tracksList = Array.isArray(ver.audioFiles) && ver.audioFiles.length > 0
+                        ? ver.audioFiles
+                        : (ver.audioUrl ? [ver.audioUrl] : []);
+
+                      const isLyricsExpanded = expandedLyricsVersionId === ver.id;
+
+                      return (
+                        <div
+                          key={ver.id || `ver-${vIdx}`}
+                          className="admin-card-responsive"
+                          style={{
+                            padding: '16px',
+                            backgroundColor: isCurrentActive ? '#f0fdf4' : '#ffffff',
+                            borderRadius: '12px',
+                            border: isCurrentActive ? '2px solid #86efac' : '1px solid #e2e8f0',
+                            boxShadow: isCurrentActive ? '0 2px 8px rgba(34, 197, 94, 0.12)' : '0 1px 3px rgba(0,0,0,0.04)',
+                            transition: 'all 0.2s ease',
+                            minWidth: 0,
+                            maxWidth: '100%',
+                            boxSizing: 'border-box',
+                            overflow: 'hidden'
+                          }}
+                        >
+                          {/* Cabeçalho da versão */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '0.95rem', fontWeight: '800', color: isCurrentActive ? '#15803d' : '#0f172a' }}>
+                                  {ver.label || `Versão ${ver.version || audioHistory.length - vIdx}`}
+                                </span>
+                                {isCurrentActive ? (
+                                  <span style={{ fontSize: '0.7rem', fontWeight: '800', padding: '2px 8px', borderRadius: '6px', background: '#22c55e', color: '#ffffff', letterSpacing: '0.5px' }}>
+                                    ⭐ ATIVA NO PEDIDO
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: '0.7rem', fontWeight: '600', padding: '2px 8px', borderRadius: '6px', background: '#f1f5f9', color: '#64748b' }}>
+                                    Anterior
+                                  </span>
+                                )}
+                                {ver.provider && (
+                                  <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '4px', background: '#f3e8ff', color: '#7e22ce', fontWeight: '600' }}>
+                                    {ver.provider === 'suno_local' ? '🖥️ Suno PC' : ver.provider === 'kie' ? '🟣 Kie.ai' : ver.provider === 'salpx' ? '🟢 Salpx' : ver.provider}
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>
+                                Gerado em: {formattedDate} {ver.taskId ? `· ID: ${String(ver.taskId).slice(0, 8)}...` : ''}
+                              </div>
+                            </div>
+
+                            {/* Botão de Restaurar Versão Inteira */}
+                            {!isCurrentActive && (
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreVersion(ver)}
+                                disabled={restoringVersionId === ver.id}
+                                style={{
+                                  fontSize: '0.78rem',
+                                  padding: '6px 12px',
+                                  backgroundColor: restoringVersionId === ver.id ? '#94a3b8' : '#7c3aed',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '6px',
+                                  fontWeight: '700',
+                                  cursor: restoringVersionId === ver.id ? 'default' : 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  boxShadow: '0 1px 3px rgba(124, 58, 237, 0.2)'
+                                }}
+                                title="Restaura esta versão inteira como ativa para o cliente"
+                              >
+                                {restoringVersionId === ver.id ? '⏳ Restaurando...' : '🔄 Restaurar esta Versão'}
+                              </button>
+                            )}
+                          </div>
+
+                          <OrigemVersao orderId={order.id || orderId} origem={ver.origem} />
+
+                          {/* Prompt de Estilo / Tags da versão */}
+                          {(ver.tags || ver.sunoPrompt) && (
+                            <div style={{ marginBottom: '10px', fontSize: '0.75rem', background: isCurrentActive ? '#ffffff' : '#f8fafc', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
+                              <span style={{ color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
+                                🏷️ <strong>Tags:</strong> {ver.tags || ver.sunoPrompt}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => navigator.clipboard?.writeText(ver.tags || ver.sunoPrompt)}
+                                style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '0.72rem', fontWeight: 'bold', cursor: 'pointer', padding: 0, flexShrink: 0 }}
+                              >
+                                Copiar
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Letra da versão (se salva e diferente) */}
+                          {ver.lyrics && (
+                            <div style={{ marginBottom: '12px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedLyricsVersionId(isLyricsExpanded ? null : ver.id)}
+                                  style={{ background: 'none', border: 'none', color: '#6366f1', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', padding: 0 }}
+                                >
+                                  {isLyricsExpanded ? '▼ Ocultar letra desta versão' : '▶ Ver letra usada nesta versão'}
+                                </button>
+                                {isLyricsExpanded && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLyrics(ver.lyrics);
+                                      marcar('lyrics');
+                                      alert('Letra desta versão colocada no pedido. Toque em Salvar para confirmar.');
+                                    }}
+                                    style={{ background: 'none', border: 'none', color: '#059669', fontSize: '0.72rem', fontWeight: 'bold', cursor: 'pointer', padding: 0 }}
+                                  >
+                                    Usar esta letra no pedido
+                                  </button>
+                                )}
+                              </div>
+                              {isLyricsExpanded && (
+                                <pre style={{ marginTop: '6px', padding: '10px', background: '#f8fafc', borderRadius: '6px', fontSize: '0.75rem', color: '#334155', maxHeight: '180px', overflowY: 'auto', whiteSpace: 'pre-wrap', border: '1px solid #e2e8f0', fontFamily: 'inherit' }}>
+                                  {ver.lyrics}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Faixas de Áudio desta versão */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
+                            {tracksList.map((trackUrl, tIdx) => {
+                              const isThisPrimary = trackUrl === audioUrl;
+                              const isThisSecondary = trackUrl === audioUrl2;
+                              const trackLabel = `Faixa ${tIdx + 1} ${tIdx === 0 ? '(Principal)' : '(Bônus)'}`;
+
+                              return (
+                                <div
+                                  key={`${ver.id || vIdx}-t-${tIdx}`}
+                                  style={{
+                                    padding: '10px 12px',
+                                    backgroundColor: isThisPrimary ? '#ecfdf5' : isThisSecondary ? '#eff6ff' : '#f8fafc',
+                                    borderRadius: '8px',
+                                    border: isThisPrimary ? '1px solid #a7f3d0' : isThisSecondary ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '8px',
+                                    minWidth: 0,
+                                    maxWidth: '100%',
+                                    boxSizing: 'border-box'
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#0f172a' }}>
+                                      🎵 {trackLabel}
+                                      {isThisPrimary && (
+                                        <span style={{ marginLeft: '6px', fontSize: '0.7rem', color: '#059669', fontWeight: '800' }}>
+                                          [Áudio Principal Ativo]
+                                        </span>
+                                      )}
+                                      {isThisSecondary && (
+                                        <span style={{ marginLeft: '6px', fontSize: '0.7rem', color: '#2563eb', fontWeight: '800' }}>
+                                          [Bônus Ativo]
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+
+                                  {/* Tocador de Áudio */}
+                                  <AdminAudioPlayer url={trackUrl} />
+
+                                  {/* Botões rápidos de controle da faixa */}
+                                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                    {!isThisPrimary && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSetTrackAsPrimary(trackUrl, `${ver.label || 'V' + ver.version} - ${trackLabel}`)}
+                                        style={{
+                                          fontSize: '0.72rem',
+                                          padding: '4px 8px',
+                                          backgroundColor: '#e0e7ff',
+                                          color: '#3730a3',
+                                          border: '1px solid #c7d2fe',
+                                          borderRadius: '5px',
+                                          fontWeight: '600',
+                                          cursor: 'pointer'
+                                        }}
+                                        title="Define esta faixa isolada como o áudio principal do pedido"
+                                      >
+                                        ⭐ Usar como Principal
+                                      </button>
+                                    )}
+                                    {!isThisSecondary && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSetTrackAsSecondary(trackUrl, `${ver.label || 'V' + ver.version} - ${trackLabel}`)}
+                                        style={{
+                                          fontSize: '0.72rem',
+                                          padding: '4px 8px',
+                                          backgroundColor: '#eff6ff',
+                                          color: '#1d4ed8',
+                                          border: '1px solid #bfdbfe',
+                                          borderRadius: '5px',
+                                          fontWeight: '600',
+                                          cursor: 'pointer'
+                                        }}
+                                        title="Define esta faixa isolada como o áudio bônus do pedido"
+                                      >
+                                        ➕ Usar como Bônus
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownload(trackUrl, `${order.orderNumber || orderId}-v${ver.version || vIdx + 1}-faixa${tIdx + 1}.mp3`)}
+                                      style={{
+                                        fontSize: '0.72rem',
+                                        padding: '4px 8px',
+                                        backgroundColor: '#f1f5f9',
+                                        color: '#334155',
+                                        border: '1px solid #cbd5e1',
+                                        borderRadius: '5px',
+                                        fontWeight: '600',
+                                        cursor: 'pointer'
+                                      }}
+                                      title="Baixar MP3 desta faixa"
+                                    >
+                                      ⬇️ Baixar MP3
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="admin-card-responsive" style={styles.card}>
+                <h2 style={styles.cardTitle}>Dados</h2>
+                <div className="admin-grid-2cols" style={{ marginBottom: 0 }}>
+                  <div style={styles.formGroup}>
+                    <label htmlFor="pedido-cliente" style={styles.label}>Nome do cliente</label>
+                    <input id="pedido-cliente" type="text" value={customerName} onChange={(e) => { setCustomerName(e.target.value); marcar('customerName'); }} style={styles.input} />
+                  </div>
+                  <div style={styles.formGroup}>
+                    <label htmlFor="pedido-homenageado" style={styles.label}>Homenageado</label>
+                    <input id="pedido-homenageado" type="text" value={honoreeName} onChange={(e) => { setHonoreeName(e.target.value); marcar('honoreeName'); }} style={styles.input} />
+                  </div>
+                </div>
+                {detalhes.length > 0 && (
+                  <Recolhido titulo="História e detalhes do pedido">
+                    <dl style={{ margin: 0 }}>
+                      {detalhes.map(([rotulo, valor]) => (
+                        <div key={rotulo} style={{ marginBottom: '12px' }}>
+                          <dt style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>{rotulo}</dt>
+                          <dd style={{ margin: '2px 0 0', fontSize: '0.92rem', lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{valor}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Recolhido>
+                )}
+              </section>
+
+              <section className="admin-card-responsive" style={styles.card}>
+                <h2 style={{ ...styles.cardTitle, marginBottom: '4px' }}>Outras ferramentas</h2>
+                {!ehBonus && (
+                  <Recolhido titulo={bonus ? 'Editar ou gerar a música bônus' : 'Criar a música bônus'}>
+                    <BonusOrderManager parentOrder={order} secondGen={order?.secondGeneration} onRefresh={fetchOrder} handleDownload={handleDownload} />
+                  </Recolhido>
+                )}
+                <Recolhido titulo="Mandar as músicas ao cliente"><EnviarMusicasAoCliente order={order} /></Recolhido>
+                <Recolhido titulo="Colocar MP3 ou puxar de outro pedido">
+                  <MusicaManual orderId={order?.id || orderId} onEnviada={fetchOrder} />
+                  <PuxarMusica orderId={order?.id || orderId} onPuxada={fetchOrder} />
+                </Recolhido>
+                <Recolhido titulo="Status e links dos arquivos">
+                  <div style={styles.formGroup}>
+                    <label htmlFor="pedido-pagamento" style={styles.label}>Pagamento</label>
+                    <select id="pedido-pagamento" value={paymentStatus} onChange={(e) => { setPaymentStatus(e.target.value); marcar('paymentStatus'); }} style={styles.select}>
+                      {!['PENDENTE', 'PAGAMENTO_APROVADO', 'PAGO', 'RECUSADO'].includes(paymentStatus) && <option value={paymentStatus}>Aguardando pagamento</option>}
+                      <option value="PENDENTE">Pendente</option>
+                      <option value="PAGAMENTO_APROVADO">Pago (liberado)</option>
+                      <option value="PAGO">Pago</option>
+                      <option value="RECUSADO">Recusado</option>
+                    </select>
+                    {(() => {
+                      const isPaid = order.paymentStatus === 'PAGAMENTO_APROVADO' || order.paymentStatus === 'PAGO' || order.paidAt || order.videoAddonPaid;
+                      const isCard = isStripePayment(order);
+                      if (!isPaid || !isCard) return null;
+                      const gross = Number(order.paidAmount) || Number(order.total) || 9.99;
+                      const fee = isCard ? calculateStripeFee(gross) : 0;
+                      const net = isCard ? calculateStripeNet(gross) : gross;
+                      const payout = isCard ? getPayoutStatus(order.paidAt || order.videoPaidAt || order.createdAt) : null;
+                      return (
+                        <div style={{ marginTop: '12px', padding: '12px', borderRadius: '10px', backgroundColor: isCard ? '#faf5ff' : '#f0fdfa', border: `1px solid ${isCard ? '#e9d5ff' : '#ccfbf1'}` }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                            <span style={{ fontSize: '0.85rem', fontWeight: '800', color: isCard ? '#7c3aed' : '#0f766e', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              {isCard ? '💳 Cartão de Crédito (Stripe)' : '⚡ PIX (Efí Bank)'}
+                            </span>
+                            <span style={{ fontSize: '0.75rem', fontWeight: '700', padding: '2px 8px', borderRadius: '6px', backgroundColor: isCard ? (payout?.isReleased ? '#dcfce7' : '#fef3c7') : '#dcfce7', color: isCard ? (payout?.isReleased ? '#15803d' : '#b45309') : '#15803d' }}>
+                              {isCard ? (payout?.isReleased ? '✅ Repasse Liberado' : `⏳ Bloqueado D+30 (~${payout?.daysRemaining} dias)`) : '✅ Repasse Imediato (D+0)'}
+                            </span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', fontSize: '0.8rem' }}>
+                            <div>
+                              <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Bruto Pago</span>
+                              <strong style={{ color: '#0f172a' }}>R$ {gross.toFixed(2).replace('.', ',')}</strong>
+                            </div>
+                            <div>
+                              <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Taxa Stripe</span>
+                              <strong style={{ color: isCard ? '#dc2626' : '#64748b' }}>{isCard ? `-R$ ${fee.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}</strong>
+                            </div>
+                            <div>
+                              <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Líquido Real</span>
+                              <strong style={{ color: '#059669', fontSize: '0.9rem' }}>R$ {net.toFixed(2).replace('.', ',')}</strong>
+                            </div>
+                          </div>
+                          {isCard && payout?.releaseDate && !payout?.isReleased && (
+                            <p style={{ margin: '8px 0 0', fontSize: '0.74rem', color: '#6d28d9' }}>
+                              🗓️ Previsão de liberação no saldo Stripe: <strong>{payout.releaseDate.toLocaleDateString('pt-BR')}</strong> (30 dias após a compra).
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {pago && <button type="button" onClick={handleCheckPaymentNow} disabled={checkingPayment} style={{ ...styles.acao, marginTop: '8px' }}>{checkingPayment ? 'Consultando…' : 'Reconferir na Efí'}</button>}
+                  </div>
+                  <div style={styles.formGroup}>
+                    <label htmlFor="pedido-producao" style={styles.label}>Produção</label>
+                    <select id="pedido-producao" value={productionStatus} onChange={(e) => { setProductionStatus(e.target.value); marcar('productionStatus'); }} style={styles.select}>
+                      <option value="ETAPA_1">Etapa 1 (Pessoa)</option>
+                      <option value="ETAPA_2">Etapa 2 (História)</option>
+                      <option value="ETAPA_3">Etapa 3 (Som)</option>
+                      <option value="ETAPA_4">Etapa 4 (Revisão)</option>
+                      <option value="LETRA_GERADA">Letra gerada</option>
+                      <option value="LETRA_APROVADA">Letra aprovada</option>
+                      <option value="EM_PRODUCAO">Em produção</option>
+                      <option value="GERANDO_AUDIO">Gerando áudio</option>
+                      <option value="AUDIO_GERADO">Áudio gerado</option>
+                      <option value="FINALIZADO">Finalizado</option>
+                    </select>
+                  </div>
+                  {[
+                    ['audioUrl', 'Link da música 1', audioUrl, setAudioUrl],
+                    ['audioUrl2', 'Link da música 2', audioUrl2, setAudioUrl2],
+                    ['videoUrl', 'Link do vídeo', videoUrl, setVideoUrl],
+                  ].map(([campo, rotulo, valor, mudar]) => (
+                    <div key={campo} style={styles.formGroup}>
+                      <label htmlFor={`pedido-${campo}`} style={styles.label}>{rotulo}</label>
+                      <input id={`pedido-${campo}`} type="url" value={valor} onChange={(e) => { mudar(e.target.value); marcar(campo); }} placeholder="https://..." style={styles.input} />
+                    </div>
+                  ))}
+                  <button type="button" onClick={handleResetVideo} disabled={updating} style={{ ...styles.acao, color: '#b91c1c', borderColor: '#fecaca' }}>Zerar vídeo e fotos</button>
+                </Recolhido>
+                <Recolhido titulo="Conta do cliente e origem" aoAbrir={() => { if (!accounts.length && !loadingAccounts) fetchAccounts(); }}>
+                  {loadingAccounts && <p style={styles.aviso}>Carregando contas…</p>}
               {(() => {
                 const linkedUser = accounts.find(u => u.id === orderUserId);
                 const orderEmail = (order.customerEmail || '').toLowerCase().trim();
@@ -1464,1352 +2078,38 @@ export default function OrderDetailsAdmin() {
                   </div>
                 );
               })()}
-              </details>
-              {/* Achado 09/09/2026: pedido do dono do estúdio pra saber se o cliente realmente ouviu
-                  a prévia (ver src/lib/previewTracking.js) — ajuda a separar "não gostou" de "nunca
-                  conseguiu carregar o áudio". */}
-              <p style={{ fontSize: '0.85rem', marginTop: '4px', fontWeight: '600', color: order.previewListenedAt ? '#16a34a' : '#94a3b8' }}>
-                {order.previewListenedAt
-                  ? `🎧 Ouviu a prévia em ${new Date(order.previewListenedAt).toLocaleString('pt-BR')}`
-                  : hasPreviewTrackingData(order)
-                    ? '🔇 Ainda não deu play na prévia'
-                    : '— Pedido de antes do rastreamento de prévia (09/09/2026), sem esse dado'}
-              </p>
-              <details style={{ marginTop: '12px' }}>
-                <summary style={{ cursor: 'pointer', fontSize: '0.85rem', fontWeight: 700, color: '#475569' }}>Mais ações</summary>
-              <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
-                {order.customerPhone && (
-                  <a
-                    href={`https://wa.me/${formatToWhatsAppNumber(order.customerPhone)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ ...styles.quickActionBtn, background: '#25D366', color: '#fff', textDecoration: 'none' }}
-                  >
-                    📲 Conversar no WhatsApp
-                  </a>
-                )}
-                <button type="button" onClick={handleCopyClientLink} style={{ ...styles.quickActionBtn, background: '#e2e8f0', color: '#0f172a' }}>
-                  {copiedClientLink ? '✅ Link copiado!' : '🔗 Copiar página do cliente'}
-                </button>
-                <Link
-                  href={`/admin?tab=REMIX&orderId=${orderId}`}
-                  style={{
-                    ...styles.quickActionBtn,
-                    background: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)',
-                    color: '#ffffff',
-                    textDecoration: 'none',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: '0 2px 6px rgba(124, 58, 237, 0.25)'
-                  }}
-                  title="Abrir no Estúdio de Remix para gerar outro ritmo a partir deste pedido"
-                >
-                  🎛️ Remixar / Mudar Ritmo
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleCopyImpactLink}
-                  title="Link avulso 'pague conforme o impacto emocional' — R$9,99 mínimo, vídeo de brinde a partir de R$16,89"
-                  style={{ ...styles.quickActionBtn, background: '#e2e8f0', color: '#0f172a' }}
-                >
-                  {copiedImpactLink ? '✅ Link copiado!' : '💜 Copiar link de impacto (/pagar)'}
-                </button>
-                <a
-                  href={`/entrega?orderId=${orderId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ ...styles.quickActionBtn, background: '#e2e8f0', color: '#0f172a', textDecoration: 'none' }}
-                >
-                  🔗 Abrir página do cliente
-                </a>
-              </div>
-              </details>
-            </div>
-            <div style={styles.priceTag}>
-              R$ {(Number(order.total) || 9.99).toFixed(2)}
-            </div>
-          </div>
-
-          {successMsg && (
-            <div style={styles.successAlert}>
-              {successMsg}
-            </div>
-          )}
-
-          {/* Banner de destaque quando o próprio pedido aberto for uma 2ª Geração / Música Bônus */}
-          {Boolean(order?.isSecondGeneration || order?.parentOrderId || order?.origem === 'segunda_geracao' || order?.paidSku === 'segunda_geracao_bonus') && (
-            <div
-              style={{
-                backgroundColor: '#eff6ff',
-                border: '1.5px solid #bfdbfe',
-                borderRadius: '12px',
-                padding: '14px 18px',
-                marginBottom: '20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '1.4rem' }}>🎵</span>
-                <div>
-                  <div style={{ fontWeight: '800', color: '#1e40af', fontSize: '0.95rem' }}>
-                    Este pedido é a 2ª Geração (Música Bônus do Pacote)
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: '#3b82f6', marginTop: '2px' }}>
-                    Vinculado ao Pedido Principal:{' '}
-                    <strong>
-                      #{order.relatedOrder?.orderNumber || order.parentOrderId || 'Principal'}
-                    </strong>
-                    {order.relatedOrder?.customerName && (
-                      <span> · Cliente: {order.relatedOrder.customerName}</span>
-                    )}
-                  </div>
+                </Recolhido>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '14px' }}>
+                  <Link href={`/admin?tab=REMIX&orderId=${orderId}`} style={styles.acao}>Remixar / mudar ritmo</Link>
+                  <button type="button" onClick={handleCopyImpactLink} style={styles.acao}>{copiedImpactLink ? '✓ Link copiado' : 'Copiar link de impacto'}</button>
                 </div>
-              </div>
-              {(order.parentOrderId || order.relatedOrder?.id) && (
-                <Link
-                  href={`/admin/pedidos/${order.parentOrderId || order.relatedOrder?.id}`}
-                  style={{
-                    backgroundColor: '#1d4ed8',
-                    color: '#ffffff',
-                    fontWeight: '700',
-                    fontSize: '0.82rem',
-                    padding: '8px 14px',
-                    borderRadius: '8px',
-                    textDecoration: 'none',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  ⬅️ Abrir Pedido Principal
-                </Link>
-              )}
-            </div>
-          )}
-
-          {/* Ações do dia a dia: confirmar pagamento, baixar, copiar letra/tags, gerar de novo */}
-          {(() => {
-            const pagoConfirmado = order.paymentStatus === 'PAGAMENTO_APROVADO' || order.paymentStatus === 'PAGO' || Boolean(order.paidAt);
-            const nomeArquivo = (honoreeName || order.honoreeName || 'musica').replace(/[^\p{L}\p{N}\- ]/gu, '').trim() || 'musica';
-            const bonus = !order.parentOrderId && !order.isSecondGeneration ? order.secondGeneration : null;
-            const bonusFiles = bonus ? (Array.isArray(bonus.audioFiles) && bonus.audioFiles.length > 0 ? bonus.audioFiles : (bonus.audioUrl ? [bonus.audioUrl] : [])) : [];
-            let bonusTags = '';
-            if (bonus) {
-              bonusTags = bonus.sunoPrompt || '';
-              if (!bonusTags) {
-                try { bonusTags = buildSunoPayload({ musicStyle: bonus.musicStyle || order.musicStyle, musicMood: bonus.musicMood || order.musicMood, voiceType: bonus.voiceType || order.voiceType }).tags; } catch (e) { bonusTags = `${bonus.musicStyle || order.musicStyle || 'Pop'}, ${bonus.musicMood || order.musicMood || 'Emocionante'}`; }
-              }
-            }
-            const copiarBonus = (tipo, texto) => {
-              if (!texto || typeof window === 'undefined') return;
-              navigator.clipboard.writeText(texto);
-              setCopiedBonus(tipo);
-              setTimeout(() => setCopiedBonus(''), 3000);
-            };
-            const btn = { padding: '10px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' };
-            const grupo = { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 };
-            const rotulo = { fontSize: '0.72rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' };
-            return (
-              <section aria-label="Ações rápidas do pedido" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '16px', marginBottom: '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-                <div style={grupo}>
-                  <span style={rotulo}>Pagamento</span>
-                  <span role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '0.95rem', color: pagoConfirmado ? '#166534' : '#b45309' }}>
-                    {pagoConfirmado ? '✓ Pago' : 'Não pago'}
-                  </span>
-                  {!pagoConfirmado && (
-                    <button type="button" onClick={handleCheckPaymentNow} disabled={checkingPayment} style={{ ...btn, opacity: checkingPayment ? 0.6 : 1 }}>
-                      {checkingPayment ? 'Verificando...' : 'Verificar pagamento agora'}
-                    </button>
-                  )}
-                  {checkPaymentMsg && <span style={{ fontSize: '0.8rem', color: '#475569' }}>{checkPaymentMsg}</span>}
-                </div>
-                <div style={grupo}>
-                  <span style={rotulo}>Baixar músicas</span>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button type="button" disabled={!audioUrl} onClick={() => handleDownload(audioUrl, `${nomeArquivo}-1.mp3`)} style={{ ...btn, opacity: audioUrl ? 1 : 0.5, cursor: audioUrl ? 'pointer' : 'not-allowed' }}>
-                      Música 1
-                    </button>
-                    <button type="button" disabled={!audioUrl2} onClick={() => handleDownload(audioUrl2, `${nomeArquivo}-2.mp3`)} style={{ ...btn, opacity: audioUrl2 ? 1 : 0.5, cursor: audioUrl2 ? 'pointer' : 'not-allowed' }}>
-                      Música 2
-                    </button>
-                  </div>
-                  {!audioUrl && !audioUrl2 && <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Nenhum áudio gerado ainda.</span>}
-                </div>
-                <div style={grupo}>
-                  <span style={rotulo}>Copiar para o Suno</span>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button type="button" onClick={handleCopyLyrics} style={{ ...btn, color: copiedLyrics ? '#166534' : '#0f172a' }}>
-                      {copiedLyrics ? '✓ Letra copiada' : 'Copiar letra'}
-                    </button>
-                    <button type="button" onClick={handleCopyTags} style={{ ...btn, color: copiedTags ? '#166534' : '#0f172a' }}>
-                      {copiedTags ? '✓ Tags copiadas' : 'Copiar tags'}
-                    </button>
-                  </div>
-                </div>
-                <div style={grupo}>
-                  <span style={rotulo}>Gerar de novo</span>
-                  <button
-                    type="button"
-                    onClick={() => { const el = document.getElementById('card-suno'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
-                    style={{ ...btn, background: '#7c3aed', borderColor: '#7c3aed', color: '#ffffff' }}
-                  >
-                    Ir para gerar música
-                  </button>
-                </div>
-                {bonus && (
-                  <div style={{ gridColumn: '1 / -1', borderTop: '1px solid #e2e8f0', paddingTop: '14px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-                    <div style={grupo}>
-                      <span style={rotulo}>Música bônus {bonus.orderNumber ? `#${bonus.orderNumber}` : ''}</span>
-                      <Link href={`/admin/pedidos/${bonus.id}`} style={{ fontSize: '0.85rem', fontWeight: 700, color: '#2563eb' }}>
-                        Abrir pedido bônus
-                      </Link>
-                      {!bonus.hasAudio && <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{bonus.isGenerating ? 'Gerando...' : 'Ainda sem áudio.'}</span>}
-                    </div>
-                    <div style={grupo}>
-                      <span style={rotulo}>Baixar bônus</span>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {[0, 1].map((i) => (
-                          <button key={i} type="button" disabled={!bonusFiles[i]} onClick={() => handleDownload(bonusFiles[i], `${nomeArquivo}-bonus-${i + 1}.mp3`)} style={{ ...btn, opacity: bonusFiles[i] ? 1 : 0.5, cursor: bonusFiles[i] ? 'pointer' : 'not-allowed' }}>
-                            Bônus {i + 1}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div style={grupo}>
-                      <span style={rotulo}>Copiar bônus</span>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button type="button" disabled={!bonus.lyrics} onClick={() => copiarBonus('lyrics', bonus.lyrics)} style={{ ...btn, opacity: bonus.lyrics ? 1 : 0.5, color: copiedBonus === 'lyrics' ? '#166534' : '#0f172a' }}>
-                          {copiedBonus === 'lyrics' ? '✓ Letra copiada' : 'Copiar letra'}
-                        </button>
-                        <button type="button" onClick={() => copiarBonus('tags', bonusTags)} style={{ ...btn, color: copiedBonus === 'tags' ? '#166534' : '#0f172a' }}>
-                          {copiedBonus === 'tags' ? '✓ Tags copiadas' : 'Copiar tags'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </section>
-            );
-          })()}
-
-          <div className="admin-order-grid" style={{ display: 'flex', gap: '32px', flexWrap: 'wrap', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-            
-            {/* Form principal */}
-            <div className="admin-order-form-side" style={styles.formSide}>
-              <form onSubmit={handleSaveOrder} style={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-                <div className="admin-card-responsive" style={styles.card}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-                    <h3 style={{ ...styles.cardTitle, margin: 0 }}>Gerenciamento de Produção</h3>
-                    <button
-                      type="submit"
-                      disabled={updating}
-                      style={{
-                        padding: '10px 18px',
-                        backgroundColor: '#7c3aed',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '8px',
-                        fontWeight: 'bold',
-                        fontSize: '0.9rem',
-                        cursor: updating ? 'not-allowed' : 'pointer',
-                        opacity: updating ? 0.7 : 1,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        boxShadow: '0 2px 4px rgba(124, 58, 237, 0.25)'
-                      }}
-                    >
-                      {updating ? 'Salvando...' : '💾 Salvar Alterações'}
-                    </button>
-                  </div>
-
-                  <div className="admin-grid-2cols" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px', minWidth: 0, maxWidth: '100%' }}>
-                    <div style={styles.formGroup}>
-                      <label style={styles.label}>Nome do Cliente 👤</label>
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        style={styles.input}
-                        placeholder="Nome do cliente"
-                      />
-                    </div>
-                    <div style={styles.formGroup}>
-                      <label style={styles.label}>Nome do Homenageado 🎁</label>
-                      <input
-                        type="text"
-                        value={honoreeName}
-                        onChange={(e) => setHonoreeName(e.target.value)}
-                        style={styles.input}
-                        placeholder="Nome do homenageado"
-                      />
-                    </div>
-                  </div>
-                  
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Status do Pagamento 💳</label>
-                    <select 
-                      value={paymentStatus} 
-                      onChange={(e) => setPaymentStatus(e.target.value)}
-                      style={styles.select}
-                    >
-                      <option value="PENDENTE">PENDENTE (Aguardando pagamento)</option>
-                      <option value="PAGAMENTO_APROVADO">PAGAMENTO_APROVADO (Liberado)</option>
-                      <option value="PAGO">PAGO</option>
-                      <option value="RECUSADO">RECUSADO</option>
-                    </select>
-
-                    {/* Detalhamento do Método de Pagamento e Taxas */}
-                    {(() => {
-                      const isPaid = order.paymentStatus === 'PAGAMENTO_APROVADO' || order.paymentStatus === 'PAGO' || order.paidAt || order.videoAddonPaid;
-                      if (!isPaid) return null;
-                      const isCard = isStripePayment(order);
-                      const gross = Number(order.paidAmount) || Number(order.total) || 9.99;
-                      const fee = isCard ? calculateStripeFee(gross) : 0;
-                      const net = isCard ? calculateStripeNet(gross) : gross;
-                      const payout = isCard ? getPayoutStatus(order.paidAt || order.videoPaidAt || order.createdAt) : null;
-                      return (
-                        <div style={{ marginTop: '12px', padding: '12px', borderRadius: '10px', backgroundColor: isCard ? '#faf5ff' : '#f0fdfa', border: `1px solid ${isCard ? '#e9d5ff' : '#ccfbf1'}` }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                            <span style={{ fontSize: '0.85rem', fontWeight: '800', color: isCard ? '#7c3aed' : '#0f766e', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              {isCard ? '💳 Cartão de Crédito (Stripe)' : '⚡ PIX (Efí Bank)'}
-                            </span>
-                            <span style={{ fontSize: '0.75rem', fontWeight: '700', padding: '2px 8px', borderRadius: '6px', backgroundColor: isCard ? (payout?.isReleased ? '#dcfce7' : '#fef3c7') : '#dcfce7', color: isCard ? (payout?.isReleased ? '#15803d' : '#b45309') : '#15803d' }}>
-                              {isCard ? (payout?.isReleased ? '✅ Repasse Liberado' : `⏳ Bloqueado D+30 (~${payout?.daysRemaining} dias)`) : '✅ Repasse Imediato (D+0)'}
-                            </span>
-                          </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', fontSize: '0.8rem' }}>
-                            <div>
-                              <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Bruto Pago</span>
-                              <strong style={{ color: '#0f172a' }}>R$ {gross.toFixed(2).replace('.', ',')}</strong>
-                            </div>
-                            <div>
-                              <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Taxa Stripe</span>
-                              <strong style={{ color: isCard ? '#dc2626' : '#64748b' }}>{isCard ? `-R$ ${fee.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}</strong>
-                            </div>
-                            <div>
-                              <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Líquido Real</span>
-                              <strong style={{ color: '#059669', fontSize: '0.9rem' }}>R$ {net.toFixed(2).replace('.', ',')}</strong>
-                            </div>
-                          </div>
-                          {isCard && payout?.releaseDate && !payout?.isReleased && (
-                            <p style={{ margin: '8px 0 0', fontSize: '0.74rem', color: '#6d28d9' }}>
-                              🗓️ Previsão de liberação no saldo Stripe: <strong>{payout.releaseDate.toLocaleDateString('pt-BR')}</strong> (30 dias após a compra).
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {order.paymentStatus !== 'PAGAMENTO_APROVADO' && order.paymentStatus !== 'PAGO' ? (
-                      <div style={{ marginTop: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={handleCheckPaymentNow}
-                          disabled={checkingPayment}
-                          style={{ ...styles.quickActionBtn, background: checkingPayment ? '#94a3b8' : '#2563eb', color: '#fff', cursor: checkingPayment ? 'default' : 'pointer' }}
-                          title="Consulta a Efí agora, na hora — não espera o webhook nem os 10min da reconciliação automática"
-                        >
-                          {checkingPayment ? '⏳ Consultando a Efí...' : '🔍 Verificar pagamento agora (Efí)'}
-                        </button>
-                        {checkPaymentMsg && <p style={{ fontSize: '0.8rem', marginTop: '6px', color: checkPaymentMsg.startsWith('✅') ? '#059669' : checkPaymentMsg.startsWith('⏳') ? '#d97706' : '#dc2626' }}>{checkPaymentMsg}</p>}
-                      </div>
-                    ) : (
-                      <div style={{ marginTop: '8px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={handleCheckPaymentNow}
-                          disabled={checkingPayment}
-                          style={{ ...styles.quickActionBtn, background: '#475569', color: '#fff', fontSize: '0.78rem', padding: '6px 10px', cursor: checkingPayment ? 'default' : 'pointer' }}
-                          title="Reconsultar status na Efí"
-                        >
-                          {checkingPayment ? '⏳ Consultando...' : '🔄 Reconferir na Efí'}
-                        </button>
-                        {checkPaymentMsg && <p style={{ fontSize: '0.8rem', marginTop: '6px', width: '100%', color: checkPaymentMsg.startsWith('✅') ? '#059669' : checkPaymentMsg.startsWith('⏳') ? '#d97706' : '#dc2626' }}>{checkPaymentMsg}</p>}
-                      </div>
-                    )}
-
-                    {(order.paymentStatus === 'PAGAMENTO_APROVADO' || order.paymentStatus === 'PAGO') && (
-                      <div style={{ marginTop: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={handleNotifyPayment}
-                          disabled={notifying || notifyCooldown > 0}
-                          style={{
-                            ...styles.quickActionBtn,
-                            background: (notifying || notifyCooldown > 0) ? '#94a3b8' : '#25D366',
-                            color: '#fff',
-                            cursor: (notifying || notifyCooldown > 0) ? 'default' : 'pointer',
-                          }}
-                        >
-                          {notifying ? '⏳ Enviando...' : notifyCooldown > 0 ? `⏳ Aguarde (${notifyCooldown}s)` : '📲 Notificar cliente (pagamento aprovado)'}
-                        </button>
-                        {notifyMsg && <p style={{ fontSize: '0.8rem', marginTop: '6px', color: notifyMsg.startsWith('✅') ? '#059669' : '#dc2626' }}>{notifyMsg}</p>}
-                      </div>
-                    )}
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={{ ...styles.label, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={hasVideoAccess}
-                        onChange={(e) => setHasVideoAccess(e.target.checked)}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                      Liberar Vídeo Homenagem 🎬
-                    </label>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
-                      Marca e clica em &quot;Salvar&quot; para o cliente poder enviar as fotos e gerar
-                      o vídeo sem precisar pagar o add-on (cortesia/liberação manual).
-                    </p>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={{ ...styles.label, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={hasPlaybackAccess}
-                        onChange={(e) => setHasPlaybackAccess(e.target.checked)}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                      Liberar Playback (Instrumental) 🎧
-                    </label>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
-                      Libera o acesso; a geração em si o cliente dispara pelo card de Playback em
-                      /entrega (ou pelo botão &quot;Tentar gerar novamente&quot; se precisar).
-                    </p>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={{ ...styles.label, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={hasCartaAccess}
-                        onChange={(e) => setHasCartaAccess(e.target.checked)}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                      Liberar Carta Virtual 💌
-                    </label>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
-                      Libera o acesso; se ainda não tiver texto, o cliente gera pelo card de Carta em
-                      /entrega (botão aparece sozinho quando falta o texto).
-                    </p>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={{ ...styles.label, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={hasRetrospectivaAccess}
-                        onChange={(e) => setHasRetrospectivaAccess(e.target.checked)}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                      Liberar Retrospectiva 📖
-                    </label>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
-                      Libera o acesso; o cliente monta o conteúdo (fotos, linha do tempo, quiz) pelo
-                      card de Retrospectiva em /entrega.
-                    </p>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={{ ...styles.label, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={hasKaraokeAccess}
-                        onChange={(e) => setHasKaraokeAccess(e.target.checked)}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                      Liberar Vídeo Karaokê (Widescreen 16:9) 🎤
-                    </label>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
-                      Libera o acesso ao vídeo karaokê; o cliente gera pelo card de Karaokê em /entrega.
-                    </p>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={{ ...styles.label, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={hasCustomVoiceAccess}
-                        onChange={(e) => setHasCustomVoiceAccess(e.target.checked)}
-                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                      />
-                      Liberar Clonagem de Voz (Minha Voz) 🎙️
-                    </label>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
-                      Libera o acesso para o cliente gravar a amostra de 20s e regerar a música com a própria voz clonada sem pagar o add-on.
-                    </p>
-                  </div>
-
-                  {/* Provedor de Música IA */}
-                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', background: order?.sunoProvider === 'suno_local' ? '#f0f9ff' : order?.sunoProvider === 'kie' ? '#faf5ff' : '#f8fafc', border: order?.sunoProvider === 'suno_local' ? '1px solid #bae6fd' : order?.sunoProvider === 'kie' ? '1px solid #e9d5ff' : '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <span style={{ fontSize: '1.5rem', lineHeight: 1 }}>{order?.sunoProvider === 'suno_local' ? '🖥️' : order?.sunoProvider === 'kie' ? '🟣' : '🎵'}</span>
-                    <div>
-                      <div style={{ fontSize: '0.86rem', fontWeight: '800', color: order?.sunoProvider === 'suno_local' ? '#0369a1' : order?.sunoProvider === 'kie' ? '#6d28d9' : '#334155' }}>
-                        {order?.sunoProvider === 'suno_local' ? 'Gerado pelo Robô Local (Suno PC)' : order?.sunoProvider === 'kie' ? 'Gerado pela Kie.ai API' : order?.sunoProvider === 'unifically' ? 'Gerado pela Unifically' : order?.sunoProvider === 'salpx' ? 'Gerado pela Salpx' : 'Provedor de Música'}
-                      </div>
-                      <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>
-                        {order?.sunoProvider === 'suno_local' ? 'Custo de API: R$ 0,00 (Assinatura própria do Suno no computador)' : order?.sunoProvider === 'kie' ? 'Custo de API: ~R$ 0,30 (Créditos consumidos na Kie.ai)' : 'Provedor registrado no pedido'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Status da Produção ⚙️</label>
-                    <select 
-                      value={productionStatus} 
-                      onChange={(e) => setProductionStatus(e.target.value)}
-                      style={styles.select}
-                    >
-                      <option value="ETAPA_1">Etapa 1 (Pessoa)</option>
-                      <option value="ETAPA_2">Etapa 2 (História)</option>
-                      <option value="ETAPA_3">Etapa 3 (Som)</option>
-                      <option value="ETAPA_4">Etapa 4 (Revisão)</option>
-                      <option value="LETRA_GERADA">1. Letra Gerada (Rascunho)</option>
-                      <option value="LETRA_APROVADA">2. Letra Aprovada (Aguardando Áudio)</option>
-                      <option value="EM_PRODUCAO">3. Em Produção no Suno AI</option>
-                      <option value="GERANDO_AUDIO">3. Gerando Áudio no Suno AI</option>
-                      <option value="AUDIO_GERADO">4. Áudio Gerado (Pronto para Entrega)</option>
-                      <option value="FINALIZADO">5. Finalizado / Entregue</option>
-                    </select>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Letra Oficial Aprovada</label>
-                    <textarea 
-                      value={lyrics} 
-                      onChange={(e) => setLyrics(e.target.value)}
-                      rows={10} 
-                      style={styles.textarea}
-                    />
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Link do Áudio Principal (Versão 1 - MP3 HD)</label>
-                    <div style={{ display: 'flex', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
-                      <input
-                        type="text"
-                        value={audioUrl}
-                        onChange={(e) => setAudioUrl(e.target.value)}
-                        placeholder="https://..."
-                        style={{ ...styles.input, flex: 1, minWidth: 0 }}
-                      />
-                      {audioUrl && (
-                        <button
-                          type="button"
-                          onClick={() => handleDownload(audioUrl, `${order.orderNumber || orderId}-versao1.mp3`)}
-                          style={{
-                            ...styles.quickActionBtn,
-                            background: '#2563eb',
-                            color: '#fff',
-                            flexShrink: 0,
-                            padding: '8px 12px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '0.8rem',
-                            fontWeight: '600'
-                          }}
-                          title="Baixar MP3 da Versão 1 para o computador"
-                        >
-                          ⬇️ Baixar MP3
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Link do Áudio Secundário (Versão 2 Bônus - MP3 HD)</label>
-                    <div style={{ display: 'flex', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
-                      <input
-                        type="text"
-                        value={audioUrl2}
-                        onChange={(e) => setAudioUrl2(e.target.value)}
-                        placeholder="https://..."
-                        style={{ ...styles.input, flex: 1, minWidth: 0 }}
-                      />
-                      {audioUrl2 && (
-                        <button
-                          type="button"
-                          onClick={() => handleDownload(audioUrl2, `${order.orderNumber || orderId}-versao2.mp3`)}
-                          style={{
-                            ...styles.quickActionBtn,
-                            background: '#2563eb',
-                            color: '#fff',
-                            flexShrink: 0,
-                            padding: '8px 12px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '0.8rem',
-                            fontWeight: '600'
-                          }}
-                          title="Baixar MP3 da Versão 2 para o computador"
-                        >
-                          ⬇️ Baixar MP3
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Link do Arquivo WAV (Alta Definição)</label>
-                    <div style={{ display: 'flex', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
-                      <input
-                        type="text"
-                        value={wavUrl}
-                        onChange={(e) => setWavUrl(e.target.value)}
-                        placeholder="https://..."
-                        style={{ ...styles.input, flex: 1, minWidth: 0 }}
-                      />
-                      {wavUrl && (
-                        <button
-                          type="button"
-                          onClick={() => handleDownload(wavUrl, `${order.orderNumber || orderId}.wav`)}
-                          style={{
-                            ...styles.quickActionBtn,
-                            background: '#2563eb',
-                            color: '#fff',
-                            flexShrink: 0,
-                            padding: '8px 12px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '0.8rem',
-                            fontWeight: '600'
-                          }}
-                          title="Baixar arquivo WAV para o computador"
-                        >
-                          ⬇️ Baixar WAV
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Link do Vídeo Homenagem (MP4)</label>
-                    <input 
-                      type="text" 
-                      value={videoUrl}
-                      onChange={(e) => setVideoUrl(e.target.value)}
-                      placeholder="https://..." 
-                      style={styles.input}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleResetVideo}
-                      disabled={updating}
-                      style={{
-                        marginTop: '8px',
-                        padding: '8px',
-                        backgroundColor: '#ef4444',
-                        color: '#fff',
-                        border: 'none',
-                        borderRadius: '6px',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem'
-                      }}
-                    >
-                      🔄 Resetar Status e Fotos do Vídeo
-                    </button>
-                  </div>
-
-                  <div style={styles.formGroup}>
-                    <label style={styles.label}>Link do QR Code Personalizado</label>
-                    <input 
-                      type="text" 
-                      value={qrCodeUrl}
-                      onChange={(e) => setQrCodeUrl(e.target.value)}
-                      placeholder="https://..." 
-                      style={styles.input}
-                    />
-                  </div>
-
-                  <button 
-                    type="submit" 
-                    disabled={updating}
-                    style={{
-                      width: '100%',
-                      padding: '14px',
-                      marginTop: '16px',
-                      backgroundColor: '#7c3aed',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      fontWeight: 'bold',
-                      fontSize: '1rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {updating ? 'Salvando...' : 'Salvar Alterações do Pedido 💾'}
-                  </button>
-                </div>
-              </form>
             </div>
-
-            {/* Side de prompts e detalhes do homenageado */}
-            <div className="admin-order-info-side" style={styles.infoSide}>
-              
-              {/* Suno AI card with auto generator */}
-              <div id="card-suno" className="admin-card-responsive" style={styles.card}>
-                <h3 style={styles.cardTitle}>Prompts & Geração Suno AI 🤖</h3>
-                
-                <div style={{ marginBottom: '16px', minWidth: 0, maxWidth: '100%' }}>
-                  <label style={styles.label}>Prompt de Estilo (Tags)</label>
-                  {/* textarea (antes era input de uma linha): o fim das tags ficava escondido e foi lá
-                      que o "female lead vocal" passou despercebido em 07/12/2026. */}
-                  <textarea
-                    value={sunoPrompt}
-                    onChange={(e) => setSunoPrompt(e.target.value)}
-                    rows={3}
-                    aria-label="Prompt de estilo (tags)"
-                    style={{ ...styles.input, maxWidth: '100%', boxSizing: 'border-box', resize: 'vertical', lineHeight: 1.45, fontFamily: 'inherit' }}
-                  />
-                </div>
-
-                {/* Seletores rápidos de tipo de voz para o prompt */}
-                <div style={{ marginBottom: '16px' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '6px' }}>
-                    🎤 Tipo de Voz no Prompt (Tags):
-                  </span>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => setVoiceTag('masculina')}
-                      style={{
-                        fontSize: '0.75rem',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        border: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                        background: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '#eff6ff' : '#ffffff',
-                        color: (vozAtualTags.masculina && !vozAtualTags.feminina && !vozAtualTags.dueto) ? '#1d4ed8' : '#334155',
-                        fontWeight: '700',
-                        cursor: 'pointer'
-                      }}
-                      title="Força voz masculina no Suno (male lead vocal)"
-                    >
-                      👨 Masculina
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVoiceTag('feminina')}
-                      style={{
-                        fontSize: '0.75rem',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        border: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '1.5px solid #db2777' : '1px solid #cbd5e1',
-                        background: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '#fdf2f8' : '#ffffff',
-                        color: (vozAtualTags.feminina && !vozAtualTags.masculina && !vozAtualTags.dueto) ? '#be185d' : '#334155',
-                        fontWeight: '700',
-                        cursor: 'pointer'
-                      }}
-                      title="Força voz feminina no Suno (female lead vocal)"
-                    >
-                      👩 Feminina
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVoiceTag('dueto')}
-                      style={{
-                        fontSize: '0.75rem',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        border: vozAtualTags.dueto ? '1.5px solid #7c3aed' : '1px solid #cbd5e1',
-                        background: vozAtualTags.dueto ? '#f5f3ff' : '#ffffff',
-                        color: vozAtualTags.dueto ? '#6d28d9' : '#334155',
-                        fontWeight: '700',
-                        cursor: 'pointer'
-                      }}
-                      title="Força dueto masculino e feminino no Suno"
-                    >
-                      👫 Dueto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVoiceTag('nenhuma')}
-                      style={{
-                        fontSize: '0.75rem',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        background: '#f8fafc',
-                        color: '#64748b',
-                        fontWeight: '600',
-                        cursor: 'pointer'
-                      }}
-                      title="Remove a especificação de gênero da voz e deixa a IA decidir"
-                    >
-                      🚫 Sem preferência
-                    </button>
-                  </div>
-                  {vozAtualTags.conflito && (
-                    <p role="alert" style={{ margin: '8px 0 0', padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1.5px solid #fca5a5', color: '#b91c1c', fontSize: '0.8rem', fontWeight: '700' }}>
-                      ⚠️ As tags pedem voz masculina E feminina ao mesmo tempo. Clique em Masculina ou Feminina para deixar só uma.
-                    </p>
-                  )}
-                </div>
-
-                {/* Cliente tem voz clonada em outro pedido/cadastro, mas este pedido não: oferecer vincular */}
-                {!pedidoTemVoz && vozDisponivel && (
-                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', background: '#fefce8', border: '1.5px solid #fde68a' }}>
-                    <p style={{ margin: '0 0 8px', fontSize: '0.84rem', fontWeight: '700', color: '#854d0e' }}>
-                      🎙️ Esta cliente tem voz clonada ({vozDisponivel.origem}), mas este pedido está sem ela.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleAttachCustomVoice}
-                      disabled={vinculandoVoz}
-                      style={{ fontSize: '0.82rem', padding: '8px 12px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: '700', cursor: vinculandoVoz ? 'wait' : 'pointer' }}
-                    >
-                      {vinculandoVoz ? 'Vinculando…' : 'Usar a voz dela neste pedido'}
-                    </button>
-                  </div>
-                )}
-
-                {/* Se o pedido possui Voz Clonada (Minha Voz) */}
-                {Boolean(order?.customVoiceId || order?.isCustomVoice || order?.extras?.customVoiceId || order?.extras?.isCustomVoice) && (
-                  <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '10px', background: useCustomVoice ? '#f5f3ff' : '#f8fafc', border: `1.5px solid ${useCustomVoice ? '#c4b5fd' : '#cbd5e1'}` }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: '700', color: useCustomVoice ? '#6d28d9' : '#475569', cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={useCustomVoice}
-                          onChange={(e) => { setUseCustomVoice(e.target.checked); setKieVoiceDiagnostic(null); }}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                        />
-                        🎙️ Usar Voz Clonada da Cliente nesta geração
-                      </label>
-                      <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: '4px', background: useCustomVoice ? '#ede9fe' : '#e2e8f0', color: useCustomVoice ? '#5b21b6' : '#64748b', fontWeight: '700' }}>
-                        {useCustomVoice ? 'Clonagem Ativa' : 'Voz Padrão Ativa'}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', gap: '8px', flexWrap: 'wrap' }}>
-                      <p style={{ margin: 0, fontSize: '0.76rem', color: useCustomVoice ? '#7c3aed' : '#059669', fontWeight: '600' }}>
-                        {useCustomVoice
-                          ? `Usando timbre clonado (Persona ID: ${order?.customVoiceId || order?.extras?.customVoiceId || 'Vinculada'}). Desmarque para gerar com voz padrão.`
-                          : '✓ A próxima geração usará vozes normais do Suno (sem o timbre da cliente).'}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleDetachCustomVoice}
-                        style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.74rem', fontWeight: '700', textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
-                      >
-                        Desvincular voz permanentemente
-                      </button>
-                    </div>
-                    <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #ddd6fe' }}>
-                      <button
-                        type="button"
-                        onClick={handleDiagnoseKieVoice}
-                        disabled={checkingKieVoice || generatingSuno}
-                        style={{ padding: '10px 12px', border: '1px solid #8b5cf6', borderRadius: '8px', fontWeight: 800, background: '#fff', color: '#6d28d9', cursor: checkingKieVoice ? 'wait' : 'pointer', width: '100%' }}
-                      >
-                        {checkingKieVoice ? '🔎 Consultando a KIE...' : '🔎 Verificar voz diretamente na KIE (grátis)'}
-                      </button>
-                      {kieVoiceDiagnostic && (
-                        <div role="status" style={{ marginTop: '10px', padding: '10px', borderRadius: '8px', fontSize: '0.78rem', lineHeight: 1.55, background: kieVoiceDiagnostic.error || !kieVoiceDiagnostic.voiceAvailable || !kieVoiceDiagnostic.willUseClonedVoice ? '#fff7ed' : '#ecfdf5', color: '#334155', border: '1px solid #cbd5e1' }}>
-                          {kieVoiceDiagnostic.error ? (
-                            <strong>⚠️ {kieVoiceDiagnostic.error}</strong>
-                          ) : (<>
-                            <strong>
-                              {kieVoiceDiagnostic.voiceAvailable ? '✅ Voice ID disponível na KIE.' : '❌ Voice ID indisponível na KIE.'}
-                            </strong>
-                            <div>{kieVoiceDiagnostic.message}</div>
-                            <div style={{ marginTop: '6px' }}>
-                              {kieVoiceDiagnostic.willUseClonedVoice
-                                ? '✅ O pedido está configurado para enviar a voz clonada.'
-                                : `⚠️ ${kieVoiceDiagnostic.reason}`}
-                            </div>
-                            {kieVoiceDiagnostic.voiceIdSuffix && <div>Identificador final: ...{kieVoiceDiagnostic.voiceIdSuffix}</div>}
-                            {kieVoiceDiagnostic.investigacao && (
-                              <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
-                                {kieVoiceDiagnostic.investigacao.expirada && (
-                                  <div style={{ marginBottom: '8px', padding: '8px', borderRadius: '8px', background: '#fef3c7', border: '1px solid #f59e0b' }}>
-                                    <strong>⏳ A voz deste cliente expirou na Kie.</strong>
-                                    <div>Não adianta gerar: o cliente precisa renovar a voz lendo uma frase curta (a amostra que ele já gravou é aproveitada).</div>
-                                    <button type="button" onClick={handleRenovarVoz} disabled={checkingKieVoice || renovandoVoz}
-                                      style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#d97706', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
-                                      {renovandoVoz ? 'Criando link…' : '🔄 Renovar voz (mandar link ao cliente)'}
-                                    </button>
-                                    {linkRenovacao && (
-                                      <div style={{ marginTop: '6px', wordBreak: 'break-all' }}>
-                                        Link: <a href={linkRenovacao} target="_blank" rel="noopener noreferrer">{linkRenovacao}</a>
-                                        <div>Quando o cliente ler a frase, a música com a voz dele é gerada sozinha.</div>
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                                {kieVoiceDiagnostic.investigacao.expirada ? null : kieVoiceDiagnostic.investigacao.idCorreto ? (<>
-                                  <strong>🔧 A Kie devolveu outro ID para esta voz, e ele está disponível: ...{kieVoiceDiagnostic.investigacao.idCorreto.slice(-8)}</strong>
-                                  <button type="button" onClick={() => handleCorrigirVozKie(kieVoiceDiagnostic.investigacao.idCorreto)} disabled={checkingKieVoice}
-                                    style={{ display: 'block', marginTop: '6px', width: '100%', padding: '9px 12px', borderRadius: '8px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
-                                    Corrigir a voz deste pedido
-                                  </button>
-                                </>) : (
-                                  <strong>{(kieVoiceDiagnostic.investigacao.candidatos || []).length ? 'Outros IDs que a Kie devolveu também estão indisponíveis.' : 'A Kie não devolveu nenhum outro ID para esta voz.'}</strong>
-                                )}
-                                {(kieVoiceDiagnostic.investigacao.candidatos || []).map((c) => (
-                                  <div key={c.id}>ID ...{c.id.slice(-8)}: {c.disponivel === true ? '✅ disponível' : c.disponivel === false ? '❌ indisponível' : '⚠️ sem resposta'}</div>
-                                ))}
-                                <details style={{ marginTop: '6px' }}>
-                                  <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Resposta completa da Kie (para o suporte)</summary>
-                                  <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '0.68rem', maxHeight: '320px', overflow: 'auto', background: '#f8fafc', padding: '8px', borderRadius: '6px' }}>
-                                    {JSON.stringify(kieVoiceDiagnostic.investigacao.respostasDaKie || kieVoiceDiagnostic.investigacao, null, 2)}
-                                  </pre>
-                                </details>
-                              </div>
-                            )}
-                            <small>Este teste não gera música, não verifica fidelidade auditiva e não confirma o uso da voz em gerações anteriores.</small>
-                          </>)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, maxWidth: '100%' }}>
-                  <button 
-                    type="button"
-                    onClick={handleGenerateSuno}
-                    disabled={generatingSuno}
-                    style={{
-                      fontSize: '0.9rem',
-                      padding: '12px 14px',
-                      width: '100%',
-                      background: 'linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%)',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '8px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {generatingSuno ? '⏳ Gerando Música...' : '🎵 Gerar Áudio no Suno AI (1 Click)'}
-                  </button>
-
-                  <div style={{ display: 'flex', gap: '8px', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}>
-                    <button 
-                      type="button"
-                      onClick={() => copyToClipboard(sunoPrompt || getSunoStylePrompt(), 'Prompt de estilo copiado!')}
-                      style={{ fontSize: '0.8rem', padding: '8px 10px', flex: 1, minWidth: '120px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', fontWeight: '600', cursor: 'pointer' }}
-                    >
-                      📋 Copiar Tags
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={() => copyToClipboard(lyrics, 'Letra da música copiada!')}
-                      style={{ fontSize: '0.8rem', padding: '8px 10px', flex: 1, minWidth: '120px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#0f172a', borderRadius: '6px', fontWeight: '600', cursor: 'pointer' }}
-                    >
-                      📋 Copiar Letra
-                    </button>
-                  </div>
-                </div>
-
-                {pollingStatus && (
-                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#7c3aed', backgroundColor: '#f5f3ff', padding: '10px', borderRadius: '6px', border: '1px solid #ddd6fe', textAlign: 'center', fontWeight: 'bold', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
-                    {pollingStatus}
-                  </div>
-                )}
-
-                {!sunoError && order?.sunoError && !order?.gerandoNovaVersao && (
-                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fca5a5', wordBreak: 'break-word' }}>
-                    <strong>Última falha de geração{order?.sunoErrorAt ? ` (${new Date(order.sunoErrorAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})` : ''}:</strong>{' '}
-                    {explicarFalhaGeracao(order.sunoError)}
-                    <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#7f1d1d', fontFamily: 'monospace' }}>{order.sunoError}</div>
-                  </div>
-                )}
-
-                {sunoError && (
-                  <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#dc2626', backgroundColor: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fca5a5', textAlign: 'center', fontWeight: 'bold', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
-                    ⚠️ {sunoError}
-                  </div>
-                )}
-
-                {generatedTracks.length > 0 && (
-                  <div style={{ marginTop: '20px', borderTop: '1px solid #e2e8f0', paddingTop: '16px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
-                    <h4 style={{ fontSize: '0.9rem', marginBottom: '10px', color: '#0f172a', fontWeight: 'bold' }}>Versões Geradas:</h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, maxWidth: '100%' }}>
-                      {generatedTracks.map((track, idx) => (
-                        <div key={track.id || idx} style={{ padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
-                          <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#0f172a' }}>Versão {idx + 1} ({track.status})</span>
-                          {track.audio_url ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
-                              <AdminAudioPlayer url={track.audio_url} eager />
-                              <button 
-                                type="button" 
-                                onClick={() => handleSetTrackAsPrimary(track.audio_url, `Versão Gerada ${idx + 1}`)}
-                                style={{ fontSize: '0.8rem', padding: '8px 10px', width: '100%', maxWidth: '100%', backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
-                              >
-                                Usar como Áudio Principal 🎯
-                              </button>
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Processando áudio...</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Mandar as músicas ao cliente (compartilhar os MP3 / conversa dele com os links) */}
-              <EnviarMusicasAoCliente order={order} />
-
-              {/* Card de Gerenciamento da 2ª Geração / Músicas Bônus do Pacote */}
-              <BonusOrderManager
-                parentOrder={order}
-                secondGen={order?.secondGeneration}
-                onRefresh={fetchOrder}
-                handleDownload={handleDownload}
-              />
-
-              {/* Card de Histórico de Versões de Música */}
-              <div className="admin-card-responsive" style={styles.card}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <h3 style={{ fontSize: '1.15rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>
-                      Histórico de Versões 🎵
-                    </h3>
-                    <span style={{ fontSize: '0.75rem', fontWeight: '700', padding: '2px 8px', borderRadius: '12px', background: '#f1f5f9', color: '#475569' }}>
-                      {audioHistory.length} {audioHistory.length === 1 ? 'versão' : 'versões'}
-                    </span>
-                  </div>
-                </div>
-
-                {order?.gerandoNovaVersao && (
-                  <div role="status" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '12px 14px', marginBottom: '14px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '0.82rem', lineHeight: '1.45' }}>
-                    <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>⏳</span>
-                    <span>
-                      <strong>Nova versão sendo gerada</strong>
-                      {order?.sunoRequestedAt ? ` (pedida às ${new Date(order.sunoRequestedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })})` : ''}.
-                      {' '}Ela entra nesta lista quando a música chegar. Até lá o cliente continua ouvindo a versão ativa.
-                    </span>
-                  </div>
-                )}
-
-                <MusicaManual orderId={order?.id || orderId} onEnviada={fetchOrder} />
-                <PuxarMusica orderId={order?.id || orderId} onPuxada={fetchOrder} />
-
-                <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '16px', marginTop: '16px', lineHeight: '1.4' }}>
-                  Todas as versões geradas pelo Suno AI ficam salvas aqui. Você pode ouvir qualquer faixa gerada anteriormente e restaurá-la com 1 clique caso o cliente prefira a versão anterior.
-                </p>
-
-                {audioHistory.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 16px', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                    <span style={{ fontSize: '1.8rem', display: 'block', marginBottom: '8px' }}>🎧</span>
-                    <p style={{ fontSize: '0.85rem', color: '#64748b', margin: 0 }}>
-                      Nenhuma versão anterior registrada no histórico ainda.
-                    </p>
-                    <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '4px' }}>
-                      Ao gerar novos áudios no Suno AI, eles aparecerão aqui com opção de restauração rápida.
-                    </p>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
-                    {audioHistory.map((ver, vIdx) => {
-                      const isCurrentActive = ver.active || (
-                        ver.audioUrl && (ver.audioUrl === audioUrl || (Array.isArray(ver.audioFiles) && ver.audioFiles.includes(audioUrl)))
-                      );
-                      const formattedDate = ver.createdAt
-                        ? new Date(ver.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-                        : 'Data n/d';
-                      const tracksList = Array.isArray(ver.audioFiles) && ver.audioFiles.length > 0
-                        ? ver.audioFiles
-                        : (ver.audioUrl ? [ver.audioUrl] : []);
-
-                      const isLyricsExpanded = expandedLyricsVersionId === ver.id;
-
-                      return (
-                        <div
-                          key={ver.id || `ver-${vIdx}`}
-                          className="admin-card-responsive"
-                          style={{
-                            padding: '16px',
-                            backgroundColor: isCurrentActive ? '#f0fdf4' : '#ffffff',
-                            borderRadius: '12px',
-                            border: isCurrentActive ? '2px solid #86efac' : '1px solid #e2e8f0',
-                            boxShadow: isCurrentActive ? '0 2px 8px rgba(34, 197, 94, 0.12)' : '0 1px 3px rgba(0,0,0,0.04)',
-                            transition: 'all 0.2s ease',
-                            minWidth: 0,
-                            maxWidth: '100%',
-                            boxSizing: 'border-box',
-                            overflow: 'hidden'
-                          }}
-                        >
-                          {/* Cabeçalho da versão */}
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '0.95rem', fontWeight: '800', color: isCurrentActive ? '#15803d' : '#0f172a' }}>
-                                  {ver.label || `Versão ${ver.version || audioHistory.length - vIdx}`}
-                                </span>
-                                {isCurrentActive ? (
-                                  <span style={{ fontSize: '0.7rem', fontWeight: '800', padding: '2px 8px', borderRadius: '6px', background: '#22c55e', color: '#ffffff', letterSpacing: '0.5px' }}>
-                                    ⭐ ATIVA NO PEDIDO
-                                  </span>
-                                ) : (
-                                  <span style={{ fontSize: '0.7rem', fontWeight: '600', padding: '2px 8px', borderRadius: '6px', background: '#f1f5f9', color: '#64748b' }}>
-                                    Anterior
-                                  </span>
-                                )}
-                                {ver.provider && (
-                                  <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '4px', background: '#f3e8ff', color: '#7e22ce', fontWeight: '600' }}>
-                                    {ver.provider === 'suno_local' ? '🖥️ Suno PC' : ver.provider === 'kie' ? '🟣 Kie.ai' : ver.provider === 'salpx' ? '🟢 Salpx' : ver.provider}
-                                  </span>
-                                )}
-                              </div>
-                              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>
-                                Gerado em: {formattedDate} {ver.taskId ? `· ID: ${String(ver.taskId).slice(0, 8)}...` : ''}
-                              </div>
-                            </div>
-
-                            {/* Botão de Restaurar Versão Inteira */}
-                            {!isCurrentActive && (
-                              <button
-                                type="button"
-                                onClick={() => handleRestoreVersion(ver)}
-                                disabled={restoringVersionId === ver.id}
-                                style={{
-                                  fontSize: '0.78rem',
-                                  padding: '6px 12px',
-                                  backgroundColor: restoringVersionId === ver.id ? '#94a3b8' : '#7c3aed',
-                                  color: '#ffffff',
-                                  border: 'none',
-                                  borderRadius: '6px',
-                                  fontWeight: '700',
-                                  cursor: restoringVersionId === ver.id ? 'default' : 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  boxShadow: '0 1px 3px rgba(124, 58, 237, 0.2)'
-                                }}
-                                title="Restaura esta versão inteira como ativa para o cliente"
-                              >
-                                {restoringVersionId === ver.id ? '⏳ Restaurando...' : '🔄 Restaurar esta Versão'}
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Prompt de Estilo / Tags da versão */}
-                          {(ver.tags || ver.sunoPrompt) && (
-                            <div style={{ marginBottom: '10px', fontSize: '0.75rem', background: isCurrentActive ? '#ffffff' : '#f8fafc', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
-                              <span style={{ color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
-                                🏷️ <strong>Tags:</strong> {ver.tags || ver.sunoPrompt}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => copyToClipboard(ver.tags || ver.sunoPrompt, 'Tags da versão copiadas!')}
-                                style={{ background: 'none', border: 'none', color: '#7c3aed', fontSize: '0.72rem', fontWeight: 'bold', cursor: 'pointer', padding: 0, flexShrink: 0 }}
-                              >
-                                Copiar
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Letra da versão (se salva e diferente) */}
-                          {ver.lyrics && (
-                            <div style={{ marginBottom: '12px' }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => setExpandedLyricsVersionId(isLyricsExpanded ? null : ver.id)}
-                                  style={{ background: 'none', border: 'none', color: '#6366f1', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', padding: 0 }}
-                                >
-                                  {isLyricsExpanded ? '▼ Ocultar letra desta versão' : '▶ Ver letra usada nesta versão'}
-                                </button>
-                                {isLyricsExpanded && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setLyrics(ver.lyrics);
-                                      alert('Letra desta versão copiada para o campo de edição do pedido!');
-                                    }}
-                                    style={{ background: 'none', border: 'none', color: '#059669', fontSize: '0.72rem', fontWeight: 'bold', cursor: 'pointer', padding: 0 }}
-                                  >
-                                    Usar esta letra no pedido
-                                  </button>
-                                )}
-                              </div>
-                              {isLyricsExpanded && (
-                                <pre style={{ marginTop: '6px', padding: '10px', background: '#f8fafc', borderRadius: '6px', fontSize: '0.75rem', color: '#334155', maxHeight: '180px', overflowY: 'auto', whiteSpace: 'pre-wrap', border: '1px solid #e2e8f0', fontFamily: 'inherit' }}>
-                                  {ver.lyrics}
-                                </pre>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Faixas de Áudio desta versão */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
-                            {tracksList.map((trackUrl, tIdx) => {
-                              const isThisPrimary = trackUrl === audioUrl;
-                              const isThisSecondary = trackUrl === audioUrl2;
-                              const trackLabel = `Faixa ${tIdx + 1} ${tIdx === 0 ? '(Principal)' : '(Bônus)'}`;
-
-                              return (
-                                <div
-                                  key={`${ver.id || vIdx}-t-${tIdx}`}
-                                  style={{
-                                    padding: '10px 12px',
-                                    backgroundColor: isThisPrimary ? '#ecfdf5' : isThisSecondary ? '#eff6ff' : '#f8fafc',
-                                    borderRadius: '8px',
-                                    border: isThisPrimary ? '1px solid #a7f3d0' : isThisSecondary ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '8px',
-                                    minWidth: 0,
-                                    maxWidth: '100%',
-                                    boxSizing: 'border-box'
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#0f172a' }}>
-                                      🎵 {trackLabel}
-                                      {isThisPrimary && (
-                                        <span style={{ marginLeft: '6px', fontSize: '0.7rem', color: '#059669', fontWeight: '800' }}>
-                                          [Áudio Principal Ativo]
-                                        </span>
-                                      )}
-                                      {isThisSecondary && (
-                                        <span style={{ marginLeft: '6px', fontSize: '0.7rem', color: '#2563eb', fontWeight: '800' }}>
-                                          [Bônus Ativo]
-                                        </span>
-                                      )}
-                                    </span>
-                                  </div>
-
-                                  {/* Tocador de Áudio */}
-                                  <AdminAudioPlayer url={trackUrl} />
-
-                                  {/* Botões rápidos de controle da faixa */}
-                                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                    {!isThisPrimary && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSetTrackAsPrimary(trackUrl, `${ver.label || 'V' + ver.version} - ${trackLabel}`)}
-                                        style={{
-                                          fontSize: '0.72rem',
-                                          padding: '4px 8px',
-                                          backgroundColor: '#e0e7ff',
-                                          color: '#3730a3',
-                                          border: '1px solid #c7d2fe',
-                                          borderRadius: '5px',
-                                          fontWeight: '600',
-                                          cursor: 'pointer'
-                                        }}
-                                        title="Define esta faixa isolada como o áudio principal do pedido"
-                                      >
-                                        ⭐ Usar como Principal
-                                      </button>
-                                    )}
-                                    {!isThisSecondary && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSetTrackAsSecondary(trackUrl, `${ver.label || 'V' + ver.version} - ${trackLabel}`)}
-                                        style={{
-                                          fontSize: '0.72rem',
-                                          padding: '4px 8px',
-                                          backgroundColor: '#eff6ff',
-                                          color: '#1d4ed8',
-                                          border: '1px solid #bfdbfe',
-                                          borderRadius: '5px',
-                                          fontWeight: '600',
-                                          cursor: 'pointer'
-                                        }}
-                                        title="Define esta faixa isolada como o áudio bônus do pedido"
-                                      >
-                                        ➕ Usar como Bônus
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDownload(trackUrl, `${order.orderNumber || orderId}-v${ver.version || vIdx + 1}-faixa${tIdx + 1}.mp3`)}
-                                      style={{
-                                        fontSize: '0.72rem',
-                                        padding: '4px 8px',
-                                        backgroundColor: '#f1f5f9',
-                                        color: '#334155',
-                                        border: '1px solid #cbd5e1',
-                                        borderRadius: '5px',
-                                        fontWeight: '600',
-                                        cursor: 'pointer'
-                                      }}
-                                      title="Baixar MP3 desta faixa"
-                                    >
-                                      ⬇️ Baixar MP3
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="admin-card-responsive" style={styles.card}>
-                <h3 style={styles.cardTitle}>Dados do Homenageado</h3>
-                <div style={styles.infoBlock}>
-                  <span style={styles.infoLabel}>Nome da Pessoa Homenageada</span>
-                  <p style={{ ...styles.infoVal, fontWeight: '800', fontSize: '1.15rem', color: '#7c3aed' }}>
-                    {order.honoreeName || order.honoree_name || order.recipientName || 'Não informado'}
-                  </p>
-                </div>
-                <div style={styles.infoBlock}>
-                  <span style={styles.infoLabel}>Ocasião</span>
-                  <p style={styles.infoVal}>{order.occasion || 'N/A'}</p>
-                </div>
-                <div style={styles.infoBlock}>
-                  <span style={styles.infoLabel}>Relação</span>
-                  <p style={styles.infoVal}>{order.relationship || 'N/A'}</p>
-                </div>
-                <div style={styles.infoBlock}>
-                  <span style={styles.infoLabel}>Qualidades</span>
-                  <p style={styles.infoVal}>{order.qualities || 'Nenhuma informada'}</p>
-                </div>
-                <div style={styles.infoBlock}>
-                  <span style={styles.infoLabel}>Frase Obrigatória</span>
-                  <p style={{ ...styles.infoVal, color: '#7c3aed', fontWeight: 'bold' }}>{order.requiredPhrase || 'Nenhuma'}</p>
-                </div>
-                <div style={styles.infoBlock}>
-                  <span style={styles.infoLabel}>Assuntos Proibidos</span>
-                  <p style={{ ...styles.infoVal, color: '#dc2626', fontWeight: 'bold' }}>{order.forbiddenSubjects || 'Nenhum'}</p>
-                </div>
-              </div>
-
-              {/* Mensagem de Feedback e Ajuste para WhatsApp */}
-              <OrderWhatsAppFeedbackCard order={order} />
-
-              <div className="admin-card-responsive" style={styles.card}>
-                <h3 style={styles.cardTitle}>História Fornecida</h3>
-                <p style={{ fontSize: '0.9rem', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>
-                  {order.story || 'Nenhuma história digitada.'}
-                </p>
-                {order.importantMoments && (
-                  <div style={{ marginTop: '16px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
-                    <span style={styles.infoLabel}>Momentos Marcantes:</span>
-                    <p style={{ fontSize: '0.9rem', color: '#334155', marginTop: '4px' }}>{order.importantMoments}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
           </div>
-
         </div>
       </main>
+
+      {/* Fixa no rodapé: no celular o botão de salvar ficava no fim de um formulário enorme. */}
+      {(temAlteracao || successMsg) && (
+        <div style={styles.barra}>
+          <span role="status" style={{ fontSize: '0.88rem', fontWeight: 700, color: successMsg.startsWith('❌') ? '#fca5a5' : '#fff' }}>{successMsg || 'Alterações não salvas'}</span>
+          {temAlteracao && (
+            <button type="button" onClick={() => handleSaveOrder()} disabled={updating} style={{ ...styles.acao, background: '#fff', borderColor: '#fff', color: '#0f172a', padding: '11px 22px' }}>{updating ? 'Salvando…' : 'Salvar'}</button>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Seção fechada: só monta (e só consulta o servidor) quando é aberta pela primeira vez. */
+function Recolhido({ titulo, aoAbrir, children }) {
+  const [montado, setMontado] = useState(false);
+  return (
+    <details style={{ borderTop: '1px solid #e2e8f0' }} onToggle={(e) => { if (e.currentTarget.open && !montado) { setMontado(true); aoAbrir?.(); } }}>
+      <summary style={{ cursor: 'pointer', padding: '13px 0', fontSize: '0.92rem', fontWeight: 700, color: '#334155' }}>{titulo}</summary>
+      {montado && <div style={{ paddingBottom: '14px' }}>{children}</div>}
+    </details>
   );
 }
 
@@ -2853,70 +2153,23 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  logo: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-  },
   backLink: {
     color: '#475569',
     fontSize: '0.9rem',
     fontWeight: '700',
     textDecoration: 'none',
   },
-  quickActionBtn: {
-    border: 'none',
-    borderRadius: '8px',
-    padding: '8px 14px',
-    fontSize: '0.82rem',
-    fontWeight: '700',
-    cursor: 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '4px',
-  },
-  titleRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '16px',
-    flexWrap: 'wrap',
-    gap: '16px',
-  },
-  priceTag: {
-    fontSize: '1.15rem',
-    fontWeight: '850',
-    color: '#059669',
-  },
-  successAlert: {
-    backgroundColor: '#d1fae5',
-    border: '1px solid #10b981',
-    borderRadius: '8px',
-    padding: '16px 20px',
-    color: '#065f46',
-    marginBottom: '24px',
-    fontSize: '0.95rem',
-    fontWeight: 'bold',
-  },
-  formSide: {
-    flex: 1.3,
-    minWidth: 0,
-    maxWidth: '100%',
-    boxSizing: 'border-box',
-  },
-  infoSide: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '24px',
-    minWidth: 0,
-    maxWidth: '100%',
-    boxSizing: 'border-box',
-  },
+  selo: { fontSize: '0.76rem', fontWeight: 800, padding: '3px 9px', borderRadius: '6px' },
+  acao: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minHeight: '42px', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontSize: '0.86rem', fontWeight: 700, textDecoration: 'none', textAlign: 'center', cursor: 'pointer' },
+  acaoForte: { background: '#0f172a', borderColor: '#0f172a', color: '#fff' },
+  copiar: { border: 'none', background: 'none', color: '#6d28d9', fontSize: '0.84rem', fontWeight: 700, padding: '6px 0 6px 12px', cursor: 'pointer' },
+  linhaRotulo: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' },
+  aviso: { margin: '8px 0', fontSize: '0.84rem', color: '#475569' },
+  barra: { position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', minHeight: '64px', boxSizing: 'border-box', padding: '10px 16px calc(10px + env(safe-area-inset-bottom))', background: '#0f172a', color: '#fff' },
   card: {
-    padding: '28px',
+    padding: '22px',
     backgroundColor: '#ffffff',
-    borderRadius: '16px',
+    borderRadius: '14px',
     border: '1px solid #e2e8f0',
     boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
     marginBottom: '24px',
@@ -2929,9 +2182,7 @@ const styles = {
     fontSize: '1.15rem',
     fontWeight: '800',
     color: '#0f172a',
-    marginBottom: '20px',
-    borderBottom: '1px solid #e2e8f0',
-    paddingBottom: '10px',
+    margin: '0 0 14px',
   },
   formGroup: {
     marginBottom: '16px',
@@ -2981,21 +2232,4 @@ const styles = {
     outline: 'none',
     resize: 'vertical',
   },
-  infoBlock: {
-    marginBottom: '14px',
-    borderBottom: '1px solid #f1f5f9',
-    paddingBottom: '8px',
-  },
-  infoLabel: {
-    fontSize: '0.8rem',
-    color: '#64748b',
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  infoVal: {
-    fontSize: '0.95rem',
-    color: '#0f172a',
-    marginTop: '2px',
-    fontWeight: '500',
-  }
 };

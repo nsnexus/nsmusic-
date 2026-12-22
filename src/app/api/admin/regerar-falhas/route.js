@@ -5,6 +5,7 @@ import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { mapSupabaseOrderToFirestore } from '@/lib/supabaseSync';
 import { selecionarParaRegerar, payloadDoPedido, LIMITE_POR_VEZ } from '@/lib/regerarFalhas';
 import { requestSunoGeneration } from '@/lib/suno';
+import { registrarGeracao } from '@/lib/origemVersao';
 
 export const runtime = 'edge';
 
@@ -52,7 +53,10 @@ export async function POST(req) {
   for (const p of lote) {
     try {
       const r = await requestSunoGeneration({ orderId: p.id, ...payloadDoPedido(p) }, c.env);
-      if (r?.ok) iniciados += 1;
+      if (r?.ok) {
+        iniciados += 1;
+        await registrarGeracao(p.id, { taskId: r.taskId, por: 'painel', tipo: 'falha' }, c.env);
+      }
       else falhas.push(p.orderNumber || p.id);
     } catch (err) {
       console.warn('[admin/regerar-falhas] Erro ao gerar:', err?.message);

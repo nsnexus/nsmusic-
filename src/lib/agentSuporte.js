@@ -330,6 +330,7 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
       resposta: `Ajustei a letra do seu jeito! Olha como ficou:\n\n${ajuste.letra}\n\nSe gostou, me responde *pode gravar* que eu já mando pro estúdio. Se quiser mudar mais alguma coisa, é só me dizer. 💚`,
       // Quem atende pelos chips da frota guarda isto para tratar o "pode gravar" seguinte.
       aguardando: 'gravar_letra',
+      pedidoDoCliente: String(instrucao).slice(0, 600),
     };
   }
 
@@ -342,7 +343,7 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
       };
     }
 
-    const nova = await regerarMusica(pedido, { novoEstilo: estilo }, envVars);
+    const nova = await regerarMusica(pedido, { novoEstilo: estilo, registro: { tipo: 'ritmo', pedido: mensagem } }, envVars);
 
     if (!nova.ok && nova.motivo === 'limite_de_regeracoes') {
       return {

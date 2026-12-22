@@ -31,6 +31,7 @@ export async function POST(req) {
 
     let bonusVinculado = null;
     let geracaoExtra = null;
+    let jaTinhaGeracao = false;
     if (orderId) {
       try {
         const { findOrderByIdOrNumber } = await import('@/lib/orderLookup');
@@ -45,6 +46,7 @@ export async function POST(req) {
         }
         if (order) {
           familiaRef = order.familiaRef || familiaRef;
+          jaTinhaGeracao = Boolean(order.sunoTaskId);
           const { obterIpDoCliente, isBlockedByIpLimit } = await import('@/lib/cotaPorIp');
           const ipDoCliente = obterIpDoCliente(req);
           const block = await isContactBlocked(order.customerPhone, order.customerEmail, env, ipDoCliente);
@@ -132,11 +134,13 @@ export async function POST(req) {
 
     // Quem pediu esta versão: o painel manda o token do admin. Fica no pedido para o atendimento
     // saber se a versão nova foi pedida pelo dono ou pelo bot (05/12/2026). Nunca derruba a geração.
+    let peloPainel = false;
     if (orderId && req.headers.get('authorization')) {
       try {
         const { requireAdmin } = await import('@/lib/auth');
         const admin = await requireAdmin(req, env);
         if (admin?.ok) {
+          peloPainel = true;
           const { getOrder, updateOrder } = await import('@/lib/supabaseDb');
           const atual = await getOrder(orderId, env);
           const lista = Array.isArray(atual?.geracoesPeloPainel) ? atual.geracoesPeloPainel : [];
@@ -147,6 +151,12 @@ export async function POST(req) {
       } catch (e) {
         console.warn('[suno/generate] Não registrou a origem (painel):', e?.message);
       }
+    }
+
+    // O próprio cliente gerou de novo pelo site (a primeira versão já é dele, não precisa de registro).
+    if (jaTinhaGeracao && !peloPainel) {
+      const { registrarGeracao } = await import('@/lib/origemVersao');
+      await registrarGeracao(orderId, { taskId: result.taskId, por: 'cliente' }, env);
     }
 
     return NextResponse.json({

@@ -4,6 +4,7 @@
 // andamento; a mesma geração do botão do painel (letra e tags salvas).
 
 import { estaGerandoMusica } from './suno.js';
+import { registrarGeracao } from './origemVersao.js';
 import { payloadDoPedido } from './regerarFalhas.js';
 
 const PAGO = new Set(['PAGO', 'PAGAMENTO_APROVADO']);
@@ -31,7 +32,10 @@ export async function gerarComVozPronta(orderIds, voiceId, env = {}, deps = {}) 
       const pedido = await getOrder(id, env);
       if (!podeGerarComVoz(pedido, voiceId)) continue;
       const r = await gerar({ orderId: pedido.id, ...payloadDoPedido(pedido), useCustomVoice: true }, env);
-      if (r?.ok) iniciados.push(pedido.id);
+      if (r?.ok) {
+        iniciados.push(pedido.id);
+        await (deps.registrarGeracao || registrarGeracao)(pedido.id, { taskId: r.taskId, por: 'auto', tipo: 'voz' }, env);
+      }
       else console.warn('[vozProntaGerar] A geração com a voz não começou:', r?.motivo || r?.status);
     } catch (err) {
       console.warn('[vozProntaGerar] Falha ao gerar com a voz pronta:', err?.message);

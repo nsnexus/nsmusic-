@@ -1,3 +1,4 @@
+import { comGeracaoRegistrada } from './origemVersao.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
 import { findRecentOrderByPhone, findOrdersByPhone } from './orderLookup.js';
 import { resolveDeliveryUrl, buildAudioDownloadLink } from './whatsappTemplates.js';
@@ -338,7 +339,7 @@ export const MAX_REGERACOES_PELO_BOT = 2;
 /**
  * Regera a música — por mudança de estilo, ou depois de a letra ser ajustada e aprovada.
  */
-export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false, manterBatida = false } = {}, env = {}) {
+export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false, manterBatida = false, registro = null } = {}, env = {}) {
   if (!pedido?.id) return { ok: false, motivo: 'sem_pedido' };
 
   // `pago`: ajuste cobrado (chat de suporte). O teto existe para regeração de graça; a paga
@@ -398,6 +399,8 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
 
     await updateOrder(pedido.id, {
       regeracoesPeloBot: pago ? jaRegerou : jaRegerou + 1,
+      // Quem pediu e o que pediu, para o painel mostrar ao lado da versão (o ajuste pago tem registro próprio).
+      ...(registro ? { geracoesRegistradas: comGeracaoRegistrada(lido, { por: 'bot', estilo, clima, ...registro, taskId: resultado.taskId }) } : {}),
       productionStatus: 'GERANDO_AUDIO',
       updatedAt: new Date().toISOString(),
     }, env);
