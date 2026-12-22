@@ -60,7 +60,7 @@ describe('executarDm', () => {
     const r = await executarDm({ env: {} });
     expect(r.ok).toBe(true);
     expect(enviados.map((e) => e.para).sort()).toEqual(['90001', '90003']);
-    expect(enviados[0].texto).toContain('wa.me/5594991081351');
+    expect(enviados[0].texto).toContain('nsmusic.ia.br/whatsapp?direto=1');
     expect(enviados[0].tipo).toBe('RESPONSE');
     expect(Object.keys(store.meta_dm_automation_state.respondidas).sort()).toEqual(['fb1', 'ig1']);
 

@@ -3,6 +3,10 @@
 
 export const WHATSAPP_SUPORTE_PADRAO = '5594991081351';
 
+// Link para mensagens prontas (Direct, avisos): divide os atendimentos entre os chips conectados e só
+// cai no número ADM quando não há nenhum. Nunca escrever wa.me/<número ADM> direto numa mensagem.
+export const LINK_ATENDIMENTO = 'nsmusic.ia.br/whatsapp?direto=1';
+
 export const CONFIG_DOC = { colecao: 'config', id: 'site' };
 
 // Aceita o que o admin digitar ("(94) 99106-4043", "+55 94 9910-6043") e devolve só dígitos com o

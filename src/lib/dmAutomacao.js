@@ -22,7 +22,7 @@ import { carregarContexto } from './instagramAutomacao.js';
 import { listarPaginas, escolherPagina } from './facebookGraph.js';
 import { listarConversas, enviarDm } from './metaDm.js';
 import { explicarErroMeta } from './instagramGraph.js';
-import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
+import { LINK_ATENDIMENTO } from './configSite.js';
 import { DOMINIO_CANONICO } from './siteUrl.js';
 import { SKU_PRICES } from './pricing.js';
 
@@ -68,12 +68,11 @@ export function normalizarConfigDm(valor) {
 }
 
 /** Troca {site}, {whatsapp} e {preco} pelos valores de hoje. */
-export function montarMensagemDm(modelo, { whatsapp }) {
-  const numero = normalizarNumeroWhatsapp(whatsapp) || WHATSAPP_SUPORTE_PADRAO;
+export function montarMensagemDm(modelo) {
   const preco = `R$ ${Number(SKU_PRICES.audio_only).toFixed(2).replace('.', ',')}`;
   return String(modelo || MENSAGEM_PADRAO)
     .replaceAll('{site}', SITE)
-    .replaceAll('{whatsapp}', `wa.me/${numero}`)
+    .replaceAll('{whatsapp}', LINK_ATENDIMENTO)
     .replaceAll('{preco}', preco)
     .slice(0, 1000);
 }
@@ -166,8 +165,7 @@ export async function executarDm({ env = {}, simular = false, prazoMs = 20000 } 
   }
   if (!pagina) return { ok: false, motivo: 'sem_pagina', erro: 'O token não enxerga nenhuma Página do Facebook.', acoes: [] };
 
-  const cfgSite = await lerConfigSite(env).catch(() => null);
-  const texto = montarMensagemDm(config.mensagem, { whatsapp: cfgSite?.whatsappSuporte });
+  const texto = montarMensagemDm(config.mensagem);
   const estado = await lerEstadoDm(ctx.supabase);
   const agora = Date.now();
   const proprios = [pagina.pageId, pagina.igUserId, ctx.config.igUserId];

@@ -44,15 +44,15 @@ describe('selecionarConversasDm', () => {
 
 describe('montarMensagemDm', () => {
   it('troca site, WhatsApp e preço', () => {
-    const t = montarMensagemDm(MENSAGEM_PADRAO, { whatsapp: '(94) 99108-1351' });
+    const t = montarMensagemDm(MENSAGEM_PADRAO);
     expect(t).toContain('nsmusic.ia.br');
-    expect(t).toContain('wa.me/5594991081351');
+    expect(t).toContain('nsmusic.ia.br/whatsapp?direto=1');
     expect(t).toContain('R$ 9,99');
     expect(t).not.toMatch(/\{(site|whatsapp|preco)\}/);
   });
 
-  it('sem WhatsApp configurado usa o número padrão de suporte', () => {
-    expect(montarMensagemDm('{whatsapp}', { whatsapp: '' })).toMatch(/^wa\.me\/55\d{10,11}$/);
+  it('nunca entrega o número ADM direto: o link divide entre os chips', () => {
+    expect(montarMensagemDm('{whatsapp}')).toBe('nsmusic.ia.br/whatsapp?direto=1');
   });
 });
 

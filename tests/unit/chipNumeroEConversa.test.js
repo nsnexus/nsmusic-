@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase-edge.js', () => ({
   }),
 }));
 
-const { responderPeloChip, enviarPelaFrota, gravarVinculo, registrarClienteEscreveu, linkDeAtendimento, anotarNumero, conversaAbertaNoChip, chaveCliente } = await import('@/lib/frotaWhatsapp');
+const { responderPeloChip, enviarPelaFrota, gravarVinculo, registrarClienteEscreveu, linkDeAtendimento, semOAdm, anotarNumero, conversaAbertaNoChip, chaveCliente } = await import('@/lib/frotaWhatsapp');
 const { getSupabaseEdge } = await import('@/lib/supabase-edge.js');
 
 const evoBase = { baseUrl: 'https://evo.teste', token: 't' };
@@ -59,6 +59,26 @@ describe('chip só responde na conversa que o cliente abriu', () => {
     banco.whatsapp_frota.chips[0].ligado = false;
     expect(await enviarPelaFrota({}, TEL, 'oi', { evoBase })).toMatchObject({ success: false, soResponde: true });
     expect(enviados).toHaveLength(0);
+  });
+});
+
+describe('número ADM só sem nenhum chip', () => {
+  const adm = { id: 'aaaa', numero: '559484406479' };
+  const outro = { id: 'bbbb', numero: '5511922223333' };
+  it('sai do rodízio enquanto houver outro chip', () => {
+    expect(semOAdm([adm, outro], '5594984406479')).toEqual([outro]);
+    expect(semOAdm([adm], '5594984406479')).toEqual([adm]);
+    expect(semOAdm([], '5594984406479')).toEqual([]);
+  });
+  it('link do suporte nunca cai no ADM com outro chip conectado, nem para quem era dele', async () => {
+    banco.site = { whatsappSuporte: '5594911112222' };
+    await registrarClienteEscreveu(getSupabaseEdge(), TEL, 'aaaa');
+    for (let i = 0; i < 4; i += 1) expect(await linkDeAtendimento(env, { telefone: i ? '' : TEL })).toBe('https://wa.me/5511922223333');
+  });
+  it('dois chips comuns: divide entre eles', async () => {
+    const links = new Set();
+    for (let i = 0; i < 4; i += 1) links.add(await linkDeAtendimento(env));
+    expect(links.size).toBe(2);
   });
 });
 

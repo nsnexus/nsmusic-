@@ -21,6 +21,7 @@ import { formatToWhatsAppNumber } from './whatsappTemplates.js';
 import { tempoDigitando, tempoGravando, tempoAnexo } from './humanizar.js';
 import { numeroDoDono } from './ownerPhone.js';
 import { somarSinal } from './saudeChip.js';
+import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 
 export const CHAVE_FROTA = 'whatsapp_frota';
 export const MAX_CHIPS = 12;
@@ -417,6 +418,21 @@ export async function enviarPelaFrota(env, telefone, texto, { evoBase } = {}) {
 }
 
 /**
+ * O número ADM (suporte do painel) só atende quando não há nenhum outro chip conectado (decisão do
+ * dono em 22/12/2026) — mesmo que ele também esteja cadastrado como chip.
+ */
+export function semOAdm(chips, numeroAdm) {
+  const adm = telefoneCanonico(numeroAdm);
+  const outros = chips.filter((c) => telefoneCanonico(c.numero) !== adm);
+  return adm && outros.length ? outros : chips;
+}
+
+async function lerNumeroAdm(env) {
+  const cfg = await lerConfigSite(env).catch(() => null);
+  return normalizarNumeroWhatsapp(cfg?.whatsappSuporte) || WHATSAPP_SUPORTE_PADRAO;
+}
+
+/**
  * Qual chip atende este cliente agora (para o botão "Receber pelo WhatsApp" e para respostas).
  * Grava o vínculo quando ele ainda não tinha chip.
  */
@@ -426,8 +442,8 @@ export async function chipDoCliente(env, telefone, { evoBase } = {}) {
   if (!supabase || !ligados.length || !evoBase?.baseUrl) return null;
   const estados = {};
   await Promise.all(ligados.map(async (c) => { estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c)); }));
-  const [uso, vinculoChipId] = await Promise.all([lerUsoDoDia(supabase, ligados), telefone ? lerVinculo(supabase, telefone) : '']);
-  const [chip] = ordemDosChips({ chips: ligados, estados, uso, vinculoChipId });
+  const [uso, vinculoChipId, adm] = await Promise.all([lerUsoDoDia(supabase, ligados), telefone ? lerVinculo(supabase, telefone) : '', lerNumeroAdm(env)]);
+  const [chip] = semOAdm(ordemDosChips({ chips: ligados, estados, uso, vinculoChipId }), adm);
   if (!chip) return null;
   if (telefone && chip.id !== vinculoChipId) await gravarVinculo(supabase, telefone, chip.id);
   return chip;
@@ -781,15 +797,15 @@ export async function linkDeAtendimento(env, { telefone = '', texto = '' } = {})
 
     const estados = {};
     let mudou = false;
-    await Promise.all(ligados.map(async (c) => {
+    const [adm] = await Promise.all([lerNumeroAdm(env), ...ligados.map(async (c) => {
       const evo = evolutionDoChip(evoBase, c);
       // Sem cache no redirecionamento de suporte: se um chip caiu agora, já sai do rodízio na hora.
       const [estado, numero] = await Promise.all([estadoDoChip(evo, { usarCache: false }), numeroDoChip(evo)]);
       estados[c.id] = estado;
       if (estado === 'open' && anotarNumero(c, numero)) mudou = true;
-    }));
+    })]);
     if (mudou) await salvarFrota(supabase, frota).catch((e) => console.warn('[frota] Não deu para salvar o número do chip:', e?.message));
-    const ativos = ligados.filter((c) => estados[c.id] === 'open' && c.numero);
+    const ativos = semOAdm(ligados.filter((c) => estados[c.id] === 'open' && c.numero), adm);
     if (!ativos.length) return '';
 
     let chip = null;
