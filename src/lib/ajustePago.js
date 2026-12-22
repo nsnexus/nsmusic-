@@ -77,9 +77,13 @@ async function avisarCliente(pedido, env) {
   const telefone = pedido?.whatsappSenderPhone || pedido?.customerPhone;
   if (!telefone) return;
   try {
-    const { sendWApiTextMessage } = await import('./whatsapp.js');
+    // Chips NUNCA mandam mensagem primeiro: só responde se o cliente já tiver chamado algum chip.
+    const { getEvolutionConfig } = await import('./whatsapp.js');
+    const { responderPeloChip } = await import('./frotaWhatsapp.js');
     const { resolveDeliveryUrl } = await import('./whatsappTemplates.js');
-    await sendWApiTextMessage(telefone, mensagemAjusteEmGravacao(pedido, resolveDeliveryUrl(pedido.id)), env);
+    const evoBase = await getEvolutionConfig(env);
+    if (!evoBase?.enabled) return;
+    await responderPeloChip(env, telefone, mensagemAjusteEmGravacao(pedido, resolveDeliveryUrl(pedido.id)), { evoBase });
   } catch (err) {
     console.warn('[ajustePago] Falha ao avisar o cliente do ajuste em gravação:', err?.message);
   }

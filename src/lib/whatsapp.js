@@ -207,15 +207,20 @@ export const sendWhatsAppTextMessage = async (phone, message, env = {}) => {
     return { success: false, error: 'Evolution API não configurado na VPS.' };
   }
 
-  // Cliente que conversa com um chip da frota recebe a resposta pelo mesmo chip; os outros
-  // (inclusive os avisos para o dono) saem pelo chip que a frota escolher. Desde 20/12/2026 só
-  // existem os chips e a API oficial: o número antigo da Evolution não manda mais nada.
+  // Regra obrigatória: os chips NUNCA iniciam conversa com cliente (só respondem quem já chamou).
+  // Apenas alertas internos para o número do dono podem usar enviarPelaFrota diretamente.
   const peloChip = await responderPeloChip(env, phone, message, { evoBase: evoConfig });
   if (peloChip.success) return peloChip;
 
-  const frota = await enviarPelaFrota(env, phone, message, { evoBase: evoConfig });
-  if (frota.success) return frota;
-  return { success: false, error: frota.error || 'Nenhum chip conectado para mandar a mensagem.' };
+  const { numeroDoDono } = await import('./ownerPhone.js');
+  const donoLimpo = String(numeroDoDono(env) || '').replace(/\D/g, '');
+  if (donoLimpo && formattedNumber.replace(/\D/g, '') === donoLimpo) {
+    const frota = await enviarPelaFrota(env, phone, message, { evoBase: evoConfig });
+    if (frota.success) return frota;
+    return { success: false, error: frota.error || 'Nenhum chip conectado para avisar o dono.' };
+  }
+
+  return { success: false, error: 'Cliente ainda não iniciou conversa no chip.' };
 };
 
 export const sendWApiTextMessage = sendWhatsAppTextMessage;
