@@ -43,6 +43,8 @@ async function publico({ supabase, frota }, evoBase, env, { atualizarNumeros = f
   if (mudou) await salvarFrota(supabase, frota);
   return {
     ok: true, chips, maxChips: MAX_CHIPS,
+    // Só para o admin logado: endereço que vai no app AutoResponder (tem segredo no caminho).
+    autoResponderUrl: frota.segredo ? `${DOMINIO_CANONICO}/api/whatsapp/autoresponder/${frota.segredo}` : '',
     apiOficial: { ativa: apiOficial.ativa, reserva: apiOficial.reserva, configurada: getCloudApiConfig(env).enabled },
   };
 }

@@ -70,6 +70,21 @@ export function lerPayloadAutoResponder(body) {
   return { sender, telefone, message, isGroup, isTestMessage };
 }
 
+/**
+ * O app só repassa o texto da notificação: foto chega como "📷 Foto", áudio como "🎤 Mensagem de voz".
+ * Sem reconhecer isso, a IA tentava responder ao texto "Foto" (22/12/2026).
+ * @returns {'' | 'audio' | 'arquivo' | 'figurinha'}
+ */
+export function tipoDeMidia(texto) {
+  const t = String(texto || '').trim();
+  if (/^(🎤|🎙️?|🎵|🎧)/u.test(t) || /^(mensagem de voz|[áa]udio|voice message)(\s*\(?[\d:]+\)?)?$/iu.test(t)) return 'audio';
+  if (/^(📷|📸|🖼️?|📄|📎)/u.test(t) || /^(foto|imagem|documento|photo|document)$/i.test(t) || /^\S+\.pdf(\s*\(.*\))?$/i.test(t)) return 'arquivo';
+  if (/^💟/u.test(t) || /^(figurinha|sticker|gif)$/i.test(t)) return 'figurinha';
+  return '';
+}
+
+const PEDE_TEXTO = 'Por aqui eu não consigo ouvir áudio. 🙏 Me escreve o que você precisa, que eu já te ajudo?';
+
 function montarTextoPedido(pedido) {
   const pago = pedidoPago(pedido);
   const links = montarLinksDaMusica(pedido);
@@ -87,12 +102,21 @@ function montarTextoPedido(pedido) {
 export async function processarAutoResponder(body, env = {}) {
   const { telefone, message, isGroup, isTestMessage } = lerPayloadAutoResponder(body);
   if (isGroup || !message) return { replies: [] };
+  // O mesmo celular pode ter o WhatsApp pessoal do dono: só o Business é atendido (22/12/2026).
+  if (!isTestMessage && String(body?.messengerPackageName || '').trim() === 'com.whatsapp') return { replies: [] };
   if (isTestMessage) {
     return { replies: [{ message: 'Conexão com o servidor da NS Music funcionando! 🎵' }] };
   }
   if (!telefone) {
     // Contato salvo com nome na agenda (o Android não mandou o número): se mandou código NS-..., ainda dá para atender.
-    const ref = referenciaDePedido(message);
+    const midia = tipoDeMidia(message);
+    if (midia === 'figurinha' || ehSoConfirmacao(message)) return { replies: [] };
+    if (midia === 'audio') return { replies: [{ message: PEDE_TEXTO }] };
+    // Aceita o código OU o telefone usado no site: é o que a mensagem abaixo pede.
+    const informado = await preferirPedidoPago(await acharPedidoInformado(message, env), env);
+    if (informado) return { replies: [{ message: montarTextoPedido(informado) }] };
+    const digitos = message.replace(/\D/g, '');
+    const ref = referenciaDePedido(message) || (digitos.length >= 10 && digitos.length <= 13);
     if (!ref) {
       return {
         replies: [{
@@ -100,9 +124,7 @@ export async function processarAutoResponder(body, env = {}) {
         }],
       };
     }
-    const pedido = await preferirPedidoPago(await findOrderByIdOrNumber(ref, env).catch(() => null), env);
-    if (pedido) return { replies: [{ message: montarTextoPedido(pedido) }] };
-    return { replies: [{ message: 'Não achei esse código de pedido. 😕 Confere se está certinho ou acessa https://nsmusic.ia.br/suporte' }] };
+    return { replies: [{ message: 'Não achei pedido com esse código ou número. 😕 Confere se está certinho ou acessa https://nsmusic.ia.br/suporte' }] };
   }
 
   if (await isAgentPausedForPhone(telefone, env)) return { replies: [] };
@@ -125,6 +147,18 @@ export async function processarAutoResponder(body, env = {}) {
     });
     return { replies: [{ message: texto }] };
   };
+
+  const midia = tipoDeMidia(message);
+  if (midia === 'figurinha') return { replies: [] };
+  if (midia === 'audio') return responder(PEDE_TEXTO, conversa.aguardando ? { aguardando: conversa.aguardando } : {});
+  if (midia === 'arquivo') {
+    if (String(conversa.aguardando || '').startsWith('comprovante')) {
+      // O arquivo não chega ao servidor: só quem está com o celular consegue ver. Nada é liberado aqui.
+      await pauseAgentForPhone(telefone, env);
+      return responder('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.');
+    }
+    return responder('Recebi seu arquivo, mas por aqui eu não consigo abrir. 😕 Se for foto pro vídeo, é só colocar na página do seu pedido. Se for comprovante, me escreve *já paguei* que eu confiro.');
+  }
 
   // "ok", "👍", "kkk": fica em silêncio como gente de verdade.
   if (!conversa.aguardando && ehSoConfirmacao(message)) return { replies: [] };
@@ -221,6 +255,7 @@ export async function processarAutoResponder(body, env = {}) {
     }
     return responder(suporte.resposta, {
       pedidoId: suporte.pedidoId || conversa.pedidoId || '',
+      ...(suporte.pedirComprovante ? { aguardando: 'comprovante' } : {}),
       ...(suporte.aguardando ? { aguardando: suporte.aguardando } : {}),
       ...(suporte.pedidoDoCliente ? { pedidoDoCliente: suporte.pedidoDoCliente } : {}),
       ...(suporte.generico ? { genericoEm: new Date().toISOString() } : {}),
