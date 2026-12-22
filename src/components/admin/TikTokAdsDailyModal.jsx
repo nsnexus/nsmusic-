@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { getOrderPlatform, dataCorrespondeAoDia, calcularFaturamentoPedido } from '@/lib/trafficSource';
 import { useAdsSpend } from '@/lib/useAdsSpend';
-import { useResumoMes } from '@/lib/useResumoMes';
+import { useVendasTiktok } from '@/lib/useVendasTiktok';
 
 function formatMoney(val) {
   return `R$ ${Number(val || 0).toFixed(2).replace('.', ',')}`;
@@ -15,16 +14,13 @@ export default function TikTokAdsDailyModal({
   isOpen,
   onClose,
   mesAtivo,
-  pedidos = [],
   onSalvo,
   diaFoco = null,
 }) {
-  // O painel carrega só o dia selecionado (PR #113) e não tem pedidos no navegador: esta janela é
-  // do MÊS inteiro, então busca o próprio gasto e o próprio resumo do mês quando abre. Antes ela
-  // usava os dados do dia e mostrava zero em todos os outros dias (25/11/2026).
+  // Esta janela é do MÊS inteiro: busca o próprio gasto e as próprias vendas quando abre.
   const gastoMes = useAdsSpend(isOpen ? mesAtivo : null);
   const adsSpend = gastoMes.adsSpend;
-  const { resumo: resumoMes, loading: carregandoResumo } = useResumoMes(isOpen && mesAtivo ? 'mes' : null, mesAtivo);
+  const vendas = useVendasTiktok(isOpen ? mesAtivo : null);
   const onSaveDaily = async (dados) => {
     const r = await gastoMes.saveManualSpend(dados);
     if (r?.ok) onSalvo?.();
@@ -68,57 +64,16 @@ export default function TikTokAdsDailyModal({
     setFeedbackGeral(null);
   }, [isOpen, adsSpend, ano, mesNum, diasNoMes]);
 
-  // Agrupa pedidos e faturamento do TikTok por dia
+  // Vendas e faturamento do TikTok por dia; `contado: false` enquanto o dia não chegou do servidor.
   const dadosPorDia = useMemo(() => {
     const mapa = {};
     for (let d = 1; d <= diasNoMes; d++) {
       const dateStr = `${ano}-${String(mesNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      mapa[d] = {
-        dia: d,
-        dateStr,
-        pedidosPagos: 0,
-        pedidosCriados: 0,
-        faturamento: 0,
-      };
-    }
-
-    // Resumo do mês guardado no servidor (o mesmo dos cards do painel).
-    if (resumoMes?.mes === mesAtivo && resumoMes.plataformasPorDia) {
-      for (let d = 1; d <= diasNoMes; d++) {
-        const tt = (resumoMes.plataformasPorDia[d] || []).find((x) => x.key === 'tiktok_ads');
-        if (tt) {
-          mapa[d].pedidosPagos = Number(tt.pedidosPagos) || 0;
-          mapa[d].pedidosCriados = Math.max(0, (Number(tt.pedidosCriados) || 0) - (Number(tt.pedidosPagos) || 0));
-          mapa[d].faturamento = Number(tt.faturamento) || 0;
-        }
-      }
-      return mapa;
-    }
-
-    if (Array.isArray(pedidos)) {
-      for (const p of pedidos) {
-        const plat = getOrderPlatform(p, pedidos);
-        if (plat !== 'tiktok_ads') continue;
-
-        const dataRef = p.paidAt || p.createdAt;
-        if (!dataRef) continue;
-        const dObj = typeof dataRef?.toDate === 'function' ? dataRef.toDate() : new Date(dataRef);
-        if (Number.isNaN(dObj.getTime())) continue;
-
-        const diaNum = dObj.getDate();
-        if (mapa[diaNum] && dataCorrespondeAoDia(dataRef, diaNum, mesAtivo)) {
-          const musicaPaga = p.paymentStatus === 'PAGAMENTO_APROVADO' || p.paymentStatus === 'PAGO';
-          if (musicaPaga) {
-            mapa[diaNum].pedidosPagos += 1;
-            mapa[diaNum].faturamento += calcularFaturamentoPedido(p, diaNum, mesAtivo);
-          } else {
-            mapa[diaNum].pedidosCriados += 1;
-          }
-        }
-      }
+      const x = vendas.dias[dateStr];
+      mapa[d] = { dia: d, dateStr, contado: Boolean(x), pedidosPagos: x?.vendas || 0, faturamento: x?.faturamento || 0 };
     }
     return mapa;
-  }, [pedidos, resumoMes, diasNoMes, ano, mesNum, mesAtivo]);
+  }, [vendas.dias, diasNoMes, ano, mesNum]);
 
   // Lista de dias em ordem decrescente (hoje no topo) para facilitar o acesso
   const listaDias = useMemo(() => {
@@ -154,6 +109,9 @@ export default function TikTokAdsDailyModal({
 
     return { gastoTotal, faturamentoTotal, lucroTotal, roasTotal, vendasTotal };
   }, [dadosPorDia, valoresPorData, diasNoMes]);
+
+  // Falta dia por contar: os totais ficam escondidos para não mostrar um prejuízo que não existe.
+  const incompleto = listaDias.some((d) => !dadosPorDia[d]?.contado);
 
   const handleChangeValor = (dateStr, val) => {
     setValoresPorData((prev) => ({ ...prev, [dateStr]: val }));
@@ -279,7 +237,10 @@ export default function TikTokAdsDailyModal({
             <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '6px 0 0 0' }}>
               Informe quanto investiu em anúncios no TikTok a cada dia. O faturamento, lucro e ROAS diários são calculados em tempo real.
             </p>
-            {(gastoMes.loadingAds || carregandoResumo) ? (
+            {vendas.erro ? (
+              <p role="alert" style={{ margin: '6px 0 0', fontSize: '0.85rem', color: '#fca5a5', fontWeight: 600 }}>{vendas.erro}</p>
+            ) : null}
+            {(gastoMes.loadingAds || (incompleto && !vendas.erro)) ? (
               <p role="status" style={{ margin: '6px 0 0', fontSize: '0.85rem', color: '#fbbf24', fontWeight: 600 }}>Carregando os valores do mês…</p>
             ) : null}
           </div>
@@ -327,10 +288,10 @@ export default function TikTokAdsDailyModal({
                 Faturamento:
               </span>
               <strong style={{ fontSize: '1rem', color: '#059669' }}>
-                {formatMoney(totaisCalculados.faturamentoTotal)}
+                {incompleto ? '…' : formatMoney(totaisCalculados.faturamentoTotal)}
               </strong>
               <span style={{ fontSize: '0.72rem', color: '#64748b', marginLeft: '4px' }}>
-                ({totaisCalculados.vendasTotal})
+                ({incompleto ? '…' : totaisCalculados.vendasTotal})
               </span>
             </div>
             <div>
@@ -338,7 +299,7 @@ export default function TikTokAdsDailyModal({
                 Lucro Líquido:
               </span>
               <strong style={{ fontSize: '1rem', color: totaisCalculados.lucroTotal >= 0 ? '#059669' : '#dc2626' }}>
-                {formatMoney(totaisCalculados.lucroTotal)}
+                {incompleto ? '…' : formatMoney(totaisCalculados.lucroTotal)}
               </strong>
             </div>
             <div>
@@ -346,7 +307,7 @@ export default function TikTokAdsDailyModal({
                 ROAS TikTok:
               </span>
               <strong style={{ fontSize: '1rem', color: '#7c3aed' }}>
-                {totaisCalculados.roasTotal !== null ? `${totaisCalculados.roasTotal.toFixed(2)}x` : '-'}
+                {incompleto ? '…' : totaisCalculados.roasTotal !== null ? `${totaisCalculados.roasTotal.toFixed(2)}x` : '-'}
               </strong>
             </div>
           </div>
@@ -456,11 +417,11 @@ export default function TikTokAdsDailyModal({
                         {info?.pedidosPagos > 0 ? (
                           <strong style={{ color: '#059669' }}>{info.pedidosPagos} pagas</strong>
                         ) : (
-                          <span style={{ color: '#94a3b8' }}>0</span>
+                          <span style={{ color: '#94a3b8' }}>{info?.contado ? 0 : '…'}</span>
                         )}
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: info?.faturamento > 0 ? '#059669' : '#94a3b8' }}>
-                        {formatMoney(info?.faturamento || 0)}
+                        {info?.contado ? formatMoney(info.faturamento) : '…'}
                       </td>
                       <td style={{ padding: '8px 10px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -490,11 +451,11 @@ export default function TikTokAdsDailyModal({
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700' }}>
                         <span style={{ color: lucroDia >= 0 ? (lucroDia > 0 ? '#059669' : '#64748b') : '#dc2626' }}>
-                          {formatMoney(lucroDia)}
+                          {info?.contado ? formatMoney(lucroDia) : '…'}
                         </span>
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: '700', color: '#7c3aed' }}>
-                        {roasDia !== null ? `${roasDia.toFixed(2)}x` : '-'}
+                        {!info?.contado ? '…' : roasDia !== null ? `${roasDia.toFixed(2)}x` : '-'}
                       </td>
                       <td style={{ padding: '8px 10px', textAlign: 'center' }}>
                         {status === 'salvando' ? (
@@ -575,7 +536,7 @@ export default function TikTokAdsDailyModal({
                       )}
                     </div>
                     <span style={{ fontSize: '0.8rem', fontWeight: '700', color: info?.pedidosPagos > 0 ? '#059669' : '#64748b' }}>
-                      {info?.pedidosPagos || 0} {info?.pedidosPagos === 1 ? 'venda' : 'vendas'}
+                      {info?.contado ? info.pedidosPagos : '…'} {info?.pedidosPagos === 1 ? 'venda' : 'vendas'}
                     </span>
                   </div>
 
@@ -583,19 +544,19 @@ export default function TikTokAdsDailyModal({
                     <div>
                       <span style={{ color: '#64748b', fontSize: '0.68rem', display: 'block' }}>Faturado:</span>
                       <strong style={{ color: info?.faturamento > 0 ? '#059669' : '#94a3b8' }}>
-                        {formatMoney(info?.faturamento || 0)}
+                        {info?.contado ? formatMoney(info.faturamento) : '…'}
                       </strong>
                     </div>
                     <div>
                       <span style={{ color: '#64748b', fontSize: '0.68rem', display: 'block' }}>Lucro Líq:</span>
                       <strong style={{ color: lucroDia >= 0 ? '#059669' : '#dc2626' }}>
-                        {formatMoney(lucroDia)}
+                        {info?.contado ? formatMoney(lucroDia) : '…'}
                       </strong>
                     </div>
                     <div>
                       <span style={{ color: '#64748b', fontSize: '0.68rem', display: 'block' }}>ROAS:</span>
                       <strong style={{ color: '#7c3aed' }}>
-                        {roasDia !== null ? `${roasDia.toFixed(2)}x` : '-'}
+                        {!info?.contado ? '…' : roasDia !== null ? `${roasDia.toFixed(2)}x` : '-'}
                       </strong>
                     </div>
                   </div>
