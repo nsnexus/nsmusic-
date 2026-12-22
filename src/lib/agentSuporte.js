@@ -101,7 +101,7 @@ export function falouQuePagou(texto) {
   return /(j[áa] )?paguei|fiz o (pix|pagamento)|(efetuei|realizei|mandei|enviei) o (pix|pagamento)|pagamento (feito|realizado|efetuado)|(j[áa] )?(est[áa]|t[áa]) pago|comprovante|transferi/.test(t);
 }
 
-export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '', canal = '', historico = [] } = {}) {
+export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '', canal = '', historico = [], ajusteNoSite = false } = {}) {
   const contexto = await carregarContextoDoCliente(phone, envVars, { pedidoId });
 
   // Sem pedido no histórico não há o que atender: é cliente novo, segue o fluxo de coleta.
@@ -116,6 +116,13 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
     : await classificarIntencao(mensagem, resumo, envVars);
 
   if (intencao === 'NOVO_PEDIDO') return { atendido: false };
+
+  // AutoResponder (22/12/2026, decisão do dono): ajuste só no chat do site, e as músicas é ele quem
+  // manda. Devolve para onde ir ANTES de mexer na letra ou regravar.
+  if (ajusteNoSite) {
+    if (intencao === 'AJUSTAR_LETRA' || intencao === 'TROCAR_ESTILO') return { atendido: true, opcao: 'ajuste', pedidoId: pedido.id };
+    if (intencao === 'CADE_MINHA_MUSICA' || intencao === 'NAO_CONSIGO_BAIXAR') return { atendido: true, opcao: 'musicas', pedidoId: pedido.id };
+  }
 
   // Cliente que JÁ tem pedido só cumprimentou, ou disse algo que não classificamos.
   //
