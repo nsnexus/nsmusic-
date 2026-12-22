@@ -102,6 +102,8 @@ function montarTextoPedido(pedido) {
 export async function processarAutoResponder(body, env = {}) {
   const { telefone, message, isGroup, isTestMessage } = lerPayloadAutoResponder(body);
   if (isGroup || !message) return { replies: [] };
+  // O mesmo celular pode ter o WhatsApp pessoal do dono: só o Business é atendido (22/12/2026).
+  if (!isTestMessage && String(body?.messengerPackageName || '').trim() === 'com.whatsapp') return { replies: [] };
   if (isTestMessage) {
     return { replies: [{ message: 'Conexão com o servidor da NS Music funcionando! 🎵' }] };
   }

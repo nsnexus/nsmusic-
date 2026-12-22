@@ -68,6 +68,12 @@ describe('AutoResponder for WA handler', () => {
     expect(await processarAutoResponder({ query: { sender: '+5511999990000', message: 'ok 👍', isGroup: false } })).toEqual({ replies: [] });
   });
 
+  it('responde só o WhatsApp Business, nunca o pessoal', async () => {
+    const de = (messengerPackageName) => processarAutoResponder({ messengerPackageName, query: { sender: '+5511999990000', message: 'meu pedido é NS-AUTO1' } });
+    expect(await de('com.whatsapp')).toEqual({ replies: [] });
+    expect((await de('com.whatsapp.w4b')).replies).toHaveLength(1);
+  });
+
   it('responde mensagem de teste do app', async () => {
     const r = await processarAutoResponder({ query: { sender: 'Tester', message: 'Test', isTestMessage: true } });
     expect(r.replies).toHaveLength(1);
