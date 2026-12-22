@@ -58,7 +58,7 @@ function setCachedFaturamento(key, data) {
   } catch (e) {}
 }
 
-export default function FaturamentoCards({ dateFrom, dateTo, reloadTrigger }) {
+export default function FaturamentoCards({ dateFrom, dateTo, reloadTrigger, onResumo }) {
   const cacheKey = `${dateFrom || 'all'}_${dateTo || 'all'}`;
   const initialCached = getCachedFaturamento(cacheKey);
 
@@ -66,12 +66,16 @@ export default function FaturamentoCards({ dateFrom, dateTo, reloadTrigger }) {
   const [supaStats, setSupaStats] = useState(() => initialCached);
   const [loading, setLoading] = useState(() => !initialCached);
   const [erro, setErro] = useState('');
+  // Sem data, a conta é do histórico inteiro: faz ao escolher "Todos", não a cada atualização.
+  const recarga = dateFrom || dateTo ? reloadTrigger : 0;
 
   useEffect(() => {
     let ativo = true;
     (async () => {
       const cached = getCachedFaturamento(cacheKey);
-      if (!cached && !supaStats) setLoading(true);
+      setSupaStats(cached);
+      onResumo?.(cached);
+      setLoading(!cached);
       setErro('');
 
       // 1. Tenta buscar direto os totais calculados no Supabase (alta performance)
@@ -101,6 +105,7 @@ export default function FaturamentoCards({ dateFrom, dateTo, reloadTrigger }) {
           if (json?.ok && typeof json.faturamentoTotal === 'number') {
             if (!ativo) return;
             setSupaStats(json);
+            onResumo?.(json);
             setCachedFaturamento(cacheKey, json);
             setLoading(false);
             return;
@@ -108,13 +113,13 @@ export default function FaturamentoCards({ dateFrom, dateTo, reloadTrigger }) {
         }
       } catch (err) {
         console.warn('[FaturamentoCards] Falha ao consultar relatórios:', err.message);
-        if (ativo && !supaStats) setErro('Não foi possível carregar os valores do período.');
       } finally {
         if (ativo) setLoading(false);
       }
+      if (ativo && !cached) setErro('Não foi possível carregar os valores do período.');
     })();
     return () => { ativo = false; };
-  }, [dateFrom, dateTo, reloadTrigger]);
+  }, [dateFrom, dateTo, recarga, cacheKey, onResumo]);
 
   const AUDIO_PRICE = getPriceForSku('audio_only');
   const VIDEO_PRICE = getPriceForSku('video_addon');

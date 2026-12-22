@@ -190,10 +190,10 @@ class SupabaseTableQuery {
     return this;
   }
 
-  order(column, { ascending = true } = {}) {
+  order(column, { ascending = true, nullsLast = false } = {}) {
     // Chamadas encadeadas somam critérios (como no supabase-js): .order('a').order('b') → order=a.asc,b.asc.
     const atual = this.queryParams.get('order');
-    const novo = `${column}.${ascending ? 'asc' : 'desc'}`;
+    const novo = `${column}.${ascending ? 'asc' : 'desc'}${nullsLast ? '.nullslast' : ''}`;
     this.queryParams.set('order', atual ? `${atual},${novo}` : novo);
     return this;
   }

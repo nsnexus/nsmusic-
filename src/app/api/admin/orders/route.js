@@ -1,4 +1,5 @@
-import { termoDeBusca } from '@/lib/numeroDoPedido';
+import { termoDeBusca, numeroDoPedidoNoTexto } from '@/lib/numeroDoPedido';
+import { aplicarFiltrosDoPainel, aplicarOrdem } from '@/lib/filtrosPedidosAdmin';
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
@@ -165,11 +166,25 @@ export async function GET(req) {
       }
     }
 
-    if (productionStatus && productionStatus !== 'ALL') {
+    // `painel=1`: a lista do painel, com todos os filtros da tela aplicados no banco. Os outros
+    // chamadores (ex.: busca do Remix) continuam só com o status de produção.
+    if (searchParams.get('painel') === '1') {
+      q = aplicarFiltrosDoPainel(q, {
+        producao: productionStatus,
+        provedor: searchParams.get('provedor') || 'ALL',
+        aba: searchParams.get('aba') || 'ALL',
+        tipo: searchParams.get('tipo') || 'ALL',
+        pais: searchParams.get('pais') || 'ALL',
+        buscando: Boolean(search),
+      });
+    } else if (productionStatus && productionStatus !== 'ALL') {
       q = q.eq('production_status', productionStatus);
     }
 
-    if (search) {
+    if (search && /^NS-[A-Z0-9]{6,}-\d{3,}-\d{4}$/.test(numeroDoPedidoNoTexto(search))) {
+      // Número completo do pedido: vai direto nele (índice), sem varrer nomes e telefones.
+      q = q.eq('order_number', numeroDoPedidoNoTexto(search));
+    } else if (search) {
       const safe = search.replace(/[,()]/g, '');
       const digits = search.replace(/\D/g, '');
       const terms = [
@@ -194,7 +209,7 @@ export async function GET(req) {
       q = q.or(terms.join(','));
     }
 
-    q = q.order('created_at', { ascending: false }).limit(limitCount).offset(offset);
+    q = aplicarOrdem(q, searchParams.get('ordem')).limit(limitCount).offset(offset);
 
     const { data, error } = await q;
     if (error) {
@@ -281,6 +296,8 @@ export async function GET(req) {
       ok: true,
       orders,
       count: orders.length,
+      // Contado antes de tirar os bônus: a página pode vir menor e ainda haver mais pedidos.
+      temMais: Array.isArray(data) && data.length >= limitCount,
       source: 'supabase'
     }, {
       headers: {
