@@ -27,6 +27,8 @@ vi.mock('@/lib/frotaWhatsapp.js', () => ({
   responderMidiaPeloChip: async (_env, _tel, midia) => { anexos.push(midia); return { success: true }; },
   responderPeloChip: async (_env, _tel, texto) => { enviados.push(texto); return { success: true }; },
   presencaPeloChip: async () => true,
+  baixarMidiaRecebida: async () => midiaRecebida,
+  enviarPeloChipId: async (_env, _chip, para, conteudo) => { aoDono.push({ para, ...conteudo }); return { success: true }; },
   carregarFrota: async () => ({ frota: { segredo: '' } }),
 }));
 let pausado = false;
@@ -46,11 +48,17 @@ vi.mock('@/lib/supabase-edge.js', () => ({
     }),
   }),
 }));
+let midiaRecebida = null;
+let lido = null;
+let conferencia = { pagos: [], pendentes: [], erro: false };
+const aoDono = [];
+vi.mock('@/lib/ajustePago.js', () => ({ conferirAjustesPendentes: async () => conferencia }));
+vi.mock('@/lib/receiptVerification.js', () => ({ extractReceiptData: async () => lido }));
 vi.mock('@/lib/humanizar.js', () => ({ dormir: async () => {}, entre: () => 0, variar: (a) => a[0] }));
 
 const { atenderMensagemNoChip, atenderFotoNoChip } = await import('@/lib/atendimentoChip');
 
-beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; pausado = false; chavesFotos.clear(); });
+beforeEach(() => { enviados.length = 0; anexos.length = 0; estado = {}; pedidoAtual = pedidoPago; suporteResposta = { atendido: false }; temPedidoNoNumero = true; pausado = false; chavesFotos.clear(); midiaRecebida = null; lido = null; conferencia = { pagos: [], pendentes: [], erro: false }; aoDono.length = 0; });
 
 describe('chip: menu e anexos', () => {
   it('"oi" mostra o menu; "2" manda os dois MP3 para baixar', async () => {
@@ -141,5 +149,47 @@ describe('chip: menu e anexos', () => {
     expect(r.filter((x) => x === 'fotos_ja_respondidas')).toHaveLength(3);
     expect(enviados).toHaveLength(1);
     expect(enviados[0]).toContain('Vídeo');
+  });
+});
+
+describe('chip: ajuste pago', () => {
+  const MSG = 'Olá! Paguei o ajuste da música do pedido NS-AB12 e ainda não começou. Vou mandar o comprovante.';
+  const foto = (tel) => atenderFotoNoChip({ telefone: tel, chipId: 'c1', dados: {} });
+  const comprovante = (identificador) => { midiaRecebida = { base64: 'AAAA', mimetype: 'image/jpeg' }; lido = { valor: 1.99, e2eId: null, identificador }; };
+
+  it('"paguei o ajuste" confere no banco e não despeja as músicas', async () => {
+    conferencia = { pagos: [], pendentes: ['T1'], erro: false };
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: MSG })).toBe('ajuste_pediu_comprovante');
+    expect(estado.aguardando).toBe('comprovante_ajuste');
+    expect(anexos).toHaveLength(0);
+  });
+
+  it('ajuste confirmado no banco: avisa que a versão nova está sendo gravada', async () => {
+    conferencia = { pagos: ['T1'], pendentes: [], erro: false };
+    expect(await atenderMensagemNoChip({ telefone: '5511999990000', texto: MSG })).toBe('ajuste_confirmado');
+    expect(enviados[0]).toContain('versão nova');
+  });
+
+  it('comprovante do ajuste já aplicado não vira "foto para vídeo"', async () => {
+    pedidoAtual = { ...pedidoPago, ajustesAplicados: [{ ok: true, txid: 'ABC0I1' }] };
+    estado = { pedidoId: 'p1' };
+    comprovante('abcOl1'.replace('l', 'I'));
+    expect(await foto('5511999990000')).toBe('ajuste_comprovante_antigo');
+    expect(enviados[0]).not.toContain('fotos');
+  });
+
+  it('comprovante que o banco não mostra vai para o dono conferir', async () => {
+    conferencia = { pagos: [], pendentes: ['T2'], erro: false };
+    estado = { pedidoId: 'p1', aguardando: 'comprovante_ajuste' };
+    comprovante('OUTRO');
+    expect(await foto('5511999990000')).toBe('ajuste_comprovante_para_o_dono');
+    expect(aoDono.some((m) => m.texto?.includes('AJUSTE'))).toBe(true);
+  });
+
+  it('foto comum em pedido pago continua sendo foto para o vídeo', async () => {
+    estado = { pedidoId: 'p1' };
+    midiaRecebida = { base64: 'AAAA', mimetype: 'image/jpeg' };
+    lido = { valor: null, e2eId: null, identificador: null };
+    expect(await foto('5511999990000')).toBe('fotos_video');
   });
 });
