@@ -12,6 +12,7 @@ import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
+import BotaoColar from '@/components/admin/BotaoColar';
 import OrigemVersao from '@/components/admin/OrigemVersao';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
 import PlatformIcon from '@/components/admin/PlatformIcon';
@@ -1165,6 +1166,7 @@ export default function OrderDetailsAdmin() {
               {ehBonus && paiId && <Link href={`/admin/pedidos/${paiId}`} style={styles.acao}>Abrir pedido principal</Link>}
               {bonus?.id && <Link href={`/admin/pedidos/${bonus.id}`} style={styles.acao}>Abrir música bônus</Link>}
             </div>
+            <EnviarMusicasAoCliente order={order} compacto />
           </section>
 
           <div className="admin-order-grid-enxuto">
@@ -1202,14 +1204,20 @@ export default function OrderDetailsAdmin() {
                 <div style={styles.formGroup}>
                   <div style={styles.linhaRotulo}>
                     <label htmlFor="pedido-letra" style={{ ...styles.label, margin: 0 }}>Letra</label>
-                    <button type="button" onClick={handleCopyLyrics} style={styles.copiar}>{copiedLyrics ? '✓ Copiada' : 'Copiar'}</button>
+                    <span style={styles.botoesRotulo}>
+                      <button type="button" onClick={handleCopyLyrics} style={styles.copiar}>{copiedLyrics ? '✓ Copiada' : 'Copiar'}</button>
+                      <BotaoColar campoId="pedido-letra" rotulo="Letra" valor={lyrics} onMudar={(v) => { setLyrics(v); marcar('lyrics'); }} style={styles.copiar} />
+                    </span>
                   </div>
                   <textarea id="pedido-letra" value={lyrics} onChange={(e) => { setLyrics(e.target.value); marcar('lyrics'); }} rows={12} style={styles.textarea} />
                 </div>
                 <div style={styles.formGroup}>
                   <div style={styles.linhaRotulo}>
                     <label htmlFor="pedido-tags" style={{ ...styles.label, margin: 0 }}>Tags</label>
-                    <button type="button" onClick={handleCopyTags} style={styles.copiar}>{copiedTags ? '✓ Copiadas' : 'Copiar'}</button>
+                    <span style={styles.botoesRotulo}>
+                      <button type="button" onClick={handleCopyTags} style={styles.copiar}>{copiedTags ? '✓ Copiadas' : 'Copiar'}</button>
+                      <BotaoColar campoId="pedido-tags" rotulo="Tags" valor={sunoPrompt} onMudar={(v) => { setSunoPrompt(v); marcar('sunoPrompt'); }} style={styles.copiar} />
+                    </span>
                   </div>
                   <textarea id="pedido-tags" value={sunoPrompt} onChange={(e) => { setSunoPrompt(e.target.value); marcar('sunoPrompt'); }} rows={4} style={{ ...styles.textarea, lineHeight: 1.45, fontFamily: 'inherit' }} />
                 </div>
@@ -1469,6 +1477,7 @@ export default function OrderDetailsAdmin() {
             <div>
               <section className="admin-card-responsive" style={styles.card}>
                 <h2 style={styles.cardTitle}>Versões da música ({audioHistory.length})</h2>
+                <EnviarMusicasAoCliente order={order} />
                 {order?.gerandoNovaVersao && (
                   <div role="status" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '12px 14px', marginBottom: '14px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '0.82rem', lineHeight: '1.45' }}>
                     <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>⏳</span>
@@ -1763,7 +1772,6 @@ export default function OrderDetailsAdmin() {
                     <BonusOrderManager parentOrder={order} secondGen={order?.secondGeneration} onRefresh={fetchOrder} handleDownload={handleDownload} />
                   </Recolhido>
                 )}
-                <Recolhido titulo="Mandar as músicas ao cliente"><EnviarMusicasAoCliente order={order} /></Recolhido>
                 <Recolhido titulo="Colocar MP3 ou puxar de outro pedido">
                   <MusicaManual orderId={order?.id || orderId} onEnviada={fetchOrder} />
                   <PuxarMusica orderId={order?.id || orderId} onPuxada={fetchOrder} />
@@ -2161,6 +2169,7 @@ const styles = {
   },
   selo: { fontSize: '0.76rem', fontWeight: 800, padding: '3px 9px', borderRadius: '6px' },
   acao: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minHeight: '42px', boxSizing: 'border-box', padding: '9px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontSize: '0.86rem', fontWeight: 700, textDecoration: 'none', textAlign: 'center', cursor: 'pointer' },
+  botoesRotulo: { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '8px' },
   acaoForte: { background: '#0f172a', borderColor: '#0f172a', color: '#fff' },
   copiar: { border: 'none', background: 'none', color: '#6d28d9', fontSize: '0.84rem', fontWeight: 700, padding: '6px 0 6px 12px', cursor: 'pointer' },
   linhaRotulo: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' },
