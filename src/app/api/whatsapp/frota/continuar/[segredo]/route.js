@@ -7,8 +7,8 @@ import { enviarEmEtapas, etapasValidas } from '@/lib/envioEmEtapas';
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
-// Continuação de um envio longo pelos chips (src/lib/envioEmEtapas.js): cada requisição manda uma
-// música e passa o resto adiante, porque a Cloudflare corta o segundo plano em ~30 s.
+// Envio longo pelos chips (src/lib/envioEmEtapas.js): aqui ele tem os ~30 s de segundo plano inteiros
+// e manda as músicas todas juntas.
 // Protegida pelo segredo do webhook da frota.
 export async function POST(req, { params }) {
   let env = {};
@@ -43,7 +43,7 @@ export async function POST(req, { params }) {
 
   const trabalho = (async () => {
     const evoBase = await getEvolutionConfig(env);
-    await enviarEmEtapas(env, telefone, etapas, { evoBase, reserva });
+    await enviarEmEtapas(env, telefone, etapas, { evoBase, reserva, direto: true });
   })().catch((e) => console.warn('[frota/continuar] Envio falhou:', e?.message));
   if (cfCtx?.waitUntil) cfCtx.waitUntil(trabalho);
   else await trabalho;

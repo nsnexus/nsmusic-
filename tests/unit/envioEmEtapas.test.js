@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const saiu = [];
 let midiaFalha = false;
+let aguardarPrimeira = null;
 vi.mock('@/lib/frotaWhatsapp.js', () => ({
   carregarFrota: async () => ({ frota: { segredo: 'a'.repeat(32) } }),
-  responderMidiaPeloChip: async (_e, _t, m) => { if (midiaFalha) return { success: false, error: 'x' }; saiu.push(`midia:${m.fileName}`); return { success: true }; },
+  responderMidiaPeloChip: async (_e, _t, m) => { if (midiaFalha) return { success: false, error: 'x' }; if (aguardarPrimeira && m.fileName === 'v1.mp3') await aguardarPrimeira; saiu.push(`midia:${m.fileName}`); return { success: true }; },
   responderPeloChip: async (_e, _t, texto) => { saiu.push(`texto:${texto}`); return { success: true }; },
   presencaPeloChip: async () => true,
 }));
@@ -17,18 +18,29 @@ const etapas = [
   { tipo: 'texto', texto: 'fechamento' },
 ];
 
-beforeEach(() => { saiu.length = 0; midiaFalha = false; });
+beforeEach(() => { saiu.length = 0; midiaFalha = false; aguardarPrimeira = null; });
 
 describe('enviarEmEtapas', () => {
-  it('manda só UMA música por requisição e passa o resto adiante', async () => {
+  it('com 2 músicas, passa o envio inteiro para uma requisição nova', async () => {
     const chamadas = [];
     const fetchImpl = async (url, init) => { chamadas.push({ url, corpo: JSON.parse(init.body) }); return { ok: true }; };
     const r = await enviarEmEtapas({}, '5547999999999', etapas, { reserva: 'links', fetchImpl });
-    expect(saiu).toEqual(['midia:v1.mp3']);
+    expect(saiu).toEqual([]);
     expect(r.adiante).toBe(true);
     expect(chamadas[0].url).toContain('/api/whatsapp/frota/continuar/');
-    expect(chamadas[0].corpo.etapas.map((e) => e.fileName || e.texto)).toEqual(['v2.mp3', 'fechamento']);
+    expect(chamadas[0].corpo.etapas.map((e) => e.fileName || e.texto)).toEqual(['v1.mp3', 'v2.mp3', 'fechamento']);
     expect(chamadas[0].corpo.reserva).toBe('links');
+  });
+
+  it('na requisição nova, pede a segunda música sem esperar a primeira terminar', async () => {
+    let soltar;
+    aguardarPrimeira = new Promise((ok) => { soltar = ok; });
+    const envio = enviarEmEtapas({}, '5547999999999', etapas, { direto: true });
+    await vi.waitFor(() => expect(saiu).toEqual(['midia:v2.mp3']), { timeout: 3000 });
+    soltar();
+    const r = await envio;
+    expect(saiu).toEqual(['midia:v2.mp3', 'midia:v1.mp3', 'texto:fechamento']);
+    expect(r.enviadas).toBe(2);
   });
 
   it('se não der para passar adiante, manda tudo aqui mesmo', async () => {
@@ -37,9 +49,9 @@ describe('enviarEmEtapas', () => {
     expect(r.enviadas).toBe(2);
   });
 
-  it('música que falha: manda os links uma vez, pula as outras e mantém o texto final', async () => {
+  it('música que falha: manda os links uma vez e mantém o texto final', async () => {
     midiaFalha = true;
-    await enviarEmEtapas({}, '5547999999999', etapas, { reserva: 'links', fetchImpl: async () => ({ ok: true }) });
+    await enviarEmEtapas({}, '5547999999999', etapas, { reserva: 'links', direto: true });
     expect(saiu).toEqual(['texto:links', 'texto:fechamento']);
   });
 });
