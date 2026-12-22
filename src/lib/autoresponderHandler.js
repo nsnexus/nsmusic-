@@ -149,7 +149,7 @@ export async function situacaoDoAjuste(pedidos, env, agora = Date.now()) {
   const { ajuste, pedido } = ultimo;
   if (!ajuste.ok) return { situacao: 'parado', pedido };
   if (ajuste.assinaturaAntes && assinaturaAudio(pedido) !== ajuste.assinaturaAntes) return { situacao: 'pronto', pedido };
-  return { situacao: agora - Date.parse(ajuste.pagoEm || '') < GRAVACAO_MS ? 'gravando' : 'parado', pedido };
+  return { situacao: agora - Date.parse(ajuste.refeitoEm || ajuste.pagoEm || '') < GRAVACAO_MS ? 'gravando' : 'parado', pedido };
 }
 
 export async function processarAutoResponder(body, env = {}) {

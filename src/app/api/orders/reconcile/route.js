@@ -310,7 +310,7 @@ async function reconcilePendingPayments(env) {
     const desde = new Date(agora - JANELA_PIX_MINUTOS * 60000).toISOString();
     const ate = new Date(agora - MIN_AGE_MINUTES * 60000).toISOString();
 
-    const { data: intents, error: intentsErr } = await supabase
+    const { data: recentes, error: intentsErr } = await supabase
       .from('order_payment_intents')
       .select('order_id,txid,sku,created_at')
       .eq('provider', 'efi')
@@ -319,7 +319,21 @@ async function reconcilePendingPayments(env) {
       .order('created_at', { ascending: false })
       .limit(300);
     if (intentsErr) throw new Error(intentsErr.message);
-    if (!Array.isArray(intents) || intents.length === 0) return result;
+
+    // Ajustes em consulta própria: com centenas de Pix por hora, os 300 mais novos cobrem poucas
+    // horas e o ajuste pago fora disso nunca era conferido (22/12/2026).
+    const { data: ajustes, error: ajustesErr } = await supabase
+      .from('order_payment_intents')
+      .select('order_id,txid,sku,created_at')
+      .eq('sku', SKU_AJUSTE)
+      .eq('provider', 'efi')
+      .gte('created_at', desde)
+      .lte('created_at', ate)
+      .order('created_at', { ascending: false })
+      .limit(300);
+    if (ajustesErr) console.warn('[reconcile] Falha ao listar Pix de ajuste:', ajustesErr.message);
+    const intents = [...(ajustes || []), ...(recentes || [])];
+    if (intents.length === 0) return result;
 
     const orderIds = [...new Set(intents.map((i) => i.order_id).filter(Boolean))];
     const pedidos = new Map();
@@ -473,6 +487,16 @@ export async function POST(req) {
       } catch (err) {
         console.error('[reconcile] Falha inesperada na fase de pagamento:', err.message);
         resposta.payments = { checked: 0, approved: 0, stillPending: 0, error: `inesperado: ${err.message}` };
+      }
+
+      // Ajuste pago que não virou versão nova: grava de novo (ver src/lib/ajustesParados.js).
+      try {
+        const { recuperarAjustesParados } = await import('@/lib/ajustesParados');
+        const supabase = getSupabaseEdge(env);
+        if (supabase) resposta.ajustesParados = await recuperarAjustesParados(env, supabase);
+      } catch (err) {
+        console.error('[reconcile] Falha ao retomar ajustes pagos:', err.message);
+        resposta.ajustesParados = { error: `inesperado: ${err.message}` };
       }
 
       try {
