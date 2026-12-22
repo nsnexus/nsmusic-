@@ -1,0 +1,50 @@
+import { NextResponse } from 'next/server';
+import { getRequestContext } from '@cloudflare/next-on-pages';
+import { carregarFrota } from '@/lib/frotaWhatsapp';
+import { processarAutoResponder } from '@/lib/autoresponderHandler';
+
+export const runtime = 'edge';
+export const dynamic = 'force-dynamic';
+
+// Webhook para o app Android "AutoResponder for WA" (Web Server).
+// Segredo no caminho: aceita AUTORESPONDER_SECRET (se configurado) ou o mesmo segredo da frota.
+// Responde no formato oficial: { replies: [{ message: "..." }] }.
+export async function POST(req, { params }) {
+  let env = {};
+  try {
+    const rc = getRequestContext();
+    if (rc?.env) env = rc.env;
+  } catch (e) {
+    // dev local: segue com process.env
+  }
+
+  const recebido = String(params?.segredo || '').trim();
+  const segredoEnv = String(env?.AUTORESPONDER_SECRET || process.env.AUTORESPONDER_SECRET || '').trim();
+
+  let autorizado = Boolean(segredoEnv && recebido && recebido === segredoEnv);
+  if (!autorizado) {
+    try {
+      const { frota } = await carregarFrota(env);
+      autorizado = Boolean(frota?.segredo && recebido && recebido === frota.segredo);
+    } catch (err) {
+      console.warn('[autoresponder] Falha ao validar segredo:', err?.message);
+    }
+  }
+
+  if (!autorizado) {
+    return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  }
+
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return NextResponse.json({ replies: [] });
+  }
+
+  try {
+    const resposta = await processarAutoResponder(body, env);
+    return NextResponse.json(resposta);
+  } catch (err) {
+    console.warn('[autoresponder] Erro ao processar mensagem:', err?.message);
+    return NextResponse.json({ replies: [] });
+  }
+}
