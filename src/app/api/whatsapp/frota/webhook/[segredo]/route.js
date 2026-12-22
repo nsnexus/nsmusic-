@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
-import { carregarFrota, salvarFrota, registrarClienteEscreveu, foiORobo } from '@/lib/frotaWhatsapp';
-import { entregarFilaDoCliente, sendWhatsAppTextMessage } from '@/lib/whatsapp';
+import { carregarFrota, salvarFrota, registrarClienteEscreveu, foiORobo, anotarNumero, numeroDoChip, evolutionDoChip } from '@/lib/frotaWhatsapp';
+import { entregarFilaDoCliente, getEvolutionConfig, sendWhatsAppTextMessage } from '@/lib/whatsapp';
 import { somarSinal, classificarQueda } from '@/lib/saudeChip';
 import { numeroDoDono } from '@/lib/ownerPhone';
 import { atenderMensagemNoChip, atenderFotoNoChip, juntarRajada } from '@/lib/atendimentoChip';
@@ -88,7 +88,10 @@ async function tratarConexao(conexao, chipId, ctx, env) {
   const chip = frota.chips.find((c) => c.id === chipId);
   if (!chip) return;
   if (conexao.estado === 'open') {
-    if (chip.problema) { chip.problema = null; await salvarFrota(supabase, frota); }
+    // Conectou (talvez com outro número no mesmo cadastro): os links do site passam a usar este.
+    const numero = await numeroDoChip(evolutionDoChip(await getEvolutionConfig(env), chip));
+    const trocou = anotarNumero(chip, numero);
+    if (trocou || chip.problema) { chip.problema = null; await salvarFrota(supabase, frota); }
     return;
   }
   if (conexao.estado !== 'close') return;
