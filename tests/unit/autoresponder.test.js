@@ -102,10 +102,20 @@ describe('AutoResponder for WA handler', () => {
     expect(await dizer('troca o nome João por José na letra')).toContain('/suporte?pedido=ord1');
   });
 
-  it('3: músicas ficam para o dono mandar, o robô pausa e "menu" religa', async () => {
+  it('3: entrega as músicas na hora, sem prometer que alguém vai mandar', async () => {
     const t = await dizer('3');
-    expect(t).toContain('vou te mandar suas músicas');
-    expect(t).not.toContain('https://dl');
+    expect(t).toContain('/entrega?orderId=ord1');
+    expect(t).toMatch(/3 pontinhos[\s\S]*Abrir no navegador/);
+    expect(t).not.toContain('vou te mandar');
+    expect(pausado).toBe(false);
+    // Continua sem conseguir: passa para gente em vez de repetir o mesmo texto.
+    suporteResposta = { atendido: true, opcao: 'musicas' };
+    expect(await dizer('não consigo baixar')).toContain('equipe');
+    expect(pausado).toBe(true);
+  });
+
+  it('6: passa para gente, o robô pausa e "menu" religa', async () => {
+    await dizer('6');
     expect(pausado).toBe(true);
     expect((await q('e aí')).replies).toEqual([]);
     expect(await dizer('menu')).toContain('*1*');
@@ -120,8 +130,7 @@ describe('AutoResponder for WA handler', () => {
   it('contato salvo com nome: pede o pedido, aceita o telefone e segue a opção escolhida', async () => {
     expect(await dizer('3', 'Ana Cliente')).toContain('número de WhatsApp');
     expect(await dizer('11 90000-0000', 'Ana Cliente')).toContain('Ainda não achei');
-    expect(await dizer('11 98888-7777', 'Ana Cliente')).toContain('vou te mandar suas músicas');
-    expect((await q('ok?', 'Ana Cliente')).replies).toEqual([]);
+    expect(await dizer('11 98888-7777', 'Ana Cliente')).toContain('3 pontinhos');
   });
 
   it('áudio: pede para escrever', async () => {

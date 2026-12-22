@@ -1,6 +1,6 @@
 // Handler do AutoResponder for WA (Android Web Server / Webhook).
-// Mostra um menu e reaproveita o cérebro do suporte dos chips. Ajuste é feito só no chat do site e as
-// músicas é o dono quem manda (22/12/2026). Devolve `{ replies: [{ message }] }`.
+// Mostra um menu e reaproveita o cérebro do suporte dos chips. Ajuste é feito só no chat do site
+// (22/12/2026). Devolve `{ replies: [{ message }] }`.
 // Como o AutoResponder responde direto pela notificação do app do WhatsApp:
 //   - zero Evolution / zero risco de desconexão;
 //   - só responde quem chamou primeiro (texto + links diretos, sem anexos).
@@ -109,6 +109,19 @@ export function textoDoMenu(pedido) {
   const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
   const oi = nome && !/^\d/.test(nome) && nome !== 'Cliente' ? `Oi, ${nome}!` : 'Oi!';
   return `${oi} Aqui é da NS Music. 🎵\n\nMe responde com o *número* do que você precisa:\n\n${MENU}`;
+}
+
+/** O navegador de dentro do WhatsApp não deixa baixar: um link só e o passo a passo para sair dele. */
+export function textoDasMusicas(pedido, link) {
+  const quem = String(pedido?.honoreeName || '').trim();
+  return `Suas músicas${quem ? ` de ${quem}` : ''} estão prontas! 🎶 Estão aqui:\n${link}\n\n`
+    + '⚠️ *Pra conseguir baixar, faz assim:*\n\n'
+    + '*1.* Toca no link aí em cima\n'
+    + '*2.* Quando a página abrir, toca nos *3 pontinhos* no canto de cima, na direita\n'
+    + '*3.* Escolhe *Abrir no navegador* (ou *Abrir no Chrome*)\n'
+    + '*4.* Agora é só tocar em *Baixar*\n\n'
+    + 'O WhatsApp não deixa baixar por dentro dele, por isso precisa desse passo. 😉\n\n'
+    + 'Se mesmo assim não der, me responde *6*.';
 }
 
 const AJUSTE_PARADO = /(pedi|paguei|solicitei|fiz)[^.!?\n]{0,25}ajuste|ajuste[^.!?\n]{0,40}(n[ãa]o (ficou|foi|veio|chegou|saiu|come[çc]ou|mudou)|paguei|foi pago)/i;
@@ -248,11 +261,16 @@ export async function processarAutoResponder(body, env = {}) {
       return passarParaGente('Vi aqui que seu ajuste foi pago e a versão nova não saiu como devia. 😕 Já vou passar pra equipe resolver e te respondem por aqui mesmo. 🙏', extra);
     }
 
-    // 'musicas': quem manda é o dono (decisão de 22/12/2026).
+    // 'musicas': entrega na hora, com o passo a passo. Prometer que o dono ia mandar deixava o cliente esperando
+    // (22/12/2026). O arquivo no WhatsApp só quando o cliente não consegue baixar e pede (opção 6).
     const links = montarLinksDaMusica(pedido);
     if (!links.temMusica) return responder(`Achei seu pedido! A música ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta ela aparece aqui:\n${links.linkEntrega}`, base);
     if (!pedidoPago(pedido)) return responder(`Sua música está pronta! 🎧 Ouve a prévia aqui:\n${links.linkEntrega}\n\nO download completo libera assim que o pagamento cair. Se você já pagou, me responde *4*.`, base);
-    return passarParaGente(`Achei seu pedido${pedido.honoreeName ? `, a música de ${String(pedido.honoreeName).trim()}` : ''}! 🎶 Já vou te mandar suas músicas por aqui, só um instantinho.`, base);
+    // Já recebeu o passo a passo há pouco e continua sem conseguir: aí sim, gente.
+    if (recente(conversa.musicasEm, VALIDADE_ESPERA_MS)) {
+      return passarParaGente('Poxa, ainda não deu certo? 😕 Vou passar pra equipe te ajudar com as músicas e te respondem por aqui mesmo. 🙏', { ...base, musicasEm: '' });
+    }
+    return responder(textoDasMusicas(pedido, links.linkEntrega), { ...base, musicasEm: new Date().toISOString() });
   };
 
   const midia = tipoDeMidia(message);
