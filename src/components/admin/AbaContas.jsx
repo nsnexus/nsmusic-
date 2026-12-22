@@ -2,9 +2,11 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useBuscaContas } from '@/lib/useBuscaContas';
 
 export default function AbaContas({ authUser }) {
   const [users, setUsers] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -38,6 +40,7 @@ export default function AbaContas({ authUser }) {
         throw new Error(data.error || 'Falha ao carregar lista de contas');
       }
       setUsers(data.users || []);
+      setTotal(Number(data.total) || (data.users || []).length);
     } catch (err) {
       console.error('Erro ao buscar contas:', err);
       setError(err.message || 'Erro ao carregar contas');
@@ -167,16 +170,10 @@ export default function AbaContas({ authUser }) {
     }
   };
 
-  const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter((u) => {
-      const email = (u.email || '').toLowerCase();
-      const name = (u.name || '').toLowerCase();
-      const phone = (u.phone || '').toLowerCase();
-      return email.includes(q) || name.includes(q) || phone.includes(q);
-    });
-  }, [users, search]);
+  // Com 3 letras ou mais, procura em TODAS as contas no servidor; a lista abaixo só tem as primeiras.
+  const busca = useBuscaContas(search);
+  const buscaAtiva = search.trim().length >= 3;
+  const filteredUsers = useMemo(() => (buscaAtiva ? busca.contas || [] : users), [buscaAtiva, busca.contas, users]);
 
   return (
     <div style={{ marginTop: '20px' }}>
@@ -227,7 +224,9 @@ export default function AbaContas({ authUser }) {
             />
           </div>
           <span style={{ fontSize: '0.88rem', color: '#64748b', fontWeight: '600' }}>
-            Total: <strong style={{ color: '#0f172a' }}>{filteredUsers.length}</strong> conta(s)
+            {buscaAtiva
+              ? (busca.buscando ? 'Procurando em todas as contas…' : busca.erro ? <span role="alert" style={{ color: '#b91c1c' }}>{busca.erro}</span> : `${filteredUsers.length} conta(s) encontrada(s)`)
+              : <>Total: <strong style={{ color: '#0f172a' }}>{total}</strong> conta(s){total > users.length ? ` · mostrando ${users.length}, use a busca para achar as outras` : ''}</>}
           </span>
         </div>
 

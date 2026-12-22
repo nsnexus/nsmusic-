@@ -12,6 +12,7 @@ import { AUDIO_CACHE_VERSION } from '@/lib/audioCacheVersion';
 import { hasPreviewTrackingData } from '@/lib/previewTracking';
 import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
+import BuscarConta from '@/components/admin/BuscarConta';
 import BotaoColar from '@/components/admin/BotaoColar';
 import OrigemVersao from '@/components/admin/OrigemVersao';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
@@ -88,11 +89,9 @@ export default function OrderDetailsAdmin() {
   const [orderUserId, setOrderUserId] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
-  const [selectedAccountUserId, setSelectedAccountUserId] = useState('');
   const [linkingAccountBusy, setLinkingAccountBusy] = useState(false);
   const [accountLinkingMsg, setAccountLinkingMsg] = useState('');
   const [showAccountSelector, setShowAccountSelector] = useState(false);
-  const [accountSearchQuery, setAccountSearchQuery] = useState('');
 
   // Histórico de versões de áudio geradas
   const [audioHistory, setAudioHistory] = useState([]);
@@ -222,12 +221,17 @@ export default function OrderDetailsAdmin() {
     fetchOrder();
   }, [user, orderId]);
 
-  const fetchAccounts = async () => {
+  // Só a conta já vinculada e as que batem com o e-mail/telefone do pedido (sugestão).
+  const fetchAccounts = async (idVinculado = orderUserId) => {
+    const termos = [order?.customerEmail, order?.customerPhone].filter(Boolean);
+    if (!idVinculado && !termos.length) return;
     try {
       setLoadingAccounts(true);
       const idToken = await getAdminAuthToken();
       const res = await fetch('/api/admin/accounts', {
-        headers: { ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) }
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+        body: JSON.stringify({ action: 'search', ...(idVinculado ? { ids: [idVinculado] } : { termos }) }),
       });
       if (res.ok) {
         const json = await res.json().catch(() => ({}));
@@ -241,7 +245,7 @@ export default function OrderDetailsAdmin() {
   };
 
   const handleLinkOrderToUser = async (targetUserId) => {
-    const finalUserId = targetUserId || selectedAccountUserId;
+    const finalUserId = targetUserId;
     if (!finalUserId || !orderId) return;
     setLinkingAccountBusy(true);
     setAccountLinkingMsg('');
@@ -265,8 +269,7 @@ export default function OrderDetailsAdmin() {
       setOrder(prev => ({ ...prev, userId: finalUserId }));
       setAccountLinkingMsg(`✅ ${data.message || 'Pedido vinculado com sucesso!'}`);
       setShowAccountSelector(false);
-      setSelectedAccountUserId('');
-      fetchAccounts();
+      fetchAccounts(finalUserId);
     } catch (err) {
       setAccountLinkingMsg(`❌ ${err.message}`);
     } finally {
@@ -297,7 +300,7 @@ export default function OrderDetailsAdmin() {
       setOrderUserId(null);
       setOrder(prev => ({ ...prev, userId: null }));
       setAccountLinkingMsg(`✅ ${data.message || 'Pedido desvinculado com sucesso!'}`);
-      fetchAccounts();
+      fetchAccounts(null);
     } catch (err) {
       setAccountLinkingMsg(`❌ ${err.message}`);
     } finally {
@@ -1859,21 +1862,9 @@ export default function OrderDetailsAdmin() {
                   {loadingAccounts && <p style={styles.aviso}>Carregando contas…</p>}
               {(() => {
                 const linkedUser = accounts.find(u => u.id === orderUserId);
+                // A busca já veio só com quem bate com o e-mail ou o telefone; e-mail igual ganha.
                 const orderEmail = (order.customerEmail || '').toLowerCase().trim();
-                const orderPhoneDigits = (order.customerPhone || '').replace(/\D/g, '');
-                const suggestedUser = !orderUserId && accounts.find(u => {
-                  const uEmail = (u.email || '').toLowerCase().trim();
-                  const uPhoneDigits = (u.phone || '').replace(/\D/g, '');
-                  if (orderEmail && uEmail === orderEmail) return true;
-                  if (orderPhoneDigits && uPhoneDigits && (uPhoneDigits.endsWith(orderPhoneDigits) || orderPhoneDigits.endsWith(uPhoneDigits))) return true;
-                  return false;
-                });
-
-                const filteredAccountsForSearch = accounts.filter(u => {
-                  if (!accountSearchQuery) return true;
-                  const q = accountSearchQuery.toLowerCase();
-                  return (u.email || '').toLowerCase().includes(q) || (u.name || '').toLowerCase().includes(q) || (u.phone || '').includes(q);
-                });
+                const suggestedUser = !orderUserId && (accounts.find(u => orderEmail && (u.email || '').toLowerCase().trim() === orderEmail) || accounts[0]);
 
                 return (
                   <div style={{
@@ -1981,74 +1972,7 @@ export default function OrderDetailsAdmin() {
                       </div>
                     )}
 
-                    {/* Caixa de seleção/busca manual de conta */}
-                    {showAccountSelector && !orderUserId && (
-                      <div style={{
-                        marginTop: '12px',
-                        padding: '12px',
-                        background: '#ffffff',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: '8px'
-                      }}>
-                        <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0f172a', marginBottom: '8px' }}>
-                          Selecione a conta cadastrada para vincular este pedido:
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                          <input
-                            type="text"
-                            placeholder="Buscar conta por e-mail, nome..."
-                            value={accountSearchQuery}
-                            onChange={(e) => setAccountSearchQuery(e.target.value)}
-                            style={{
-                              flex: 1,
-                              minWidth: '200px',
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              fontSize: '0.82rem'
-                            }}
-                          />
-                          <select
-                            value={selectedAccountUserId}
-                            onChange={(e) => setSelectedAccountUserId(e.target.value)}
-                            style={{
-                              flex: 2,
-                              minWidth: '220px',
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              fontSize: '0.82rem',
-                              fontWeight: '600'
-                            }}
-                          >
-                            <option value="">Selecione uma conta ({filteredAccountsForSearch.length} disponíveis)...</option>
-                            {filteredAccountsForSearch.map(acc => (
-                              <option key={acc.id} value={acc.id}>
-                                {acc.email} {acc.name ? `(${acc.name})` : ''} ({acc.orders?.length || 0} música(s))
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => handleLinkOrderToUser(selectedAccountUserId)}
-                            disabled={linkingAccountBusy || !selectedAccountUserId}
-                            style={{
-                              padding: '8px 16px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              background: '#2563eb',
-                              color: '#ffffff',
-                              fontSize: '0.82rem',
-                              fontWeight: '700',
-                              cursor: linkingAccountBusy || !selectedAccountUserId ? 'default' : 'pointer',
-                              opacity: !selectedAccountUserId ? 0.6 : 1
-                            }}
-                          >
-                            {linkingAccountBusy ? 'Vinculando...' : 'Confirmar Vínculo'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    {showAccountSelector && !orderUserId && <BuscarConta onVincular={handleLinkOrderToUser} ocupado={linkingAccountBusy} />}
 
                     {accountLinkingMsg && (
                       <div style={{
