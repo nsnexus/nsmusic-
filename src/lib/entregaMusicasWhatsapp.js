@@ -52,7 +52,7 @@ async function reservarEnvio(orderId, env) {
   if (!novo.error) return true;
   // Já existe: só vale de novo depois do intervalo (cliente que apagou a conversa e tocou outra vez).
   const limite = new Date(Date.now() - INTERVALO_REENVIO_MS).toISOString();
-  const { data, error } = await supabase.from('config').eq('chave', chave).lt('updated_at', limite).update({ valor, updated_at: agora });
+  const { data, error } = await supabase.from('config').eq('chave', chave).lt('updated_at', limite).update({ valor, updated_at: agora }).select('chave');
   if (error) {
     console.warn('[entregaWhatsapp] Falha ao reservar o envio:', error.message);
     return false;

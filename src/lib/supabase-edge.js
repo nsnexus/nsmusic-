@@ -66,11 +66,16 @@ class SupabaseTableQuery {
     const qs = params.toString();
     const url = `${this.baseUrl}/rest/v1/${this.tableName}${qs ? `?${qs}` : ''}`;
     try {
+      const querRetorno = options.returning === true || params.has('select');
+      const retornoPrefer = querRetorno ? 'return=representation' : 'return=minimal';
+      const prefer = metodo === 'UPSERT'
+        ? `resolution=merge-duplicates,${retornoPrefer}`
+        : retornoPrefer;
       const res = await fetch(url, {
         method: metodo === 'UPSERT' ? 'POST' : metodo,
         headers: {
           ...this.headers,
-          Prefer: metodo === 'UPSERT' ? 'resolution=merge-duplicates,return=representation' : 'return=representation',
+          Prefer: prefer,
         },
         ...(dados !== undefined ? { body: JSON.stringify(dados) } : {}),
         signal: AbortSignal.timeout(options.timeout || 12000),
@@ -79,6 +84,10 @@ class SupabaseTableQuery {
       if (!res.ok) {
         const errorText = await res.text().catch(() => '');
         return { data: null, error: { message: `HTTP ${res.status}: ${errorText}` } };
+      }
+
+      if (res.status === 204) {
+        return { data: null, error: null };
       }
 
       const resData = await res.json().catch(() => null);

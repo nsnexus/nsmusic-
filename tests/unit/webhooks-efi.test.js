@@ -23,7 +23,7 @@ let ordersByPaymentIntentId;
 let ordersByPreviousIntent;
 vi.mock('@/lib/supabase-edge', () => ({
   getSupabaseEdge: vi.fn(() => ({
-    from: () => {
+    from: (table) => {
       let filterMode = '';
       return {
         select: function () { return this; },
@@ -36,6 +36,9 @@ vi.mock('@/lib/supabase-edge', () => ({
           return this;
         },
         limit: function () {
+          if (table === 'order_payment_intents') {
+            return Promise.resolve({ data: ordersByPaymentIntentId.map((id) => ({ order_id: id })), error: null });
+          }
           const ids = filterMode === 'contains' ? ordersByPreviousIntent : ordersByPaymentIntentId;
           return Promise.resolve({ data: ids.map((id) => ({ id })), error: null });
         }

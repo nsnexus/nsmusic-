@@ -210,12 +210,26 @@ export async function findOrderByIdOrNumber(candidate, env = {}) {
     }
   }
 
-  // Busca direta por ID ou orderNumber no Supabase
+  // Busca direta por índice único (PK id ou order_number) antes de cair em OR (evita BitmapOr em 2 índices)
   try {
+    const ehOrderNumber = /^(NS|US|SESSION)-/i.test(trimmed);
+    const colunaPrincipal = ehOrderNumber ? 'order_number' : 'id';
+    const { data: directData, error: directErr } = await supabase
+      .from('orders')
+      .select('*')
+      .eq(colunaPrincipal, trimmed)
+      .limit(1);
+
+    if (!directErr && Array.isArray(directData) && directData.length > 0) {
+      return mapSupabaseOrderToFirestore(directData[0]);
+    }
+
+    // Fallback para formatos legados (ex: IDs com prefixo atípico ou order_number fora do padrão)
+    const colunaAlternativa = ehOrderNumber ? 'id' : 'order_number';
     const { data, error } = await supabase
       .from('orders')
       .select('*')
-      .or(`id.eq.${trimmed},order_number.eq.${trimmed}`)
+      .eq(colunaAlternativa, trimmed)
       .limit(1);
 
     if (!error && Array.isArray(data) && data.length > 0) {

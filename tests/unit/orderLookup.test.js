@@ -9,9 +9,14 @@ vi.mock('@/lib/supabase-edge', () => ({
       let filterIn = null;
       let filterOr = null;
       let filterLike = null;
+      let filterEq = null;
       const filterNeq = [];
       return {
         select: function () { return this; },
+        eq: function (col, val) {
+          filterEq = { col, val };
+          return this;
+        },
         in: function (col, vals) {
           filterIn = { col, vals };
           return this;
@@ -39,6 +44,9 @@ vi.mock('@/lib/supabase-edge', () => ({
             created_at: d.createdAt || new Date().toISOString(),
             ...d
           }));
+          if (filterEq) {
+            rows = rows.filter((r) => r[filterEq.col] === filterEq.val || (filterEq.col === 'order_number' && r.orderNumber === filterEq.val));
+          }
           if (filterIn) {
             rows = rows.filter((r) => filterIn.vals.includes(r[filterIn.col]) || filterIn.vals.includes(r.customerPhone));
           }

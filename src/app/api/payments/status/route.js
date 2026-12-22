@@ -258,44 +258,57 @@ export async function GET(req) {
     const cleanTxidUpper = String(txid || '').trim().toUpperCase();
     const cleanCurrentIntentUpper = String(currentIntent || '').trim().toUpperCase();
 
-    // Também confere se existe registro formal na tabela order_payment_intents
-    let belongsViaIntentsTable = false;
-    try {
-      const { getSupabaseEdge } = await import('@/lib/supabase-edge');
-      const supabase = getSupabaseEdge(env);
-      if (supabase && orderData?.id) {
-        const { data: intentRow } = await supabase
-          .from('order_payment_intents')
-          .select('id')
-          .eq('order_id', orderData.id)
-          .ilike('txid', String(txid).trim())
-          .limit(1)
-          .maybeSingle();
-        if (intentRow?.id) {
-          belongsViaIntentsTable = true;
-        }
+    // Só valida vínculo (e consulta order_payment_intents) quando a cobrança realmente estiver CONCLUIDA.
+    // Antes essa consulta rodava com ILIKE em 100% dos pollings pendentes e era descartada.
+    if (charge?.status === 'CONCLUIDA' && orderId) {
+      const txidMatchesInMemory = !!orderData && (
+        (cleanCurrentIntentUpper && cleanTxidUpper === cleanCurrentIntentUpper) ||
+        previousTxids.some((id) => String(id).trim().toUpperCase() === cleanTxidUpper) ||
+        matchesPrefix ||
+        matchesSolicitacao
+      );
+
+      let belongsViaIntentsTable = false;
+      if (!txidMatchesInMemory && orderData?.id) {
+        try {
+          const { getSupabaseEdge } = await import('@/lib/supabase-edge');
+          const supabase = getSupabaseEdge(env);
+          if (supabase) {
+            const cleanTxid = String(txid).trim();
+            let { data: intentRow } = await supabase
+              .from('order_payment_intents')
+              .select('id')
+              .eq('order_id', orderData.id)
+              .eq('txid', cleanTxid)
+              .limit(1)
+              .maybeSingle();
+            if (!intentRow?.id) {
+              ({ data: intentRow } = await supabase
+                .from('order_payment_intents')
+                .select('id')
+                .eq('order_id', orderData.id)
+                .ilike('txid', cleanTxid)
+                .limit(1)
+                .maybeSingle());
+            }
+            if (intentRow?.id) {
+              belongsViaIntentsTable = true;
+            }
+          }
+        } catch (e) {}
       }
-    } catch (e) {}
 
-    const txidBelongsToOrder = !!orderData && (
-      (cleanCurrentIntentUpper && cleanTxidUpper === cleanCurrentIntentUpper) ||
-      previousTxids.some((id) => String(id).trim().toUpperCase() === cleanTxidUpper) ||
-      matchesPrefix ||
-      matchesSolicitacao ||
-      belongsViaIntentsTable
-    );
-
-    if (charge?.status === 'CONCLUIDA' && orderId && txidBelongsToOrder) {
-      const transactionAmount = Number(charge.valor?.original);
-      await applyPaymentApproval(orderId, txid, {
-        status: 'approved',
-        transaction_amount: transactionAmount,
-        clientIp,
-        clientUserAgent,
-      }, env, opcoesDeAprovacao());
-      return jsonNoCache({ status: "approved" });
-    }
-    if (charge?.status === 'CONCLUIDA' && orderId && !txidBelongsToOrder) {
+      const txidBelongsToOrder = txidMatchesInMemory || belongsViaIntentsTable;
+      if (txidBelongsToOrder) {
+        const transactionAmount = Number(charge.valor?.original);
+        await applyPaymentApproval(orderId, txid, {
+          status: 'approved',
+          transaction_amount: transactionAmount,
+          clientIp,
+          clientUserAgent,
+        }, env, opcoesDeAprovacao());
+        return jsonNoCache({ status: "approved" });
+      }
       console.warn('[PaymentStatus] txid consultado não corresponde ao paymentIntentId do pedido; ignorando aprovação.');
     }
 

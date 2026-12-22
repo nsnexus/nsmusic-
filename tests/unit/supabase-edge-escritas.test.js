@@ -6,7 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 function cliente() {
   const chamadas = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-    chamadas.push({ url: String(url), method: init.method, body: init.body ? JSON.parse(init.body) : undefined });
+    chamadas.push({ url: String(url), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined });
     return new Response(JSON.stringify([{ id: 1 }]), { status: 200 });
   }));
   return { db: new NativeSupabaseClient('https://db.test', 'k'), chamadas };
@@ -22,18 +22,20 @@ describe('escritas do cliente PostgREST', () => {
     expect(chamadas[0].url).toContain('chave=eq.voiceinvite_x');
   });
 
-  it('eq().update() continua funcionando', async () => {
+  it('eq().update() continua funcionando e usa return=minimal sem select', async () => {
     const { db, chamadas } = cliente();
     await db.from('orders').eq('id', 'a').update({ x: 1 });
     expect(chamadas[0]).toMatchObject({ method: 'PATCH', body: { x: 1 } });
     expect(chamadas[0].url).toContain('id=eq.a');
+    expect(chamadas[0].headers.Prefer).toBe('return=minimal');
   });
 
-  it('update().eq().select() também', async () => {
+  it('update().eq().select() também e pede return=representation', async () => {
     const { db, chamadas } = cliente();
     const r = await db.from('suno_tasks').update({ retry_task_id: 't' }).eq('id', 'z').select('id');
     expect(chamadas[0].url).toMatch(/id=eq\.z/);
     expect(chamadas[0].url).toMatch(/select=id/);
+    expect(chamadas[0].headers.Prefer).toBe('return=representation');
     expect(r.data).toEqual([{ id: 1 }]);
   });
 

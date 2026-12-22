@@ -40,29 +40,7 @@ async function findOrderIdByTxid(txid, env = {}) {
     const { getSupabaseEdge } = await import('@/lib/supabase-edge');
     const supabase = getSupabaseEdge(env);
     if (supabase) {
-      // 1. Busca na tabela orders (extras->>paymentIntentId)
-      const { data, error } = await supabase
-        .from('orders')
-        .select('id')
-        .eq('extras->>paymentIntentId', cleanTxid)
-        .limit(1);
-
-      if (!error && Array.isArray(data) && data.length > 0) {
-        return data[0].id;
-      }
-
-      // 2. Fallback para cobranças anteriores do mesmo pedido
-      const { data: dataOld } = await supabase
-        .from('orders')
-        .select('id')
-        .contains('extras->previousPaymentIntentIds', JSON.stringify([cleanTxid]))
-        .limit(1);
-
-      if (dataOld && dataOld.length > 0) {
-        return dataOld[0].id;
-      }
-
-      // 3. Busca na tabela order_payment_intents (onde todo PIX criado é indexado)
+      // 1. Busca primeiro na tabela order_payment_intents (todo PIX criado é indexado por txid)
       try {
         const { data: intentRows } = await supabase
           .from('order_payment_intents')
@@ -74,6 +52,28 @@ async function findOrderIdByTxid(txid, env = {}) {
           return intentRows[0].order_id;
         }
       } catch (_) {}
+
+      // 2. Fallback na tabela orders (extras->>paymentIntentId)
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id')
+        .eq('extras->>paymentIntentId', cleanTxid)
+        .limit(1);
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        return data[0].id;
+      }
+
+      // 3. Fallback para cobranças anteriores do mesmo pedido
+      const { data: dataOld } = await supabase
+        .from('orders')
+        .select('id')
+        .contains('extras->previousPaymentIntentIds', JSON.stringify([cleanTxid]))
+        .limit(1);
+
+      if (dataOld && dataOld.length > 0) {
+        return dataOld[0].id;
+      }
     }
   } catch (sbErr) {
     console.warn('[Webhook Efí] Erro ao buscar pedido no Supabase por txid:', sbErr.message);
