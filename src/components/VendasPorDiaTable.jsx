@@ -16,7 +16,8 @@ function mesAtualStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-const PRODUTOS = PRODUTOS_VENDAS;
+// Ajustes pagos vêm de outra consulta (ajustesVendidos.js), não dos pedidos do dia.
+const PRODUTOS = [...PRODUTOS_VENDAS, { chave: 'ajustes', label: '🛠️ Ajustes pagos' }];
 
 export default function VendasPorDiaTable({
   pedidos: pedidosProp = null,
@@ -41,13 +42,17 @@ export default function VendasPorDiaTable({
   const { porDia, totais, linhasVisiveis } = useMemo(() => {
     // Resumo pronto do servidor (metricas_diarias) ou, sem ele, a mesma conta a partir dos pedidos.
     const porDiaList = (resumo && resumo.mes === mes && Array.isArray(resumo.vendasPorDia))
-      ? resumo.vendasPorDia.map((l) => ({ ...l }))
+      ? resumo.vendasPorDia.map((l) => {
+        const a = resumo.ajustesPorDia?.[`${mes}-${String(l.dia).padStart(2, '0')}`];
+        return a ? { ...l, ajustes: a.qtd, ajustesValor: a.valor, faturamento: Math.round((l.faturamento + a.valor) * 100) / 100 } : { ...l };
+      })
       : calcularVendasPorDia(pedidos, ano, mesNum);
 
     const KIE_COST_PER_GENERATION = 0.30;
     const totaisCalc = porDiaList.reduce((acc, linha) => {
       // Dias guardados antes das colunas Voz clonada / Pacote Família não têm esses campos.
       for (const { chave } of PRODUTOS) acc[chave] += Number(linha[chave]) || 0;
+      acc.ajustesValor += linha.ajustesValor || 0;
       acc.geracoes += linha.geracoes;
       acc.geracoesBot = (acc.geracoesBot || 0) + (linha.geracoesBot || 0);
       acc.geracoesKie = (acc.geracoesKie || 0) + (linha.geracoesKie || 0);
@@ -58,7 +63,7 @@ export default function VendasPorDiaTable({
       acc.gasto += (linha.geracoesKie || 0) * KIE_COST_PER_GENERATION;
       acc.economiaBot = (acc.economiaBot || 0) + ((linha.geracoesBot || 0) * KIE_COST_PER_GENERATION);
       return acc;
-    }, { musicas: 0, videos: 0, playbacks: 0, cartas: 0, retrospectivas: 0, vozes: 0, familias: 0, geracoes: 0, geracoesBot: 0, geracoesKie: 0, pedidosCriados: 0, pedidosComMusica: 0, pedidosPagos: 0, faturamento: 0, gasto: 0, economiaBot: 0 });
+    }, { musicas: 0, videos: 0, playbacks: 0, cartas: 0, retrospectivas: 0, vozes: 0, familias: 0, ajustes: 0, ajustesValor: 0, geracoes: 0, geracoesBot: 0, geracoesKie: 0, pedidosCriados: 0, pedidosComMusica: 0, pedidosPagos: 0, faturamento: 0, gasto: 0, economiaBot: 0 });
 
     totaisCalc.faturamento = Math.round(totaisCalc.faturamento * 100) / 100;
 
@@ -132,6 +137,7 @@ export default function VendasPorDiaTable({
                     {PRODUTOS.map((p) => (
                       <td key={p.chave} style={{ textAlign: 'right', padding: '7px 10px', color: linha[p.chave] ? '#0f172a' : '#cbd5e1' }}>
                         {linha[p.chave] || '—'}
+                        {p.chave === 'ajustes' && linha.ajustesValor ? <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{fmtMoeda(linha.ajustesValor)}</div> : null}
                       </td>
                     ))}
                     <td style={{ textAlign: 'right', padding: '7px 10px', fontWeight: '700', color: totalDia ? '#059669' : '#cbd5e1' }}>
@@ -155,7 +161,8 @@ export default function VendasPorDiaTable({
                 <td style={{ padding: '9px 10px', fontWeight: '800', color: '#0f172a' }}>Total</td>
                 {PRODUTOS.map((p) => (
                   <td key={p.chave} style={{ textAlign: 'right', padding: '9px 10px', fontWeight: '800', color: '#0f172a' }}>
-                    {totais[p.chave]}
+                    {p.chave === 'ajustes' && resumo && !resumo.ajustesPorDia ? '?' : totais[p.chave]}
+                    {p.chave === 'ajustes' && totais.ajustesValor ? <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#64748b' }}>{fmtMoeda(totais.ajustesValor)}</div> : null}
                   </td>
                 ))}
                 <td style={{ textAlign: 'right', padding: '9px 10px', fontWeight: '800', color: '#059669' }}>
