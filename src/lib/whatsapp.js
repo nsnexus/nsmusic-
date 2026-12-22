@@ -3,7 +3,7 @@ import { enviarEmEtapas } from './envioEmEtapas.js';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { DOMINIO_CANONICO } from './siteUrl.js';
 import { resolveDeliveryUrl, resolveCriarUrl, formatToWhatsAppNumber, cleanWhatsAppId, buildAudioDownloadLink } from './whatsappTemplates.js';
-import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
+import { LINK_ATENDIMENTO } from './configSite.js';
 import { enviarMusicaProntaCloud, enviarPagamentoConfirmadoCloud, getCloudApiConfig } from './whatsappCloudApi.js';
 import { lerApiOficial } from './apiOficialConfig.js';
 import { enviarPelaFrota, responderPeloChip, responderMidiaPeloChip, presencaPeloChip, frotaAtiva, clienteEmConversa, enfileirarAviso, avisosNaFila, tirarDaFila } from './frotaWhatsapp.js';
@@ -389,8 +389,6 @@ export async function buildPreviewVideoCaption({ customerName, honoreeName, deli
   const nome = primeiroNome(customerName);
   const saudacao = nome ? `Olá, ${nome}! 🎵✨` : 'Olá! 🎵✨';
   const paraQuem = honoreeName ? ` para ${honoreeName}` : '';
-  const cfgSite = await lerConfigSite(env).catch(() => ({}));
-  const numSuporte = normalizarNumeroWhatsapp(cfgSite?.whatsappSuporte) || WHATSAPP_SUPORTE_PADRAO;
 
   return `${saudacao}
 
@@ -400,7 +398,7 @@ Dá o play para ouvir a prévia de 60 segundos com a capa oficial da sua música
 👉 Acesse a página abaixo para ouvir as versões completas e liberar o download dos seus MP3 em alta qualidade:
 ${deliveryUrl}
 
-⚠️ *Esta é uma mensagem automática.* Caso precise de suporte, fale com o administrador no WhatsApp: https://wa.me/${numSuporte}`;
+⚠️ *Esta é uma mensagem automática.* Caso precise de suporte, fale com o administrador no WhatsApp: https://${LINK_ATENDIMENTO}`;
 }
 
 /**
@@ -419,10 +417,6 @@ export const sendMusicReadyTemplate = async (phone, { customerName, honoreeName,
     return { success: true, ignored: guard.reason, phoneUsed: formatToWhatsAppNumber(phone) };
   }
 
-  const cfgSite = await lerConfigSite(env).catch(() => ({}));
-  const supportPhone = normalizarNumeroWhatsapp(cfgSite?.whatsappSuporte) || WHATSAPP_SUPORTE_PADRAO;
-
-  const cleanSupport = normalizarNumeroWhatsapp(supportPhone) || WHATSAPP_SUPORTE_PADRAO;
   const message = `${primeiroNome(name) ? `Oi, ${primeiroNome(name)}! ` : 'Oi! '}A música de ${honoree} ficou pronta. 🎧
 
 Gravei 2 versões, com arranjos diferentes, pra você escolher. Dá o play e ouça aqui:
@@ -431,7 +425,7 @@ ${url}
 Qualquer coisa que precisar (ajustar a letra, mudar o ritmo, baixar), é só me responder por aqui.`;
   const legacyMessage = `${message.split('\n\nQualquer coisa')[0]}
 
-⚠️ *Esta é uma mensagem automática.* Caso precise de suporte ou queira falar conosco, chame o administrador no WhatsApp: https://wa.me/${cleanSupport}`;
+⚠️ *Esta é uma mensagem automática.* Caso precise de suporte ou queira falar conosco, chame o administrador no WhatsApp: https://${LINK_ATENDIMENTO}`;
 
   return enviarComFrotaPrimeiro(phone, {
     tipo: 'music_ready',

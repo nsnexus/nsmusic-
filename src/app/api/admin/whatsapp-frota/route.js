@@ -7,7 +7,7 @@ import { lerSaudeDaSemana, calcularSaude } from '@/lib/saudeChip';
 import { DOMINIO_CANONICO } from '@/lib/siteUrl';
 import {
   carregarFrota, salvarFrota, normalizarChip, gerarIdChip, gerarSegredoFrota, MAX_CHIPS,
-  evolutionDoChip, estadoDoChip, conectarChip, numeroDoChip, removerInstancia, lerUsoDoDia, limiteDoChip,
+  evolutionDoChip, estadoDoChip, conectarChip, numeroDoChip, anotarNumero, removerInstancia, lerUsoDoDia, limiteDoChip,
   definirWebhookDoChip, WEBHOOK_VERSAO,
 } from '@/lib/frotaWhatsapp';
 
@@ -29,9 +29,8 @@ async function publico({ supabase, frota }, evoBase, env, { atualizarNumeros = f
   const chips = await Promise.all(frota.chips.map(async (c) => {
     const evo = evolutionDoChip(evoBase, c);
     const estado = await estadoDoChip(evo, { usarCache: false });
-    if (atualizarNumeros && estado === 'open' && !c.numero) {
-      const numero = await numeroDoChip(evo);
-      if (numero) { c.numero = numero; mudou = true; }
+    if (atualizarNumeros && estado === 'open') {
+      if (anotarNumero(c, await numeroDoChip(evo))) mudou = true;
     }
     // Reconectou (QR de novo): o problema de antes ficou para trás.
     if (estado === 'open' && c.problema) { c.problema = null; mudou = true; }

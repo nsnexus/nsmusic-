@@ -21,6 +21,7 @@ import { formatToWhatsAppNumber } from './whatsappTemplates.js';
 import { tempoDigitando, tempoGravando, tempoAnexo } from './humanizar.js';
 import { numeroDoDono } from './ownerPhone.js';
 import { somarSinal } from './saudeChip.js';
+import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 
 export const CHAVE_FROTA = 'whatsapp_frota';
 export const MAX_CHIPS = 12;
@@ -30,6 +31,7 @@ export const LIMITE_DIA_PADRAO = 1000;
 export const LIMITE_AQUECENDO = 20;
 const PREFIXO_INSTANCIA = 'nsmusic-chip-';
 const CACHE_ESTADO_MS = 60 * 1000;
+const JANELA_CONVERSA_MS = 24 * 60 * 60 * 1000;
 
 const estadosEmCache = new Map(); // instanceName → { estado, em }
 
@@ -64,6 +66,8 @@ export function normalizarChip(c) {
     limiteDia: Number.isFinite(limite) && limite > 0 ? Math.min(limite, 5000) : LIMITE_DIA_PADRAO,
     numero: String(v.numero || '').replace(/\D/g, '').slice(0, 15),
     criadoEm: typeof v.criadoEm === 'string' ? v.criadoEm : new Date().toISOString(),
+    // Quando o QR deste cadastro passou a ser lido por OUTRO número (ver anotarNumero).
+    numeroTrocadoEm: typeof v.numeroTrocadoEm === 'string' ? v.numeroTrocadoEm : '',
     // Último problema de conexão informado pelo WhatsApp: { tipo: 'banido'|'deslogado', codigo, em }.
     problema: v.problema && ['banido', 'deslogado'].includes(v.problema.tipo)
       ? { tipo: v.problema.tipo, codigo: Number(v.problema.codigo) || null, em: String(v.problema.em || '') }
@@ -235,18 +239,47 @@ async function somarUso(supabase, chipId, dia = diaBr()) {
   }
 }
 
-export async function lerVinculo(supabase, telefone) {
+async function lerRegistroDoCliente(supabase, telefone) {
   try {
     const { data } = await supabase.from('config').select('valor').eq('chave', chaveCliente(telefone)).maybeSingle();
-    return String(data?.valor?.chipId || '');
+    return data?.valor || null;
   } catch (e) {
-    return '';
+    return null;
   }
+}
+
+export async function lerVinculo(supabase, telefone) {
+  return String((await lerRegistroDoCliente(supabase, telefone))?.chipId || '');
+}
+
+/**
+ * O cliente escreveu para ESTE chip (e para o número que está nele agora) nas últimas 24 h?
+ * Ter vínculo não basta: o vínculo nasce quando o site só MOSTRA o link do chip, sem o cliente
+ * mandar nada — foi assim que o aviso de ajuste pago puxou conversa em 22/12/2026.
+ */
+export function conversaAbertaNoChip(registro, chip, agora = Date.now()) {
+  const em = Date.parse(registro?.clienteEscreveuEm || '');
+  if (!chip?.id || Number.isNaN(em) || agora - em >= JANELA_CONVERSA_MS) return false;
+  // Registro antigo não tem escreveuChipId: nele, chipId é o chip em que o cliente escreveu.
+  if ((registro.escreveuChipId || registro.chipId) !== chip.id) return false;
+  const troca = Date.parse(chip.numeroTrocadoEm || '');
+  return Number.isNaN(troca) || em > troca;
+}
+
+/** Chip ligado em que o cliente tem conversa aberta agora, ou null. */
+async function chipDaConversa(supabase, frota, telefone) {
+  const registro = await lerRegistroDoCliente(supabase, telefone);
+  return frota.chips.find((c) => c.ligado && conversaAbertaNoChip(registro, c)) || null;
 }
 
 export async function gravarVinculo(supabase, telefone, chipId) {
   try {
-    await supabase.from('config').upsert({ chave: chaveCliente(telefone), valor: { chipId, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
+    // Mantém quando e em qual chip o cliente escreveu: mostrar um link não apaga a conversa dele.
+    const antes = await lerRegistroDoCliente(supabase, telefone);
+    const conversa = antes?.clienteEscreveuEm
+      ? { clienteEscreveuEm: antes.clienteEscreveuEm, escreveuChipId: antes.escreveuChipId || antes.chipId }
+      : {};
+    await supabase.from('config').upsert({ chave: chaveCliente(telefone), valor: { ...conversa, chipId, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
   } catch (e) {
     console.warn('[frota] Não deu para gravar a que chip o cliente pertence:', e?.message);
   }
@@ -348,8 +381,14 @@ export async function enviarPelaFrota(env, telefone, texto, { evoBase } = {}) {
     return { success: false, semFrota: true, error: e.message };
   }
   const { supabase, frota } = ctx;
-  const ligados = frota.chips.filter((c) => c.ligado);
+  let ligados = frota.chips.filter((c) => c.ligado);
   if (!supabase || !ligados.length) return { success: false, semFrota: true, error: 'Nenhum chip ligado na frota.' };
+  // Cliente: só pelo chip em que ele escreveu. Passar para outro chip seria puxar conversa.
+  if (telefoneCanonico(telefone) !== telefoneCanonico(numeroDoDono(env))) {
+    const chip = await chipDaConversa(supabase, frota, telefone);
+    if (!chip) return { success: false, semFrota: true, soResponde: true, error: 'O chip em que o cliente escreveu não está mais disponível.' };
+    ligados = [chip];
+  }
 
   const estados = {};
   await Promise.all(ligados.map(async (c) => { estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c)); }));
@@ -379,6 +418,21 @@ export async function enviarPelaFrota(env, telefone, texto, { evoBase } = {}) {
 }
 
 /**
+ * O número ADM (suporte do painel) só atende quando não há nenhum outro chip conectado (decisão do
+ * dono em 22/12/2026) — mesmo que ele também esteja cadastrado como chip.
+ */
+export function semOAdm(chips, numeroAdm) {
+  const adm = telefoneCanonico(numeroAdm);
+  const outros = chips.filter((c) => telefoneCanonico(c.numero) !== adm);
+  return adm && outros.length ? outros : chips;
+}
+
+async function lerNumeroAdm(env) {
+  const cfg = await lerConfigSite(env).catch(() => null);
+  return normalizarNumeroWhatsapp(cfg?.whatsappSuporte) || WHATSAPP_SUPORTE_PADRAO;
+}
+
+/**
  * Qual chip atende este cliente agora (para o botão "Receber pelo WhatsApp" e para respostas).
  * Grava o vínculo quando ele ainda não tinha chip.
  */
@@ -388,8 +442,8 @@ export async function chipDoCliente(env, telefone, { evoBase } = {}) {
   if (!supabase || !ligados.length || !evoBase?.baseUrl) return null;
   const estados = {};
   await Promise.all(ligados.map(async (c) => { estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c)); }));
-  const [uso, vinculoChipId] = await Promise.all([lerUsoDoDia(supabase, ligados), telefone ? lerVinculo(supabase, telefone) : '']);
-  const [chip] = ordemDosChips({ chips: ligados, estados, uso, vinculoChipId });
+  const [uso, vinculoChipId, adm] = await Promise.all([lerUsoDoDia(supabase, ligados), telefone ? lerVinculo(supabase, telefone) : '', lerNumeroAdm(env)]);
+  const [chip] = semOAdm(ordemDosChips({ chips: ligados, estados, uso, vinculoChipId }), adm);
   if (!chip) return null;
   if (telefone && chip.id !== vinculoChipId) await gravarVinculo(supabase, telefone, chip.id);
   return chip;
@@ -441,10 +495,22 @@ export async function numeroDoChip(evo) {
     const r = await chamar(evo, `/instance/fetchInstances?instanceName=${encodeURIComponent(evo.instanceName)}`, { method: 'GET', chave: evo.chaveGlobal, timeoutMs: 8000 });
     const item = Array.isArray(r.json) ? r.json[0] : r.json;
     const jid = item?.ownerJid || item?.instance?.owner || item?.owner || '';
-    return String(jid).split('@')[0].replace(/\D/g, '');
+    return String(jid).split(/[:@]/)[0].replace(/\D/g, '');
   } catch (e) {
     return '';
   }
+}
+
+/**
+ * Guarda no cadastro o número que está conectado de verdade. Ler o QR com outro chip mantinha o
+ * número antigo, e o site mandava os clientes para o aparelho desconectado (22/12/2026).
+ * @returns {boolean} mudou (quem chama salva a frota)
+ */
+export function anotarNumero(chip, numero, agora = new Date()) {
+  if (!numero || telefoneCanonico(numero) === telefoneCanonico(chip.numero)) return false;
+  if (chip.numero) chip.numeroTrocadoEm = agora.toISOString();
+  chip.numero = numero;
+  return true;
 }
 
 export async function removerInstancia(evo) {
@@ -471,8 +537,7 @@ export async function responderPeloChip(env, telefone, texto, { evoBase } = {}) 
   try {
     const { supabase, frota } = await carregarFrota(env);
     if (!supabase) return { success: false, semChip: true };
-    const chipId = await lerVinculo(supabase, telefone);
-    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    const chip = await chipDaConversa(supabase, frota, telefone);
     if (!chip) return { success: false, semChip: true };
     const evo = evolutionDoChip(evoBase, chip);
     if ((await estadoDoChip(evo)) !== 'open') return { success: false, semChip: true };
@@ -569,8 +634,7 @@ export async function responderMidiaPeloChip(env, telefone, midia, { evoBase } =
   try {
     const { supabase, frota } = await carregarFrota(env);
     if (!supabase) return { success: false, semChip: true };
-    const chipId = await lerVinculo(supabase, telefone);
-    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    const chip = await chipDaConversa(supabase, frota, telefone);
     if (!chip) return { success: false, semChip: true };
     const evo = evolutionDoChip(evoBase, chip);
     if ((await estadoDoChip(evo)) !== 'open') return { success: false, semChip: true };
@@ -595,8 +659,7 @@ export async function presencaPeloChip(env, telefone, presenca, { evoBase } = {}
   try {
     const { supabase, frota } = await carregarFrota(env);
     if (!supabase || !evoBase?.baseUrl) return false;
-    const chipId = await lerVinculo(supabase, telefone);
-    const chip = frota.chips.find((c) => c.id === chipId && c.ligado);
+    const chip = await chipDaConversa(supabase, frota, telefone);
     if (!chip) return false;
     const evo = evolutionDoChip(evoBase, chip);
     const [numero] = variantesDoNumero(telefone);
@@ -618,7 +681,6 @@ export async function presencaPeloChip(env, telefone, presenca, { evoBase } = {}
 
 export const ESPERA_CLIENTE_MS = 10 * 60 * 1000;
 const PREFIXO_FILA = 'frota_fila_';
-const JANELA_CONVERSA_MS = 24 * 60 * 60 * 1000;
 
 export function chaveFila(telefone, tipo) {
   return `${PREFIXO_FILA}${telefoneCanonico(telefone)}_${tipo}`;
@@ -660,7 +722,7 @@ export async function registrarClienteEscreveu(supabase, telefone, chipId) {
   try {
     await supabase.from('config').upsert({
       chave: chaveCliente(telefone),
-      valor: { chipId, at: new Date().toISOString(), clienteEscreveuEm: new Date().toISOString() },
+      valor: { chipId, escreveuChipId: chipId, at: new Date().toISOString(), clienteEscreveuEm: new Date().toISOString() },
       updated_at: new Date().toISOString(),
     });
   } catch (e) {
@@ -730,15 +792,20 @@ export async function linkDeAtendimento(env, { telefone = '', texto = '' } = {})
     const { getEvolutionConfig } = await import('./whatsapp.js');
     const evoBase = await getEvolutionConfig(env);
     const { supabase, frota } = await carregarFrota(env);
-    const ligados = frota.chips.filter((c) => c.ligado && c.numero && !c.problema);
+    const ligados = frota.chips.filter((c) => c.ligado && !c.problema);
     if (!supabase || !ligados.length || !evoBase?.baseUrl) return '';
 
     const estados = {};
-    await Promise.all(ligados.map(async (c) => {
+    let mudou = false;
+    const [adm] = await Promise.all([lerNumeroAdm(env), ...ligados.map(async (c) => {
+      const evo = evolutionDoChip(evoBase, c);
       // Sem cache no redirecionamento de suporte: se um chip caiu agora, já sai do rodízio na hora.
-      estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c), { usarCache: false });
-    }));
-    const ativos = ligados.filter((c) => estados[c.id] === 'open');
+      const [estado, numero] = await Promise.all([estadoDoChip(evo, { usarCache: false }), numeroDoChip(evo)]);
+      estados[c.id] = estado;
+      if (estado === 'open' && anotarNumero(c, numero)) mudou = true;
+    })]);
+    if (mudou) await salvarFrota(supabase, frota).catch((e) => console.warn('[frota] Não deu para salvar o número do chip:', e?.message));
+    const ativos = semOAdm(ligados.filter((c) => estados[c.id] === 'open' && c.numero), adm);
     if (!ativos.length) return '';
 
     let chip = null;

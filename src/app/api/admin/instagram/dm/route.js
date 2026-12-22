@@ -4,7 +4,6 @@ import { carregarContexto } from '@/lib/instagramAutomacao';
 import { verificarPermissoes } from '@/lib/instagramGraph';
 import { PERMISSOES_DM } from '@/lib/metaDm';
 import { lerConfigDm, salvarConfigDm, lerEstadoDm, executarDm, montarMensagemDm, MENSAGEM_PADRAO } from '@/lib/dmAutomacao';
-import { lerConfigSite } from '@/lib/configSite';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -13,10 +12,9 @@ export const dynamic = 'force-dynamic';
 // O token nunca volta para o navegador.
 
 async function montarResposta(ctx, env) {
-  const [config, estado, cfgSite] = await Promise.all([
+  const [config, estado] = await Promise.all([
     lerConfigDm(ctx.supabase),
     lerEstadoDm(ctx.supabase),
-    lerConfigSite(env).catch(() => null),
   ]);
   let faltando = [];
   if (ctx.token) {
@@ -31,7 +29,7 @@ async function montarResposta(ctx, env) {
     ok: true,
     config,
     mensagemPadrao: MENSAGEM_PADRAO,
-    previa: montarMensagemDm(config.mensagem, { whatsapp: cfgSite?.whatsappSuporte }),
+    previa: montarMensagemDm(config.mensagem),
     temToken: Boolean(ctx.token),
     faltando,
     historico: estado.historico,
