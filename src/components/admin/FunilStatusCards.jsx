@@ -17,6 +17,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
  */
 export default function FunilStatusCards({
   orders = [],
+  resumo = null, // funil contado no banco (painel_resumo); sem ele, conta os pedidos carregados
   dateFrom = '',
   dateTo = '',
   reloadTrigger = 0,
@@ -99,6 +100,19 @@ export default function FunilStatusCards({
       else etapa1++; // Fallback seguro
     }
 
+    if (resumo) {
+      totalRealOrders = resumo.total;
+      musicasGeradas = resumo.com_musica;
+      pagos = resumo.pagos;
+      etapa2 = resumo.etapa2;
+      etapa3 = resumo.etapa3;
+      etapa4 = resumo.etapa4;
+      letraGerada = resumo.letra;
+      emProducao = resumo.producao;
+      audioGerado = resumo.audio;
+      etapa1 = Math.max(0, totalRealOrders - pagos - etapa2 - etapa3 - etapa4 - letraGerada - emProducao - audioGerado);
+    }
+
     const totalOrders = totalRealOrders;
 
     const calcPct = (num) => {
@@ -130,7 +144,7 @@ export default function FunilStatusCards({
       pctAudio: calcPct(audioGerado),
       pctPagos: pctConversaoMusica,
     };
-  }, [orders]);
+  }, [orders, resumo]);
 
   const totalAcessos = Math.max(visitsData.total, stats.totalOrders);
   const taxaEntradaSite = totalAcessos > 0 ? ((stats.totalOrders / totalAcessos) * 100).toFixed(1) + '%' : '100%';

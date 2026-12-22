@@ -116,8 +116,8 @@ export default function AdminDashboard() {
   const [countryFilter, setCountryFilter] = useState(() => getSavedAdminFilter('countryFilter', 'ALL')); // 'ALL', 'BR', 'US'
   const [filter, setFilter] = useState(() => getSavedAdminFilter('filter', 'ALL')); // 'ALL', 'NEW', 'PRODUCTION', 'FINISHED'
   const [purchaseTypeTab, setPurchaseTypeTab] = useState(() => getSavedAdminFilter('purchaseTypeTab', 'ALL')); // 'ALL', 'MUSIC', 'VIDEO'
-  const [dateFrom, setDateFrom] = useState(() => getSavedAdminFilter('dateFrom', ''));
-  const [dateTo, setDateTo] = useState(() => getSavedAdminFilter('dateTo', ''));
+  const [dateFrom, setDateFrom] = useState(() => getSavedAdminFilter('dateFrom', todayLocalStr()));
+  const [dateTo, setDateTo] = useState(() => getSavedAdminFilter('dateTo', todayLocalStr()));
   const [searchQuery, setSearchQuery] = useState(() => getSavedAdminFilter('searchQuery', ''));
   const [debouncedSearch, setDebouncedSearch] = useState(() => getSavedAdminFilter('searchQuery', ''));
   useEffect(() => {
@@ -134,21 +134,20 @@ export default function AdminDashboard() {
   const PAGE_SIZE = 100;
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [erroPedidos, setErroPedidos] = useState('');
+  const [resumo, setResumo] = useState(null); // números do período somados no banco
   const [loadAll, setLoadAll] = useState(false);
 
   // Helper de chave de cache
-  const buildCacheKey = (from = dateFrom, to = dateTo, search = debouncedSearch, genType = generationTypeFilter, size = pageSize, all = loadAll) =>
-    `${from || ''}_${to || ''}_${search || ''}_${genType || 'MAIN'}_${size}_${all}`;
+  const buildCacheKey = () => [dateFrom, dateTo, debouncedSearch, generationTypeFilter, paymentStatusFilter, productionStatusFilter,
+    providerFilter, filter, purchaseTypeTab, countryFilter, sortBy, pageSize, loadAll].join('_');
 
   // Inicializa com cache se disponível (carregamento instantâneo em 0ms ao voltar do pedido)
   const [orders, setOrders] = useState(() => {
-    const initialKey = `${getSavedAdminFilter('dateFrom', '')}_${getSavedAdminFilter('dateTo', '')}_${getSavedAdminFilter('searchQuery', '')}_${getSavedAdminFilter('generationTypeFilter', 'MAIN')}_${PAGE_SIZE}_false`;
-    const cached = getCachedOrders(initialKey);
+    const cached = getCachedOrders(buildCacheKey());
     return Array.isArray(cached) ? cached : [];
   });
   const [loadingOrders, setLoadingOrders] = useState(() => {
-    const initialKey = `${getSavedAdminFilter('dateFrom', '')}_${getSavedAdminFilter('dateTo', '')}_${getSavedAdminFilter('searchQuery', '')}_${getSavedAdminFilter('generationTypeFilter', 'MAIN')}_${PAGE_SIZE}_false`;
-    const cached = getCachedOrders(initialKey);
+    const cached = getCachedOrders(buildCacheKey());
     return !Array.isArray(cached);
   });
 
@@ -333,8 +332,16 @@ export default function AdminDashboard() {
             if (dateFrom) params.set('dateFrom', dateFrom);
             if (dateTo) params.set('dateTo', dateTo);
           }
+          params.set('painel', '1');
+          params.set('paymentStatus', paymentStatusFilter);
+          params.set('productionStatus', productionStatusFilter);
+          params.set('provedor', providerFilter);
+          params.set('aba', filter);
+          params.set('tipo', purchaseTypeTab);
+          params.set('pais', countryFilter);
+          params.set('ordem', sortBy);
           params.set('generationType', generationTypeFilter);
-          params.set('limit', String(loadAll ? 1000 : pageSize + 1));
+          params.set('limit', String(loadAll ? 1000 : pageSize));
 
           let res = await fetch(`/api/admin/orders?${params.toString()}`, {
             headers: { Authorization: `Bearer ${token}` },
@@ -361,8 +368,8 @@ export default function AdminDashboard() {
             const json = await res.json();
             if (json?.ok && Array.isArray(json.orders)) {
               if (cancelado) return;
-              const resultOrders = loadAll ? json.orders : json.orders.slice(0, pageSize);
-              setHasMoreOrders(loadAll ? false : json.orders.length > pageSize);
+              const resultOrders = json.orders;
+              setHasMoreOrders(!loadAll && pageSize < 1000 && Boolean(json.temMais));
               setOrders(resultOrders);
               setCachedOrders(currentCacheKey, resultOrders);
               setLastRefreshedAt(new Date());
@@ -399,7 +406,7 @@ export default function AdminDashboard() {
       cancelado = true;
       clearTimeout(proximaTentativa);
     };
-  }, [user, loadAll, pageSize, dateFrom, dateTo, debouncedSearch, generationTypeFilter, reloadTrigger]);
+  }, [user, loadAll, pageSize, dateFrom, dateTo, debouncedSearch, generationTypeFilter, paymentStatusFilter, productionStatusFilter, providerFilter, filter, purchaseTypeTab, countryFilter, sortBy, reloadTrigger]);
 
   // Restaura suavemente a posição de rolagem salva ao voltar dos detalhes de um pedido
   useEffect(() => {
@@ -573,7 +580,8 @@ export default function AdminDashboard() {
     }
 
     // Filtro de data: garante consistência imediata no cliente (mesmo com cache local)
-    if (dateFrom || dateTo) {
+    // Na busca a data não vale: o servidor procura em todos os dias.
+    if ((dateFrom || dateTo) && !searchQuery.trim()) {
       let sDate = dateFrom;
       let eDate = dateTo || dateFrom;
       if (sDate && eDate && sDate > eDate) {
@@ -711,6 +719,24 @@ export default function AdminDashboard() {
   const activeOrdersCount = useMemo(() => {
     return countryFilteredOrders.filter(o => !isOrderPreLyrics(o)).length;
   }, [countryFilteredOrders]);
+
+  // Contagens do banco (todo o período). Sem elas, conta os pedidos carregados e marca com "+" se há mais.
+  const contagens = generationTypeFilter === 'MAIN' ? resumo?.contagens : null;
+  const contar = (id) => {
+    if (contagens) return contagens[countryFilter]?.[id] ?? 0;
+    const n = {
+      ALL: activeOrdersCount,
+      NEW: countryFilteredOrders.filter(o => o.paymentStatus === 'PAGAMENTO_APROVADO' && o.productionStatus === 'LETRA_APROVADA').length,
+      PRODUCTION: countryFilteredOrders.filter(o => o.productionStatus === 'EM_PRODUCAO' || o.productionStatus === 'VERSOES_EM_PRODUCAO').length,
+      FINISHED: countryFilteredOrders.filter(o => o.productionStatus === 'FINALIZADO' || o.productionStatus === 'ENTREGUE').length,
+    }[id];
+    return hasMoreOrders ? `${n}+` : n;
+  };
+  const contarPais = (id) => {
+    if (contagens) return contagens[id].ALL;
+    const n = id === 'ALL' ? orders.length : orders.filter(o => isUSOrder(o) === (id === 'US')).length;
+    return hasMoreOrders ? `${n}+` : n;
+  };
 
   // Os cards de faturamento/vendas/pedidos do topo viraram um componente próprio (pedido 12/09/2026:
   // "os valores não estão batendo" com a tabela Vendas por dia) — ver src/components/FaturamentoCards.jsx
@@ -1946,13 +1972,14 @@ export default function AdminDashboard() {
                 <span>📱 App de Atendimento — achar pedido e mandar as músicas pelo celular</span>
                 <span style={{ color: '#22c55e', whiteSpace: 'nowrap' }}>Abrir ➔</span>
               </Link>
-              <FaturamentoCards dateFrom={dateFrom} dateTo={dateTo} reloadTrigger={reloadTrigger} />
+              <FaturamentoCards dateFrom={dateFrom} dateTo={dateTo} reloadTrigger={reloadTrigger} onResumo={setResumo} />
 
               <RegerarFalhas />
 
               {/* Funil de conversão e abandono por etapa com filtros rápidos por clique */}
               <FunilStatusCards
                 orders={orders}
+                resumo={resumo?.funil || null}
                 dateFrom={dateFrom}
                 dateTo={dateTo}
                 reloadTrigger={reloadTrigger}
@@ -2188,10 +2215,10 @@ export default function AdminDashboard() {
                       flexWrap: 'wrap',
                     }}>
                       {[
-                        { id: 'ALL', label: 'Todos', count: activeOrdersCount },
-                        { id: 'NEW', label: 'Novos', count: countryFilteredOrders.filter(o => o.paymentStatus === 'PAGAMENTO_APROVADO' && o.productionStatus === 'LETRA_APROVADA').length },
-                        { id: 'PRODUCTION', label: 'Em Produção', count: countryFilteredOrders.filter(o => o.productionStatus === 'EM_PRODUCAO' || o.productionStatus === 'VERSOES_EM_PRODUCAO').length },
-                        { id: 'FINISHED', label: 'Finalizados', count: countryFilteredOrders.filter(o => o.productionStatus === 'FINALIZADO' || o.productionStatus === 'ENTREGUE').length },
+                        { id: 'ALL', label: 'Todos', count: contar('ALL') },
+                        { id: 'NEW', label: 'Novos', count: contar('NEW') },
+                        { id: 'PRODUCTION', label: 'Em Produção', count: contar('PRODUCTION') },
+                        { id: 'FINISHED', label: 'Finalizados', count: contar('FINISHED') },
                       ].map(item => {
                         const isCurrent = filter === item.id;
                         return (
@@ -2240,9 +2267,9 @@ export default function AdminDashboard() {
                       gap: '2px',
                     }}>
                       {[
-                        { id: 'ALL', label: '🌐 Todos', count: orders.length },
-                        { id: 'BR', label: '🇧🇷 Brasil', count: orders.filter(o => !isUSOrder(o)).length },
-                        { id: 'US', label: '🇺🇸 EUA', count: orders.filter(o => isUSOrder(o)).length },
+                        { id: 'ALL', label: '🌐 Todos', count: contarPais('ALL') },
+                        { id: 'BR', label: '🇧🇷 Brasil', count: contarPais('BR') },
+                        { id: 'US', label: '🇺🇸 EUA', count: contarPais('US') },
                       ].map(item => {
                         const isCurrent = countryFilter === item.id;
                         return (
@@ -2847,7 +2874,7 @@ export default function AdminDashboard() {
                       disabled={loadingMore}
                       style={{ padding: '10px 24px', fontSize: '0.9rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontWeight: '600', cursor: 'pointer' }}
                     >
-                      {loadingMore ? 'Carregando...' : '⬇️ Carregar mais 200'}
+                      {loadingMore ? 'Carregando...' : '⬇️ Carregar mais 100'}
                     </button>
                     <button
                       type="button"
@@ -2855,7 +2882,7 @@ export default function AdminDashboard() {
                       disabled={loadingMore}
                       style={{ padding: '10px 24px', fontSize: '0.9rem', borderRadius: '8px', border: '1px solid #7c3aed', background: '#7c3aed', color: '#ffffff', fontWeight: '600', cursor: 'pointer' }}
                     >
-                      {loadingMore ? 'Carregando...' : '📋 Carregar todos'}
+                      {loadingMore ? 'Carregando...' : '📋 Carregar até 1.000'}
                     </button>
                   </div>
                 )}

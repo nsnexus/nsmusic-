@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
+import { buscarPainelResumo } from '@/lib/painelResumo';
 import { calculateStripeFee } from '@/lib/paymentFees';
 import { buscarPedidosDoPeriodo, buscarPedidosRecentes } from '@/lib/pedidosRelatorio';
 
@@ -69,7 +70,12 @@ export async function GET(req) {
     // --------------------------------------------------------------------------
     if (tipo === 'faturamento') {
       const dateFrom = searchParams.get('dateFrom');
-      const dateTo = searchParams.get('dateTo');
+      const dateTo = searchParams.get('dateTo') || dateFrom;
+
+      // Conta pronta do banco. A de baixo só roda enquanto a migração 20261221 não foi aplicada: ela
+      // baixa as linhas e o banco corta em 1.000, então a divisão Pix/cartão pode sair errada.
+      const resumo = await buscarPainelResumo(supabase, { de: toBrStartIso(dateFrom), ate: toBrEndIso(dateTo) });
+      if (resumo) return NextResponse.json({ ok: true, ...resumo });
 
       let vQuery = supabase.from('vendas_por_dia').select('*');
       let pQuery = supabase.from('producao_por_dia').select('*');
