@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { chamarAdmin, estilos } from './apiAutomacao';
 import { ApiOficialCard, AlertaBanidos, SaudeDoChip } from './FrotaSaude';
+import AutoResponderCard from './AutoResponderCard';
 
 const ROTA = '/api/admin/whatsapp-frota';
 
@@ -137,6 +138,8 @@ export default function AbaFrotaWhatsapp() {
         ocupado={ocupado}
         onSalvar={(v) => enviar({ action: 'api_oficial', ...v }, v.ativa ? 'API oficial ligada: ela manda a prévia e o pagamento.' : 'API oficial desligada: os chips mandam a prévia e o pagamento.')}
       />
+
+      <AutoResponderCard url={dados.autoResponderUrl} />
 
       <AlertaBanidos chips={dados.chips} />
 

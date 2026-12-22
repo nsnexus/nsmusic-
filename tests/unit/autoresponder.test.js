@@ -24,7 +24,7 @@ vi.mock('@/lib/agentTools.js', () => ({
 }));
 vi.mock('@/lib/orderLookup.js', () => ({
   findOrderByIdOrNumber: async (ref) => (/NS-AUTO1|ord1/.test(String(ref)) ? pedidoPago : null),
-  findOrdersByPhone: async () => [pedidoPago],
+  findOrdersByPhone: async (t) => (String(t).endsWith('00000000') ? [] : [pedidoPago]),
 }));
 vi.mock('@/lib/whatsappAgent.js', () => ({
   isAgentPausedForPhone: async () => pausado,
@@ -45,7 +45,7 @@ vi.mock('@/lib/supabase-edge.js', () => ({
   }),
 }));
 
-const { lerPayloadAutoResponder, processarAutoResponder } = await import('@/lib/autoresponderHandler.js');
+const { tipoDeMidia, lerPayloadAutoResponder, processarAutoResponder } = await import('@/lib/autoresponderHandler.js');
 
 beforeEach(() => {
   estado = {};
@@ -79,6 +79,32 @@ describe('AutoResponder for WA handler', () => {
     expect(r.replies).toHaveLength(1);
     expect(r.replies[0].message).toContain('https://dl/1');
     expect(r.replies[0].message).toContain('https://nsmusic.ia.br/entrega?orderId=ord1');
+  });
+
+  it('contato salvo com nome: aceita o telefone que o próprio robô pediu', async () => {
+    const enviar = async (message) => (await processarAutoResponder({ query: { sender: 'Ana Cliente', message } })).replies[0]?.message;
+    expect(await enviar('oi')).toContain('número de WhatsApp');
+    expect(await enviar('11 98888-7777')).toContain('https://dl/1');
+    expect(await enviar('11 90000-0000')).toContain('Não achei');
+    expect(await enviar('🎤 Mensagem de voz (0:12)')).toContain('não consigo ouvir');
+  });
+
+  it('comprovante: foto depois do pedido de comprovante passa para gente e pausa o robô', async () => {
+    const q = (message) => processarAutoResponder({ query: { sender: '+5511999990000', message } });
+    suporteResposta = { atendido: true, pedirComprovante: true, resposta: 'Me manda o comprovante' };
+    await q('já paguei');
+    expect(estado.aguardando).toBe('comprovante');
+    expect((await q('📷 Foto')).replies[0].message).toContain('equipe conferir');
+    expect(pausado).toBe(true);
+    expect((await q('e aí?')).replies).toEqual([]);
+  });
+
+  it('reconhece mídia sem confundir com conversa', () => {
+    expect(tipoDeMidia('📄 comprovante.pdf')).toBe('arquivo');
+    expect(tipoDeMidia('Áudio')).toBe('audio');
+    expect(tipoDeMidia('💟 Figurinha')).toBe('figurinha');
+    expect(tipoDeMidia('foto da minha mãe no vídeo, como faço?')).toBe('');
+    expect(tipoDeMidia('o áudio não toca')).toBe('');
   });
 
   it('reaproveita resposta da IA de suporte e salva histórico', async () => {
