@@ -855,14 +855,15 @@ function EntregaContent() {
     let cancelled = false;
     let attempts = 0;
     const interval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       attempts += 1;
       if (cancelled) {
         clearInterval(interval);
         return;
       }
-      if (attempts >= 200) {
+      if (attempts >= 120) {
         clearInterval(interval);
-        console.warn('[entrega] Polling de vídeo atingiu limite de 10 minutos.');
+        console.warn('[entrega] Polling de vídeo atingiu limite de 12 minutos.');
         return;
       }
 
@@ -883,7 +884,7 @@ function EntregaContent() {
       } catch (err) {
         console.warn('[entrega] Erro no polling de vídeo gerando:', err?.message);
       }
-    }, 3000);
+    }, 6000);
 
     return () => {
       cancelled = true;
@@ -1234,15 +1235,21 @@ function EntregaContent() {
     if (!orderId || isPaid) return;
 
     setPixPollingTimedOut(false);
+    let stopped = false;
+    let inFlight = false;
     let attempts = 0;
-    const interval = setInterval(async () => {
+
+    const pollPix = async () => {
+      if (stopped || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
       attempts += 1;
       if (attempts >= PIX_POLLING_MAX_ATTEMPTS) {
+        stopped = true;
         clearInterval(interval);
         setPixPollingTimedOut(true);
         return;
       }
 
+      inFlight = true;
       // 1. Tenta via API backend (consulta a Efí)
       try {
         const txid = pixInfo.paymentId || order?.paymentIntentId || order?.extras?.paymentIntentId;
@@ -1254,6 +1261,7 @@ function EntregaContent() {
             // A gravação em Firestore já aconteceu no servidor, dentro de /api/payments/status
             // (ver src/lib/payments.js:applyPaymentApproval) — o cliente só espelha o estado local
             // (ver C-01/payments.md: paymentStatus nunca pode ser escrito a partir de 'use client').
+            stopped = true;
             setIsPaidState(true);
             setOrder(prev => prev ? { ...prev, paymentStatus: 'PAGAMENTO_APROVADO' } : prev);
             clearInterval(interval);
@@ -1261,12 +1269,27 @@ function EntregaContent() {
           }
         }
       } catch (e) {
-        console.warn("Erro no fetch do status do PIX (tentando fallback Firestore):", e);
+        console.warn("Erro no fetch do status do PIX:", e);
+      } finally {
+        inFlight = false;
       }
+    };
 
-    }, 4000);
+    const interval = setInterval(pollPix, 6000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) pollPix();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
-    return () => clearInterval(interval);
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [orderId, isPaid, pixInfo.paymentId, order?.paymentIntentId]);
 
   // Polling em tempo real para confirmação de pagamento do VÍDEO ADDON (R$ 6,90)
@@ -1274,21 +1297,28 @@ function EntregaContent() {
     if (!orderId || !videoPixInfo.paymentId) return;
 
     setVideoPixPollingTimedOut(false);
+    let stopped = false;
+    let inFlight = false;
     let attempts = 0;
-    const interval = setInterval(async () => {
+
+    const pollVideoPix = async () => {
+      if (stopped || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
       attempts += 1;
       if (attempts >= PIX_POLLING_MAX_ATTEMPTS) {
+        stopped = true;
         clearInterval(interval);
         setVideoPixPollingTimedOut(true);
         return;
       }
 
+      inFlight = true;
       // Tenta via API backend
       try {
         const res = await fetch(`/api/payments/status?orderId=${orderId}&paymentId=${videoPixInfo.paymentId}`);
         if (res.ok) {
           const data = await res.json();
           if (data.status === 'approved' || data.status === 'PAGO' || data.status === 'PAGAMENTO_APROVADO') {
+            stopped = true;
             setHasVideoAccessState(true);
             setPendingVideoPix(false);
             setVideoPixInfo({ qrCode: '', qrCodeBase64: '', paymentId: '' });
@@ -1299,10 +1329,26 @@ function EntregaContent() {
         }
       } catch (e) {
         console.warn("Erro no fetch do status do PIX do vídeo:", e);
+      } finally {
+        inFlight = false;
       }
-    }, 4000);
+    };
 
-    return () => clearInterval(interval);
+    const interval = setInterval(pollVideoPix, 6000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) pollVideoPix();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [orderId, videoPixInfo.paymentId]);
 
   useNovaVersaoGravando({ orderId, gravando: Boolean(order?.gerandoNovaVersao), setOrder });
@@ -1333,17 +1379,30 @@ function EntregaContent() {
       } catch (e) {}
     };
 
+    let ticks = 0;
     const interval = setInterval(() => {
-      if (!isPaid || !order?.audioUrl || (hasVideoAccess && !order?.videoUrl)) {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      ticks += 1;
+      if (ticks > 60) {
+        clearInterval(interval);
+        return;
+      }
+      // Não duplica polling quando o PIX já está sendo acompanhado por /api/payments/status
+      // (mas mantém checkStatus ativo caso o áudio ainda esteja gerando)
+      if (order?.audioUrl) {
+        if (pixInfo.paymentId && !isPaid) return;
+        if (videoPixInfo.paymentId && !hasVideoAccess) return;
+      }
+      if (!isPaid || !order?.audioUrl) {
         checkStatus();
       }
-    }, 3500);
+    }, 12000);
 
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [orderId, isPaid, order?.audioUrl, hasVideoAccess, order?.videoUrl]);
+  }, [orderId, isPaid, order?.audioUrl, hasVideoAccess, order?.videoUrl, pixInfo.paymentId, videoPixInfo.paymentId]);
 
   // Prévia de 60 segundos para quem não pagou.
   //

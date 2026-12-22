@@ -151,7 +151,7 @@ export default function CriarMusica() {
   const [pixPollingCount, setPixPollingCount] = useState(0);
   const [pixPollingTimedOut, setPixPollingTimedOut] = useState(false);
 
-  // Máximo de tentativas do polling automático: 150 × 4s = 10min. Sem isso, o polling roda para
+  // Máximo de tentativas do polling automático: 150 × 6s = 15min. Sem isso, o polling roda para
   // sempre enquanto a aba ficar aberta (viola .claude/rules/frontend.md — "Polling precisa de
   // limite de tentativas e de parada em caso de erro persistente"). Auditoria de fechamento, 2026-08-02.
   const PIX_POLLING_MAX_ATTEMPTS = 150;
@@ -159,54 +159,86 @@ export default function CriarMusica() {
   // Polling automático de aprovação do Pix em tempo real (com fallback Firestore)
   useEffect(() => {
     let interval;
+    let stopped = false;
+    let inFlight = false;
+    let onVisibilityChange = null;
+
     if (pixInfo && pixInfo.paymentId && pixInfo.status !== 'approved') {
       setPixPollingTimedOut(false);
       setPixPollingCount(0);
-      interval = setInterval(async () => {
+      let tick = 0;
+
+      const pollPix = async () => {
+        if (stopped || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
+        tick += 1;
         setPixPollingCount(prev => {
           const next = prev + 1;
           if (next >= PIX_POLLING_MAX_ATTEMPTS) {
+            stopped = true;
             clearInterval(interval);
             setPixPollingTimedOut(true);
           }
           return next;
         });
 
-        // 1. Consulta a API da Efí via backend
+        inFlight = true;
         try {
-          const res = await fetch(`/api/payments/status?paymentId=${pixInfo.paymentId}${orderId ? `&orderId=${orderId}` : ''}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (data.status === 'approved') {
-              // A gravação em Firestore já aconteceu no servidor, dentro de /api/payments/status
-              // (ver src/lib/payments.js) — o cliente nunca escreve paymentStatus (ver C-01/C-09).
-              clearInterval(interval);
-              handlePaymentApproved(orderId);
-              return;
-            }
-          }
-        } catch (err) {
-          console.warn("Erro no fetch do status do PIX (tentando fallback Firestore):", err);
-        }
-
-        // 2. Fallback: verifica se o pedido foi aprovado
-        try {
-          if (orderId) {
-            const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: 'no-store' });
+          // 1. Consulta a API da Efí via backend
+          try {
+            const res = await fetch(`/api/payments/status?paymentId=${pixInfo.paymentId}${orderId ? `&orderId=${orderId}` : ''}`);
             if (res.ok) {
-              const json = await res.json();
-              const orderData = json?.order;
-              if (orderData && (orderData.paymentStatus === 'PAGAMENTO_APROVADO' || orderData.paymentStatus === 'PAGO')) {
+              const data = await res.json();
+              if (data.status === 'approved') {
+                // A gravação em Firestore já aconteceu no servidor, dentro de /api/payments/status
+                // (ver src/lib/payments.js) — o cliente nunca escreve paymentStatus (ver C-01/C-09).
+                stopped = true;
                 clearInterval(interval);
                 handlePaymentApproved(orderId);
                 return;
               }
             }
+          } catch (err) {
+            console.warn("Erro no fetch do status do PIX (tentando fallback Firestore):", err);
           }
-        } catch (fbErr) {}
-      }, 4000);
+
+          // 2. Fallback: verifica se o pedido foi aprovado (só a cada 3 ciclos para não dobrar carga no banco)
+          if (tick % 3 === 0) {
+            try {
+              if (orderId) {
+                const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: 'no-store' });
+                if (res.ok) {
+                  const json = await res.json();
+                  const orderData = json?.order;
+                  if (orderData && (orderData.paymentStatus === 'PAGAMENTO_APROVADO' || orderData.paymentStatus === 'PAGO')) {
+                    stopped = true;
+                    clearInterval(interval);
+                    handlePaymentApproved(orderId);
+                    return;
+                  }
+                }
+              }
+            } catch (fbErr) {}
+          }
+        } finally {
+          inFlight = false;
+        }
+      };
+
+      interval = setInterval(pollPix, 6000);
+      onVisibilityChange = () => {
+        if (!document.hidden) pollPix();
+      };
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      }
     }
-    return () => clearInterval(interval);
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+      if (onVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [pixInfo, orderId]);
   
   const [formData, setFormData] = useState({
