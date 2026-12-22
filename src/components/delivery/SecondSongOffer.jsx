@@ -193,13 +193,13 @@ export default function SecondSongOffer({ orderId, order }) {
             marginBottom: '10px',
           }}
         >
-          Pacote 4 Músicas · 2ª Geração Liberada
+          Pacote 2 Gerações · 1 Música Bônus Liberada
         </span>
         <h3 style={{ font: '1.8rem/1.25 var(--nx-display, Georgia, serif)', color: '#14532d', margin: '0 0 10px' }}>
-          Você tem mais 2 músicas para liberar! 🎉
+          Você ainda tem 1 música bônus grátis! 🎉
         </h3>
         <p style={{ color: '#166534', fontSize: '0.95rem', maxWidth: '540px', margin: '0 auto 22px', lineHeight: 1.6 }}>
-          Seu pedido inclui <strong>4 músicas personalizadas</strong> (2 gerações completas). Suas primeiras 2 versões já estão prontas acima. Agora você pode criar <strong>mais 2 músicas do zero</strong> com outra letra, história ou estilo sem pagar nada!
+          Seu pedido inclui <strong>2 gerações</strong> (não 4 histórias diferentes): cada geração cria <strong>2 versões da mesma letra</strong> (4 arquivos ao todo). Sua 1ª música já está pronta acima. Agora você pode criar sua <strong>2ª música do zero</strong> — com outra história, letra ou estilo, também em 2 versões — sem pagar nada!
           {(order?.hasRetrospectivaAccess || order?.retrospectivaAddonPaid)
             ? <><br /><strong>E elas também ganham a retrospectiva, o vídeo e a carta delas.</strong></>
             : (order?.hasVideoAccess || order?.videoAddonPaid)
@@ -228,7 +228,7 @@ export default function SecondSongOffer({ orderId, order }) {
               boxShadow: '0 4px 14px rgba(5, 150, 105, 0.3)',
             }}
           >
-            {order?.relatedOrder && !relatedHasAudio ? '✨ Continuar Minhas +2 Músicas Grátis' : '✨ Criar Minhas +2 Músicas Grátis'}
+            {order?.relatedOrder && !relatedHasAudio ? '✨ Continuar Minha Música Bônus Grátis' : '✨ Criar Minha Música Bônus Grátis'}
           </Link>
         </div>
       </section>
@@ -238,7 +238,7 @@ export default function SecondSongOffer({ orderId, order }) {
   if (secondGenUsed) {
     return (
       <div style={{ margin: '24px 0', padding: '16px 20px', background: '#f8fafc', borderRadius: '16px', border: '1px solid #e2e8f0', textAlign: 'center', color: '#475569', fontSize: '0.9rem' }}>
-        ✅ <strong>Pacote de 4 Músicas completo:</strong> você já utilizou a sua 2ª geração bônus!
+        ✅ <strong>Bônus utilizado:</strong> você já criou suas 2 músicas (cada uma com 2 versões).
       </div>
     );
   }

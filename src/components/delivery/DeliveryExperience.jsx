@@ -84,6 +84,17 @@ export default function DeliveryExperience({
     (order?.segundaGeracaoUsada || order?.extras?.segundaGeracaoUsada) && (hasSecondGenAudio || !secondGenOrder)
   ) || hasSecondGenAudio;
 
+  const hasFreeSecondGen = Boolean(
+    paid &&
+    !isChildOrder &&
+    !secondGenUsed &&
+    (!hasSecondGen || !hasSecondGenAudio)
+  );
+  const safeOrderId = order?.id || orderId || '';
+  const bonusHref = hasSecondGen && !hasSecondGenAudio
+    ? `/criar?orderId=${encodeURIComponent(secondGenOrder.id)}&orderRef=${encodeURIComponent(safeOrderId)}&origem=segunda_geracao`
+    : `/criar?novo=1&origem=segunda_geracao&orderRef=${encodeURIComponent(safeOrderId)}`;
+
   const primarySongCard = (
     <SongCard
       order={firstGenOrder || order}
@@ -414,6 +425,57 @@ export default function DeliveryExperience({
                     {isSecondGenGenerating ? 'Em produção...' : 'Músicas 3 e 4'}
                   </span>
                 </button>
+              </div>
+            )}
+
+            {/* BANNER + ABA NO TOPO QUANDO O CLIENTE AINDA NÃO USOU A 2ª GERAÇÃO BÔNUS */}
+            {!hasSecondGen && hasFreeSecondGen && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  flexWrap: 'wrap',
+                  background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
+                  border: '1.5px solid #86efac',
+                  borderRadius: '18px',
+                  padding: '14px 16px',
+                  marginBottom: '12px',
+                  boxShadow: '0 4px 16px rgba(5, 150, 105, 0.1)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 220px' }}>
+                  <span aria-hidden="true" style={{ fontSize: '1.6rem', flexShrink: 0 }}>🎁</span>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ display: 'block', fontSize: '0.94rem', color: '#14532d', lineHeight: 1.25 }}>
+                      Você tem 1 música bônus grátis!
+                    </strong>
+                    <span style={{ display: 'block', fontSize: '0.82rem', color: '#166534', marginTop: '2px', lineHeight: 1.35 }}>
+                      Crie mais 1 música nova (gerada em 2 versões), sem pagar nada.
+                    </span>
+                  </div>
+                </div>
+                <Link
+                  href={bonusHref}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '11px 18px',
+                    borderRadius: '12px',
+                    background: '#059669',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.88rem',
+                    textDecoration: 'none',
+                    whiteSpace: 'nowrap',
+                    boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)',
+                  }}
+                >
+                  Criar música bônus →
+                </Link>
               </div>
             )}
 
