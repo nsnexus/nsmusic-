@@ -117,8 +117,8 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
 
   if (intencao === 'NOVO_PEDIDO') return { atendido: false };
 
-  // AutoResponder (22/12/2026, decisão do dono): ajuste só no chat do site, e as músicas é ele quem
-  // manda. Devolve para onde ir ANTES de mexer na letra ou regravar.
+  // AutoResponder (22/12/2026, decisão do dono): ajuste só no chat do site.
+  // Devolve para onde ir ANTES de mexer na letra ou regravar.
   if (ajusteNoSite) {
     if (intencao === 'AJUSTAR_LETRA' || intencao === 'TROCAR_ESTILO') return { atendido: true, opcao: 'ajuste', pedidoId: pedido.id };
     if (intencao === 'CADE_MINHA_MUSICA' || intencao === 'NAO_CONSIGO_BAIXAR') return { atendido: true, opcao: 'musicas', pedidoId: pedido.id };
