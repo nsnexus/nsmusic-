@@ -71,15 +71,9 @@ export function mensagemParaAdm(adm) {
 }
 
 async function responder(telefone, texto, env) {
-  // Pessoa de verdade lê, pensa e digita: espera uns segundos antes de responder (o dono achou as
-  // respostas rápidas demais em 20/12/2026). O "digitando…" aparece durante a espera.
-  // No máximo ~6 s por mensagem: o trabalho roda em segundo plano no Cloudflare, que corta depois de
-  // uns 30 s — e a entrega das músicas manda texto + 2 áudios + fechamento.
-  // 21/12/2026: com ~6 s por mensagem o dono achou lento ("demorando pra porra"). Agora fica entre
-  // ~1,5 s e ~3 s — ainda com "digitando…", mas sem fazer o cliente esperar.
-  await dormir(entre(300, 700));
-  await sendWhatsAppPresence(telefone, 'composing', env);
-  await dormir(entre(900, 1400) + Math.min(String(texto || '').length * 6, 900));
+  // Manda o "digitando…" sem travar o envio do texto se a Evolution/VPS demorar para responder.
+  Promise.resolve(sendWhatsAppPresence(telefone, 'composing', env)).catch(() => {});
+  await dormir(entre(400, 700));
   const r = await sendWhatsAppTextMessage(telefone, texto, env);
   if (!r?.success) console.warn('[atendimentoChip] Resposta não saiu:', r?.error);
   return r;
@@ -142,13 +136,14 @@ export function semMensagemDoSite(texto) {
 
 // ---------- Rajada: o cliente manda várias mensagens seguidas ----------
 
-const ESPERA_RAJADA_MS = 3000;
+const ESPERA_RAJADA_MS = 1200;
 const PREFIXO_RAJADA = 'frota_rajada_';
 
 /**
  * Cliente costuma mandar 2 ou 3 mensagens seguidas ("Vim do chat…" + "Já fiz o pagamento por pix").
  * Cada uma chega num webhook separado, e antes cada uma recebia uma resposta própria. Aqui cada
- * mensagem grava uma linha, espera 3 s e só a ÚLTIMA da leva responde, com o texto de todas juntas.
+ * mensagem grava uma linha, espera 1,2 s e só a ÚLTIMA da leva responde, com o texto de todas juntas.
+ * Opção numérica do menu ("1".."6") responde na hora, sem esperar rajada.
  * Uma linha por mensagem (em vez de ler-e-regravar uma lista) para duas mensagens ao mesmo tempo
  * não apagarem uma à outra.
  *
@@ -157,6 +152,7 @@ const PREFIXO_RAJADA = 'frota_rajada_';
  */
 export async function juntarRajada(supabase, telefone, texto, { espera = ESPERA_RAJADA_MS, aguardar = dormir } = {}) {
   if (!supabase) return texto;
+  if (opcaoDoMenu(texto)) return texto;
   const base = `${PREFIXO_RAJADA}${telefoneCanonico(telefone)}_`;
   const minha = `${base}${String(Date.now()).padStart(15, '0')}_${Math.random().toString(36).slice(2, 8)}`;
   try {
@@ -867,7 +863,7 @@ export async function atenderFotoNoChip({ telefone, chipId = '', dados = null },
     }
   }
   // Espera a leva terminar de chegar antes de responder.
-  await dormir(entre(4000, 6000));
+  await dormir(entre(2000, 3000));
   const conversa = await lerConversa(supabase, telefone);
   const pedido = await pedidoDaConversa(conversa, telefone, env);
   if (!pedido) return atenderMensagemNoChip({ telefone, texto: 'enviei o comprovante, já paguei' }, env);

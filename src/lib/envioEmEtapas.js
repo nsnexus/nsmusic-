@@ -97,8 +97,8 @@ export async function enviarEmEtapas(env, telefone, etapas, { evoBase, reserva =
           if (reserva) await responderPeloChip(env, telefone, reserva, { evoBase });
         }
       } else if (etapa?.tipo === 'texto' && etapa.texto) {
-        await presencaPeloChip(env, telefone, 'composing', { evoBase }).catch(() => false);
-        await dormir(entre(900, 1600));
+        Promise.resolve(presencaPeloChip(env, telefone, 'composing', { evoBase })).catch(() => {});
+        await dormir(entre(400, 700));
         await responderPeloChip(env, telefone, etapa.texto, { evoBase });
       }
     } catch (e) {
