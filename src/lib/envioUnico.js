@@ -22,7 +22,8 @@ export async function reservarEnvioUnico(chave, env = {}) {
       .eq('chave', chave)
       .eq('valor->>status', 'enviando')
       .lt('updated_at', limite)
-      .update({ valor: { status: 'enviando', at: agora }, updated_at: agora });
+      .update({ valor: { status: 'enviando', at: agora }, updated_at: agora })
+      .select('chave'); // sem isto o banco não devolve a linha e a reserva presa nunca é retomada
     if (error) return false;
     return Array.isArray(data) && data.length > 0;
   } catch (err) {

@@ -27,6 +27,7 @@ vi.mock('@/lib/supabase-edge', () => ({
       let filterMode = '';
       return {
         select: function () { return this; },
+        gte: function () { return this; },
         eq: function () {
           filterMode = 'eq';
           return this;

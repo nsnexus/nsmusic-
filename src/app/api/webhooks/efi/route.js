@@ -69,6 +69,9 @@ async function findOrderIdByTxid(txid, env = {}) {
         .from('orders')
         .select('id')
         .contains('extras->previousPaymentIntentIds', JSON.stringify([cleanTxid]))
+        // Sem índice nesse campo: a janela evita ler a tabela inteira a cada Pix desconhecido.
+        // Pedido não pago é apagado com 10 dias.
+        .gte('created_at', new Date(Date.now() - 12 * 24 * 3600 * 1000).toISOString())
         .limit(1);
 
       if (dataOld && dataOld.length > 0) {

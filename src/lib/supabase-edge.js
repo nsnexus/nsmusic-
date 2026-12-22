@@ -194,6 +194,18 @@ class SupabaseTableQuery {
     return this;
   }
 
+  /** Negação do PostgREST, como no supabase-js: `.not('audio_url', 'is', null)` → audio_url=not.is.null. */
+  not(column, operator, value) {
+    this.queryParams.append(column, `not.${operator}.${value}`);
+    return this;
+  }
+
+  /** "Contém" (@>) para coluna/caminho JSONB; aceita o JSON já em texto ou o valor puro. */
+  contains(column, value) {
+    this.queryParams.append(column, `cs.${typeof value === 'string' ? value : JSON.stringify(value)}`);
+    return this;
+  }
+
   or(filterString) {
     this.queryParams.append('or', `(${filterString})`);
     return this;
