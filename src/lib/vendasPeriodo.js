@@ -185,6 +185,51 @@ export async function calcularVendas(supabase, agora = new Date(), { maxDiasFech
   for (let d = `${mes}-01`; d <= hoje; d = somarDias(d, 1)) diasMes.push(d);
   const todosOsDias = ontem.startsWith(mes) ? diasMes : [ontem, ...diasMes];
 
+  const vazio = { faturamento: 0, vendas: 0 };
+  const bloco = (v) => ({ faturamento: r2(v.faturamento), vendas: Number(v.vendas) || 0, ticketMedio: v.vendas ? r2(v.faturamento / v.vendas) : 0 });
+
+  // Caminho rápido: soma dentro do Postgres sobre `payments` (23 MB, sem JSONB/TOAST) em ~15 ms.
+  // Se a função SQL ainda não estiver instalada na VPS, cai no cálculo antigo sobre `orders`.
+  if (typeof supabase?.rpc === 'function') {
+    try {
+      const inicioConsulta = todosOsDias[0];
+      const { data: linhas, error: rpcErr } = await supabase.rpc('vendas_por_dia', {
+        p_de: inicioDiaUtc(inicioConsulta),
+        p_ate: inicioDiaUtc(somarDias(hoje, 1)),
+      }, { timeout: 10000 });
+      if (!rpcErr && Array.isArray(linhas)) {
+        const porDia = {};
+        for (const l of linhas) {
+          const dia = String(l?.dia || '').slice(0, 10);
+          if (dia) porDia[dia] = { faturamento: r2(l.faturamento), vendas: Number(l.vendas) || 0 };
+        }
+        const doDiaRpc = (d) => porDia[d] || vazio;
+        const dias = diasMes.map((d) => ({ dia: d, ...doDiaRpc(d) }));
+        const totalMes = dias.reduce((a, d) => ({ faturamento: a.faturamento + d.faturamento, vendas: a.vendas + d.vendas }), { ...vazio });
+        totalMes.faturamento = r2(totalMes.faturamento);
+        const diasFechados = dias.length - 1;
+        const faturamentoDiasFechados = r2(totalMes.faturamento - doDiaRpc(hoje).faturamento);
+        return {
+          ok: true,
+          fonte: 'payments_rpc',
+          atualizadoEm: agora.toISOString(),
+          hoje: { dia: hoje, ...bloco(doDiaRpc(hoje)) },
+          ontem: { dia: ontem, ...bloco(doDiaRpc(ontem)) },
+          mes: {
+            mes,
+            ...bloco(totalMes),
+            mediaPorDia: diasFechados > 0 ? r2(faturamentoDiasFechados / diasFechados) : 0,
+            diasPendentes: 0,
+            dias: dias.reverse(),
+          },
+        };
+      }
+      if (rpcErr) console.warn('[vendasPeriodo] RPC vendas_por_dia indisponível, usando cálculo antigo:', rpcErr.message);
+    } catch (e) {
+      console.warn('[vendasPeriodo] Falha na RPC vendas_por_dia, usando cálculo antigo:', e?.message);
+    }
+  }
+
   const lerTabela = async () => {
     try {
       const { data, error } = await supabase.from('metricas_diarias').select('dia,faturamento,vendas,calculado_em,detalhes').in('dia', todosOsDias);
@@ -226,7 +271,6 @@ export async function calcularVendas(supabase, agora = new Date(), { maxDiasFech
   }
   if (contouAlgum) await guardarDiasFechados(supabase, fechados, agora);
 
-  const vazio = { faturamento: 0, vendas: 0 };
   const doDia = (d) => {
     if (aoVivo.includes(d)) return calculadoAoVivo[d] || vazio;
     const f = fechados[d];
@@ -234,7 +278,6 @@ export async function calcularVendas(supabase, agora = new Date(), { maxDiasFech
     const g = guardadas[d];
     return { ...(g ? { faturamento: r2(g.faturamento), vendas: Number(g.vendas) || 0 } : vazio), pendente: true };
   };
-  const bloco = (v) => ({ faturamento: v.faturamento, vendas: v.vendas, ticketMedio: v.vendas ? r2(v.faturamento / v.vendas) : 0 });
 
   const dias = diasMes.map((d) => {
     const v = doDia(d);

@@ -146,3 +146,26 @@ describe('calcularVendas — dias fechados contados com a conta de hoje (08/12/2
     expect(r.mes.diasPendentes).toBe(0);
   });
 });
+
+describe('calcularVendas — caminho rápido via RPC vendas_por_dia', () => {
+  it('usa o resultado agregado da RPC sem tocar em orders', async () => {
+    const from = vi.fn(() => { throw new Error('não deveria ler orders'); });
+    const rpc = vi.fn(async () => ({
+      data: [
+        { dia: '2026-12-20', faturamento: 28231.14, vendas: 2300 },
+        { dia: '2026-12-21', faturamento: 26100.5, vendas: 2150 },
+        { dia: '2026-12-22', faturamento: 14500.25, vendas: 1200 },
+      ],
+      error: null,
+    }));
+    const r = await calcularVendas({ from, rpc }, new Date('2026-12-22T18:45:00.000Z'));
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(from).not.toHaveBeenCalled();
+    expect(r.fonte).toBe('payments_rpc');
+    expect(r.hoje).toMatchObject({ dia: '2026-12-22', faturamento: 14500.25, vendas: 1200 });
+    expect(r.ontem).toMatchObject({ dia: '2026-12-21', faturamento: 26100.5, vendas: 2150 });
+    expect(r.mes.faturamento).toBe(68831.89);
+    expect(r.mes.vendas).toBe(5650);
+    expect(r.mes.diasPendentes).toBe(0);
+  });
+});
