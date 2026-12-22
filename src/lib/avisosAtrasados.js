@@ -13,7 +13,7 @@
 //  - Pagamento aprovado: 10 min depois do pagamento, se o cliente não abriu a página de entrega
 //    depois de pagar (deliveryViewedAt, marcado pela /entrega).
 //
-// Roda de carona no cron de 10 em 10 min do /api/orders/reconcile. As travas de envio único
+// Roda de carona no cron de pagamentos (5 em 5 min) do /api/orders/reconcile. As travas de envio único
 // (whatsappSent / paymentWhatsappSent) continuam em notifyMusicReady / notifyPaymentApproved.
 import { getSupabaseEdge } from './supabase-edge.js';
 
@@ -24,6 +24,21 @@ export const ESPERA_PAGAMENTO_MS = 10 * 60 * 1000;
 const JANELA_MS = 6 * 3600 * 1000;
 // Poucos por passada, para espalhar o envio no tempo (mesmo cuidado da régua de recuperação).
 const MAX_POR_PASSADA = 8;
+export const CHAVE_INICIO = 'avisos_atrasados_desde';
+
+/**
+ * Quando este reenvio começou a valer. Ficou parado de 24/11 a 22/12/2026: na primeira passada só
+ * grava a hora, para não disparar de uma vez os avisos acumulados. null = não deu para saber (não envia).
+ */
+async function inicioDoReenvio(supabase, agoraIso) {
+  const ler = () => supabase.from('config').select('valor').eq('chave', CHAVE_INICIO).maybeSingle();
+  const { data, error } = await ler();
+  if (error) return null;
+  if (data?.valor?.desde) return data.valor.desde;
+  const novo = await supabase.from('config').insert({ chave: CHAVE_INICIO, valor: { desde: agoraIso }, updated_at: agoraIso });
+  if (!novo.error) return agoraIso;
+  return (await ler()).data?.valor?.desde || null; // outra passada gravou primeiro
+}
 
 /** Música pronta há 15+ min, sem play na prévia e sem pagamento? */
 export function precisaAvisoMusica(linha, agora) {
@@ -47,8 +62,10 @@ export async function enviarAvisosAtrasados(env = {}, agoraDate = new Date()) {
   const supabase = getSupabaseEdge(env);
   if (!supabase) return { musica: 0, pagamento: 0, error: 'Supabase não configurado' };
   const agora = agoraDate.getTime();
-  const desde = new Date(agora - JANELA_MS).toISOString();
   const resultado = { musica: 0, pagamento: 0 };
+  const inicio = Date.parse(await inicioDoReenvio(supabase, agoraDate.toISOString()) || '');
+  if (Number.isNaN(inicio)) return { ...resultado, error: 'início do reenvio indisponível' };
+  const desde = new Date(Math.max(agora - JANELA_MS, inicio)).toISOString();
 
   const { notifyMusicReady } = await import('./db.js');
   const { notifyPaymentApproved } = await import('./payments.js');

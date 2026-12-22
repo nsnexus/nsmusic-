@@ -59,11 +59,18 @@ export async function lerConfigSite(env = {}) {
     const { getSupabaseEdge } = await import('./supabase-edge.js');
     const supabase = getSupabaseEdge(env);
     if (supabase) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('config')
         .select('valor')
         .eq('chave', 'site')
         .maybeSingle();
+
+      // Leitura falhou: vale a última configuração boa (mesmo vencida) e o padrão NUNCA vai para o
+      // cache. Senão um soluço do banco trocava a conta Efí escolhida pela Conta 1 por 30 s.
+      if (error) {
+        if (typeof window === 'undefined' && cacheSite) return cacheSite.valor;
+        throw new Error(error.message);
+      }
 
       if (data?.valor) {
         const valor = {
@@ -90,7 +97,6 @@ export async function lerConfigSite(env = {}) {
       abandonedPixRecoveryEnabled: false,
       abandonedPixRecoveryMaxPerHour: 15
     };
-    if (typeof window === 'undefined') cacheSite = { valor: padrao, em: Date.now() };
     return padrao;
   } catch (e) {
     console.warn('[config] não foi possível ler config/site:', e.message);

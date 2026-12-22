@@ -10,7 +10,12 @@ vi.mock('@/lib/supabase-edge', () => ({
         async insert() { return comportamento.insert; },
         eq(c, v) { this.filtros.push([c, v]); return this; },
         lt(c, v) { this.filtros.push([c, `<${v}`]); return this; },
-        async update() { comportamento.filtrosDoUpdate = this.filtros; return comportamento.update; },
+        update() {
+          comportamento.filtrosDoUpdate = this.filtros;
+          // Como o banco real: sem .select() a escrita não devolve a linha.
+          const semRetorno = { data: null, error: comportamento.update.error };
+          return { select: async () => comportamento.update, then: (ok, falha) => Promise.resolve(semRetorno).then(ok, falha) };
+        },
         async delete() { comportamento.apagou = true; return { error: null }; },
       };
       return q;
