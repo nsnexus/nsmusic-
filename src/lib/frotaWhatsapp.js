@@ -122,6 +122,7 @@ export function chaveUso(chipId, dia) {
  */
 export function ordemDosChips({ chips, estados = {}, uso = {}, vinculoChipId = '' }) {
   const disponiveis = (chips || []).filter((c) => c.ligado
+    && !c.problema
     && estados[c.id] === 'open'
     && (uso[c.id] || 0) < limiteDoChip(c));
   const vinculado = disponiveis.find((c) => c.id === vinculoChipId);
@@ -719,11 +720,57 @@ export async function tirarDaFila(supabase, chave) {
  * um; senão o menos usado do dia — assim os atendimentos vão rodando entre os números). Sem nenhum
  * conectado, devolve '' e quem chama usa o número de suporte do painel.
  */
+/**
+ * Link wa.me para o atendimento humano (/whatsapp?direto=1).
+ * Sempre distribui os atendimentos entre TODOS os chips ligados, conectados e sem problema
+ * (nunca cai sempre no primeiro da lista e nunca manda para chip desconectado/banido).
+ */
 export async function linkDeAtendimento(env, { telefone = '', texto = '' } = {}) {
   try {
     const { getEvolutionConfig } = await import('./whatsapp.js');
     const evoBase = await getEvolutionConfig(env);
-    const chip = await chipDoCliente(env, telefone, { evoBase });
+    const { supabase, frota } = await carregarFrota(env);
+    const ligados = frota.chips.filter((c) => c.ligado && c.numero && !c.problema);
+    if (!supabase || !ligados.length || !evoBase?.baseUrl) return '';
+
+    const estados = {};
+    await Promise.all(ligados.map(async (c) => {
+      // Sem cache no redirecionamento de suporte: se um chip caiu agora, já sai do rodízio na hora.
+      estados[c.id] = await estadoDoChip(evolutionDoChip(evoBase, c), { usarCache: false });
+    }));
+    const ativos = ligados.filter((c) => estados[c.id] === 'open');
+    if (!ativos.length) return '';
+
+    let chip = null;
+    if (telefone) {
+      const vinculo = await lerVinculo(supabase, telefone);
+      chip = ativos.find((c) => c.id === vinculo) || null;
+    }
+
+    if (!chip) {
+      if (ativos.length === 1) {
+        chip = ativos[0];
+      } else {
+        // Rodízio real (round-robin) entre os chips ativos usando contador na tabela config.
+        let idx = Math.floor(Math.random() * ativos.length);
+        try {
+          const chave = 'frota_suporte_idx';
+          const { data } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
+          const atual = Number(data?.valor?.idx);
+          if (Number.isFinite(atual) && atual >= 0) idx = (atual + 1) % ativos.length;
+          await supabase.from('config').upsert({
+            chave,
+            valor: { idx, em: new Date().toISOString() },
+            updated_at: new Date().toISOString(),
+          });
+        } catch (err) {
+          // Mantém escolha aleatória equilibrada se o contador falhar.
+        }
+        chip = ativos[idx];
+      }
+      if (telefone && chip) await gravarVinculo(supabase, telefone, chip.id);
+    }
+
     if (!chip?.numero) return '';
     return `https://wa.me/${chip.numero}${texto ? `?text=${encodeURIComponent(texto)}` : ''}`;
   } catch (e) {

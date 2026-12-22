@@ -304,17 +304,23 @@ async function enviarComFrotaPrimeiro(phone, { tipo, textoFrota, textoEvolution,
   const evoConfig = await getEvolutionConfig(env);
 
   if (evoConfig.enabled && !isTestOrMockPhone(phone)) {
-    if (esperarCliente && await frotaAtiva(env, evoConfig) && !(await clienteEmConversa(env, phone))) {
-      const naFila = await enfileirarAviso(env, phone, { tipo, textoFrota, textoEvolution, cloud, audios, linksReserva, textoDepois });
-      if (naFila) return { success: true, provider: 'frota_fila', queued: true, phoneUsed: formatToWhatsAppNumber(phone) };
+    const emConversa = await clienteEmConversa(env, phone);
+    if (!emConversa) {
+      // Regra obrigatória: os chips NUNCA iniciam conversa com cliente que não chamou primeiro.
+      if (esperarCliente && await frotaAtiva(env, evoConfig)) {
+        const naFila = await enfileirarAviso(env, phone, { tipo, textoFrota, textoEvolution, cloud, audios, linksReserva, textoDepois });
+        if (naFila) return { success: true, provider: 'frota_fila', queued: true, phoneUsed: formatToWhatsAppNumber(phone) };
+      }
+      erros.push('frota_bloqueada: cliente não iniciou conversa no chip');
+    } else {
+      const frota = await enviarPelaFrota(env, phone, textoFrota, { evoBase: evoConfig });
+      if (frota.success) {
+        await recordWhatsAppSentSuccess(phone, tipo, env);
+        await enviarAudiosDoAviso(phone, audios, linksReserva, env, evoConfig, textoDepois).catch((e) => console.warn('[WhatsApp] Falha nos áudios do aviso:', e?.message));
+        return frota;
+      }
+      if (!frota.semFrota) erros.push(frota.error);
     }
-    const frota = await enviarPelaFrota(env, phone, textoFrota, { evoBase: evoConfig });
-    if (frota.success) {
-      await recordWhatsAppSentSuccess(phone, tipo, env);
-      await enviarAudiosDoAviso(phone, audios, linksReserva, env, evoConfig, textoDepois).catch((e) => console.warn('[WhatsApp] Falha nos áudios do aviso:', e?.message));
-      return frota;
-    }
-    if (!frota.semFrota) erros.push(frota.error);
   }
 
   if (cloudPronta && !oficial.ativa && oficial.reserva) {
