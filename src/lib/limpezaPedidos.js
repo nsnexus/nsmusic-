@@ -5,27 +5,15 @@ import { getSupabaseEdge } from './supabase-edge';
 import { updateOrder } from './supabaseDb';
 import { mapSupabaseOrderToFirestore } from './supabaseSync';
 import { consolidateOrders } from './stats';
-import { apagarAudiosDoPedido } from './limpezaR2';
+import { apagarAudiosDoPedido, apagarPedidosNaoPagos, pedidoProtegido } from './limpezaR2';
 
 const RETENTION_DAYS = 10;
 const STALE_PHOTO_HOURS = 48;
 const MAX_PHOTO_ORDERS_PER_RUN = 30;
-const MAX_ORDERS_PER_RUN = 100;
+const MAX_ORDERS_PER_RUN = 150;
 
 function readEnv(env, name) {
   return String((env && env[name]) || process.env[name] || '').trim();
-}
-
-function isPaidOrder(order) {
-  return Boolean(
-    order?.paymentStatus === 'PAGAMENTO_APROVADO' ||
-    order?.paymentStatus === 'PAGO' ||
-    order?.paidAt ||
-    order?.videoAddonPaid ||
-    order?.hasVideoAccess ||
-    order?.playbackAddonPaid ||
-    order?.hasPlaybackAccess
-  );
 }
 
 async function deleteStorageFile(rawUrl, env = {}) {
@@ -67,17 +55,6 @@ function collectStorageUrls(order) {
   if (Array.isArray(order?.slideshowImages)) urls.push(...order.slideshowImages);
   if (Array.isArray(order?.existingPhotos)) urls.push(...order.existingPhotos);
   return urls.filter((u) => typeof u === 'string');
-}
-
-async function deleteRelatedTasks(orderId, supabase) {
-  if (!supabase) return 0;
-  try {
-    const { data } = await supabase.from('suno_tasks').delete().eq('order_id', orderId).select('id');
-    return Array.isArray(data) ? data.length : 0;
-  } catch (err) {
-    console.warn('[cleanup] Erro ao listar suno_tasks do pedido:', err.message);
-    return 0;
-  }
 }
 
 function extractPhotoTimestamp(rawUrl) {
@@ -154,6 +131,39 @@ export async function cleanupStalePhotos(env, { dryRun }) {
   return result;
 }
 
+/**
+ * Pedidos NÃO pagos com mais de 10 dias, os mais antigos primeiro.
+ *
+ * Até 21/12/2026 a consulta trazia os N primeiros pedidos antigos, pagos ou não, e os pagos ficam para
+ * sempre: quando os N primeiros eram todos pagos, a limpeza não achava mais nada para apagar e o
+ * armazenamento só crescia. O filtro de pago agora vai na própria consulta.
+ */
+async function buscarVencidos(supabase, cutoffIso, limite) {
+  const vencidos = [];
+  let desde = null;
+  for (let pagina = 0; pagina < 5 && vencidos.length < limite; pagina += 1) {
+    let q = supabase.from('orders').select('*')
+      .lt('created_at', cutoffIso)
+      .is('deleted_at', null)
+      .is('paid_at', null)
+      .neq('payment_status', 'PAGO')
+      .neq('payment_status', 'PAGAMENTO_APROVADO')
+      .neq('production_status', 'CONFIG')
+      .neq('production_status', 'RASCUNHO')
+      .is('has_video_access', false)
+      .is('has_playback_access', false);
+    if (desde) q = q.gt('created_at', desde);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(limite);
+    if (error) throw error;
+    const linhas = data || [];
+    // Bônus, adicional pago etc. ficam (pedidoProtegido); a página seguinte continua depois deles.
+    vencidos.push(...linhas.filter((r) => !/^(config_|session_)/.test(r.id) && !pedidoProtegido(r)));
+    if (linhas.length < limite) break;
+    desde = linhas[linhas.length - 1].created_at;
+  }
+  return vencidos.slice(0, limite);
+}
+
 export async function runCleanup(env, { dryRun, limite = MAX_ORDERS_PER_RUN }) {
   const cutoffIso = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const result = {
@@ -161,10 +171,8 @@ export async function runCleanup(env, { dryRun, limite = MAX_ORDERS_PER_RUN }) {
     retentionDays: RETENTION_DAYS,
     dryRun,
     found: 0,
-    paidKept: 0,
     consolidated: 0,
     ordersDeleted: 0,
-    tasksDeleted: 0,
     filesDeleted: 0,
     audioFilesDeleted: 0,
     audioBytesDeleted: 0,
@@ -172,90 +180,41 @@ export async function runCleanup(env, { dryRun, limite = MAX_ORDERS_PER_RUN }) {
   };
 
   const supabase = getSupabaseEdge(env);
-  if (!supabase) {
-    return { ...result, error: 'Supabase não inicializado' };
-  }
+  if (!supabase) return { ...result, error: 'Supabase não inicializado' };
 
-  let orders = [];
+  let linhas;
   try {
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .lt('created_at', cutoffIso)
-      .is('deleted_at', null)
-      .limit(limite);
-
-    if (error) throw error;
-    orders = (data || []).map(mapSupabaseOrderToFirestore);
+    linhas = await buscarVencidos(supabase, cutoffIso, limite);
   } catch (err) {
-    console.error('[cleanup] Falha ao listar pedidos antigos:', err.message);
-    return { ...result, error: err?.message || 'consulta_falhou' };
+    console.error('[cleanup] Falha ao listar pedidos antigos:', err?.message);
+    return { ...result, error: 'consulta_falhou' };
   }
+  result.found = linhas.length;
+  if (!linhas.length) return result;
+  if (dryRun) return { ...result, wouldDelete: linhas.length };
 
-  const candidates = [];
-  for (const data of orders) {
-    if (data.id.startsWith('config_') || data.id.startsWith('session_')) continue;
-    if (data.productionStatus === 'CONFIG' || data.productionStatus === 'RASCUNHO') continue;
-    candidates.push({ id: data.id, data, paid: isPaidOrder(data) });
-  }
+  // Primeiro o banco (que recusa quem pagou no meio do caminho), depois os arquivos de quem saiu.
+  const saiu = new Set(await apagarPedidosNaoPagos(supabase, linhas.map((l) => l.id)));
+  const apagados = linhas.filter((l) => saiu.has(l.id)).map(mapSupabaseOrderToFirestore);
+  result.ordersDeleted = apagados.length;
+  result.errors = linhas.length - apagados.length;
 
-  result.found = candidates.length;
-  if (candidates.length === 0) return result;
-
-  const toDelete = candidates.filter((c) => !c.paid);
-  result.paidKept = candidates.length - toDelete.length;
-
-  const toConsolidate = candidates.filter((c) => !c.data.statsConsolidated);
-
-  if (dryRun) {
-    result.consolidated = toConsolidate.length;
-    result.wouldDelete = toDelete.length;
-    result.sample = candidates.slice(0, 5).map((c) => ({
-      id: c.id,
-      createdAt: c.data.createdAt || null,
-      paymentStatus: c.data.paymentStatus || null,
-      acao: c.paid ? 'MANTIDO (pago)' : 'seria apagado',
-      storageFiles: collectStorageUrls(c.data).length,
-    }));
-    return result;
-  }
-
-  if (toConsolidate.length > 0) {
-    const stats = await consolidateOrders(toConsolidate.map((c) => c.data), env);
-    if (stats.error) {
-      console.error('[cleanup] Consolidação falhou; nada será apagado nesta execução.');
-      return { ...result, error: 'consolidacao_falhou', errors: 1 };
-    }
-    result.consolidated = stats.consolidated;
-
-    for (const c of toConsolidate) {
-      await updateOrder(c.id, { statsConsolidated: true }, env)
-        .catch((e) => console.warn(`[cleanup] Erro ao marcar pedido consolidado:`, e.message));
-    }
-  }
-
-  for (const c of toDelete) {
-    try {
-      for (const url of collectStorageUrls(c.data)) {
-        const ok = await deleteStorageFile(url, env);
-        if (ok) result.filesDeleted++;
+  for (let i = 0; i < apagados.length; i += 6) {
+    await Promise.all(apagados.slice(i, i + 6).map(async (o) => {
+      for (const url of collectStorageUrls(o)) {
+        if (await deleteStorageFile(url, env)) result.filesDeleted += 1;
       }
-
-      // As músicas do pedido (audios/<id>/ no R2) iam ficando para sempre depois que o pedido era
-      // apagado: a maior parte do armazenamento era isso (01/12/2026).
-      const audios = await apagarAudiosDoPedido(env?.nsmusic_media, c.id);
+      const audios = await apagarAudiosDoPedido(env?.nsmusic_media, o.id);
       result.audioFilesDeleted += audios.arquivos;
       result.audioBytesDeleted += audios.bytes;
-
-      result.tasksDeleted += await deleteRelatedTasks(c.id, supabase);
-
-      await supabase.from('orders').delete().eq('id', c.id);
-      result.ordersDeleted++;
-    } catch (err) {
-      result.errors++;
-      console.warn(`[cleanup] Erro ao apagar pedido ${c.id}:`, err.message);
-    }
+    }));
   }
 
+  const novos = apagados.filter((o) => !o.statsConsolidated);
+  if (novos.length) {
+    const stats = await consolidateOrders(novos, env);
+    if (stats.error) console.warn('[cleanup] Totais dos pedidos apagados não foram somados.');
+    else result.consolidated = stats.consolidated;
+  }
   return result;
 }

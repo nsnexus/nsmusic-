@@ -505,7 +505,7 @@ export async function POST(req) {
       // pequenos a cada rodada: o cron diário de 40 pedidos não dava conta do movimento (01/12/2026).
       try {
         const { runCleanup } = await import('@/lib/limpezaPedidos');
-        resposta.limpeza = await runCleanup(env, { dryRun: false, limite: 30 });
+        resposta.limpeza = await runCleanup(env, { dryRun: false, limite: 150 });
       } catch (err) {
         console.error('[reconcile] Falha na limpeza de pedidos antigos:', err.message);
         resposta.limpeza = { error: `inesperado: ${err.message}` };
@@ -528,6 +528,19 @@ export async function POST(req) {
       } catch (err) {
         console.error('[reconcile] Falha nos avisos de WhatsApp:', err.message);
         resposta.avisos = { musica: 0, pagamento: 0, error: `inesperado: ${err.message}` };
+      }
+    }
+
+    // Deixa o painel de vendas do Dashboard sempre calculado, para ele abrir na hora.
+    if (fazPagamentos) {
+      try {
+        const { atualizarPainel } = await import('@/lib/painelVendas');
+        const supabase = getSupabaseEdge(env);
+        if (supabase) await atualizarPainel(env, supabase);
+        resposta.painel = Boolean(supabase);
+      } catch (err) {
+        console.warn('[reconcile] Painel de vendas não atualizado:', err?.message);
+        resposta.painel = false;
       }
     }
 

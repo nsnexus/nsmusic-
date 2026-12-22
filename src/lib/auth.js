@@ -9,9 +9,18 @@
 
 import { resolveSupabaseConfig } from './supabase-edge.js';
 
-export async function verifySupabaseToken(token, env = {}) {
+// Conta já conferida, por até 60 s neste isolate. O dashboard faz várias chamadas juntas e cada uma
+// perguntava de novo ao servidor de login, que fica na mesma VPS do banco.
+const VALIDADE_CONFERIDO_MS = 60 * 1000;
+const conferidos = new Map();
+
+/** @returns {Promise<{account: object|null, indisponivel: boolean}>} */
+async function conferirToken(token, env = {}) {
   const { url, anonKey } = resolveSupabaseConfig(env);
-  if (!token || !url || !anonKey) return null;
+  if (!token || !url || !anonKey) return { account: null, indisponivel: false };
+
+  const guardado = conferidos.get(token);
+  if (guardado && guardado.ate > Date.now()) return { account: guardado.account, indisponivel: false };
 
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/auth/v1/user`, {
@@ -20,23 +29,35 @@ export async function verifySupabaseToken(token, env = {}) {
         'apikey': anonKey,
         'Authorization': `Bearer ${token}`
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(12000),
     });
 
-    if (!res.ok) return null;
+    if (!res.ok) return { account: null, indisponivel: res.status >= 500 || res.status === 429 };
     const user = await res.json().catch(() => null);
-    if (!user || !user.id) return null;
+    if (!user || !user.id) return { account: null, indisponivel: false };
 
-    return {
+    const account = {
       uid: user.id,
       email: user.email || null,
       emailVerified: Boolean(user.email_confirmed_at),
       isAdminClaim: user.app_metadata?.role === 'admin',
     };
+    if (conferidos.size > 200) conferidos.clear();
+    conferidos.set(token, { account, ate: Date.now() + VALIDADE_CONFERIDO_MS });
+    return { account, indisponivel: false };
   } catch (err) {
     console.warn('[auth] Falha ao verificar token Supabase:', err.message);
-    return null;
+    return { account: null, indisponivel: true };
   }
+}
+
+export async function verifySupabaseToken(token, env = {}) {
+  return (await conferirToken(token, env)).account;
+}
+
+/** Só para testes. */
+export function esquecerTokensConferidos() {
+  conferidos.clear();
 }
 
 function getAdminEmails(env = {}) {
@@ -79,7 +100,10 @@ export async function requireAdmin(req, env = {}) {
     return { ok: false, status: 401, error: 'Token de autenticação ausente.' };
   }
 
-  const account = await verifySupabaseToken(idToken, env);
+  const { account, indisponivel } = await conferirToken(idToken, env);
+
+  // Login fora do ar não é sessão vencida: 503 faz o painel tentar de novo em vez de deslogar.
+  if (indisponivel) return { ok: false, status: 503, error: 'O servidor está lento agora. Tente de novo em instantes.' };
 
   if (!account) {
     return { ok: false, status: 401, error: 'Token de autenticação inválido ou expirado.' };

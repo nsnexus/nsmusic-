@@ -130,9 +130,10 @@ export default function AdminDashboard() {
   const [generationTypeFilter, setGenerationTypeFilter] = useState(() => getSavedAdminFilter('generationTypeFilter', 'MAIN')); // 'MAIN' | 'BONUS' | 'ALL'
   const [sortBy, setSortBy] = useState(() => getSavedAdminFilter('sortBy', 'createdAt_desc')); // 'createdAt_desc'|'createdAt_asc'|'paidAt_desc'|'paidAt_asc'
 
-  // Paginação — carrega 500 de início para cobrir o histórico típico do admin.
-  const PAGE_SIZE = 200;
-  const [pageSize, setPageSize] = useState(500);
+  // Paginação — 500 pedidos de uma vez (com letra e extras) pesavam vários MB e a tela não abria.
+  const PAGE_SIZE = 100;
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [erroPedidos, setErroPedidos] = useState('');
   const [loadAll, setLoadAll] = useState(false);
 
   // Helper de chave de cache
@@ -141,12 +142,12 @@ export default function AdminDashboard() {
 
   // Inicializa com cache se disponível (carregamento instantâneo em 0ms ao voltar do pedido)
   const [orders, setOrders] = useState(() => {
-    const initialKey = `${getSavedAdminFilter('dateFrom', '')}_${getSavedAdminFilter('dateTo', '')}_${getSavedAdminFilter('searchQuery', '')}_${getSavedAdminFilter('generationTypeFilter', 'MAIN')}_500_false`;
+    const initialKey = `${getSavedAdminFilter('dateFrom', '')}_${getSavedAdminFilter('dateTo', '')}_${getSavedAdminFilter('searchQuery', '')}_${getSavedAdminFilter('generationTypeFilter', 'MAIN')}_${PAGE_SIZE}_false`;
     const cached = getCachedOrders(initialKey);
     return Array.isArray(cached) ? cached : [];
   });
   const [loadingOrders, setLoadingOrders] = useState(() => {
-    const initialKey = `${getSavedAdminFilter('dateFrom', '')}_${getSavedAdminFilter('dateTo', '')}_${getSavedAdminFilter('searchQuery', '')}_${getSavedAdminFilter('generationTypeFilter', 'MAIN')}_500_false`;
+    const initialKey = `${getSavedAdminFilter('dateFrom', '')}_${getSavedAdminFilter('dateTo', '')}_${getSavedAdminFilter('searchQuery', '')}_${getSavedAdminFilter('generationTypeFilter', 'MAIN')}_${PAGE_SIZE}_false`;
     const cached = getCachedOrders(initialKey);
     return !Array.isArray(cached);
   });
@@ -305,6 +306,9 @@ export default function AdminDashboard() {
 
     let cancelado = false;
 
+    let tentativa = 0;
+    let proximaTentativa = null;
+
     const carregar = async () => {
       const currentCacheKey = buildCacheKey();
       const cached = getCachedOrders(currentCacheKey);
@@ -333,7 +337,8 @@ export default function AdminDashboard() {
           params.set('limit', String(loadAll ? 1000 : pageSize + 1));
 
           let res = await fetch(`/api/admin/orders?${params.toString()}`, {
-            headers: { Authorization: `Bearer ${token}` }
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(30000)
           });
 
           // Se a sessão expirou (401), força renovação automática do token e repete
@@ -344,7 +349,7 @@ export default function AdminDashboard() {
               res = await fetch(`/api/admin/orders?${params.toString()}`, {
                 headers: { Authorization: `Bearer ${freshToken}` }
               });
-            } else {
+            } else if (!auth.currentUser) {
               console.warn('[Admin] Sessão expirada definitivamente. Redirecionando para login...');
               await signOut(auth);
               router.push('/admin/login');
@@ -364,6 +369,7 @@ export default function AdminDashboard() {
               setLoadingOrders(false);
               setIsRefreshing(false);
               setLoadingMore(false);
+              setErroPedidos('');
               return;
             }
           }
@@ -373,6 +379,14 @@ export default function AdminDashboard() {
       }
 
       if (!cancelado) {
+        // Falhou: tenta sozinho mais 3 vezes antes de parar.
+        tentativa += 1;
+        const vaiTentar = tentativa <= 3;
+        setErroPedidos(vaiTentar ? 'O servidor está lento. Tentando de novo…' : 'Não consegui carregar os pedidos agora.');
+        if (vaiTentar) {
+          proximaTentativa = setTimeout(carregar, tentativa * 3000);
+          return;
+        }
         setLoadingOrders(false);
         setIsRefreshing(false);
         setLoadingMore(false);
@@ -383,6 +397,7 @@ export default function AdminDashboard() {
 
     return () => {
       cancelado = true;
+      clearTimeout(proximaTentativa);
     };
   }, [user, loadAll, pageSize, dateFrom, dateTo, debouncedSearch, generationTypeFilter, reloadTrigger]);
 
@@ -2405,6 +2420,12 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
+                {erroPedidos ? (
+                  <div role="alert" style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: '#fef2f2', color: '#b91c1c', fontSize: '0.88rem', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {erroPedidos}
+                    <button type="button" onClick={() => setReloadTrigger((n) => n + 1)} style={{ border: '1px solid #fecaca', background: '#fff', borderRadius: 8, padding: '6px 10px', color: '#b91c1c', fontWeight: 700, cursor: 'pointer' }}>Tentar agora</button>
+                  </div>
+                ) : null}
                 {loadingOrders ? (
                   <div style={styles.loadingOrders}>
                     <div style={styles.spinner} />
