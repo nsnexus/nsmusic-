@@ -29,6 +29,7 @@ vi.mock('@/lib/orderLookup.js', () => ({
 vi.mock('@/lib/whatsappAgent.js', () => ({
   isAgentPausedForPhone: async () => pausado,
   pauseAgentForPhone: async () => { pausado = true; },
+  resumeAgentForPhone: async () => { pausado = false; },
 }));
 vi.mock('@/lib/ajustePago.js', () => ({
   conferirAjustesPendentes: async () => ({ pagos: [], pendentes: [], erro: false }),
@@ -45,7 +46,8 @@ vi.mock('@/lib/supabase-edge.js', () => ({
   }),
 }));
 
-const { tipoDeMidia, lerPayloadAutoResponder, processarAutoResponder } = await import('@/lib/autoresponderHandler.js');
+const { assinaturaAudio } = await import('@/lib/assinaturaAudio.js');
+const { situacaoDoAjuste, tipoDeMidia, lerPayloadAutoResponder, processarAutoResponder } = await import('@/lib/autoresponderHandler.js');
 
 beforeEach(() => {
   estado = {};
@@ -80,23 +82,65 @@ describe('AutoResponder for WA handler', () => {
     expect(r.replies[0].message).toContain('NS Music');
   });
 
-  it('devolve links diretos quando cliente manda código do pedido', async () => {
-    const r = await processarAutoResponder({ query: { sender: '+5511999990000', message: 'meu pedido é NS-AUTO1' } });
-    expect(r.replies).toHaveLength(1);
-    expect(r.replies[0].message).toContain('https://dl/1');
-    expect(r.replies[0].message).toContain('https://nsmusic.ia.br/entrega?orderId=ord1');
+  const q = (message, sender = '+5511999990000') => processarAutoResponder({ query: { sender, message } });
+  const dizer = async (...a) => (await q(...a)).replies[0]?.message;
+
+  it('oi mostra o menu uma vez; "menu" mostra de novo', async () => {
+    const t = await dizer('Oi');
+    expect(t).toContain('Oi, Ana!');
+    expect(t).toMatch(/\*2\* - Já pedi o ajuste/);
+    expect((await q('boa tarde')).replies).toEqual([]);
+    expect(await dizer('menu')).toContain('*6*');
   });
 
-  it('contato salvo com nome: aceita o telefone que o próprio robô pediu', async () => {
-    const enviar = async (message) => (await processarAutoResponder({ query: { sender: 'Ana Cliente', message } })).replies[0]?.message;
-    expect(await enviar('oi')).toContain('número de WhatsApp');
-    expect(await enviar('11 98888-7777')).toContain('https://dl/1');
-    expect(await enviar('11 90000-0000')).toContain('Não achei');
-    expect(await enviar('🎤 Mensagem de voz (0:12)')).toContain('não consigo ouvir');
+  it('1: ajuste vai para o suporte do site, no pedido certo', async () => {
+    expect(await dizer('1')).toContain('https://nsmusic.ia.br/suporte?pedido=ord1');
+  });
+
+  it('pedir ajuste escrevendo também vai para o site (nada é regravado aqui)', async () => {
+    suporteResposta = { atendido: true, opcao: 'ajuste' };
+    expect(await dizer('troca o nome João por José na letra')).toContain('/suporte?pedido=ord1');
+  });
+
+  it('3: músicas ficam para o dono mandar, o robô pausa e "menu" religa', async () => {
+    const t = await dizer('3');
+    expect(t).toContain('vou te mandar suas músicas');
+    expect(t).not.toContain('https://dl');
+    expect(pausado).toBe(true);
+    expect((await q('e aí')).replies).toEqual([]);
+    expect(await dizer('menu')).toContain('*1*');
+    expect(pausado).toBe(false);
+  });
+
+  it('código do pedido sozinho mostra o menu daquele pedido', async () => {
+    expect(await dizer('meu pedido é NS-AUTO1')).toContain('*3*');
+    expect(estado.pedidoId).toBe('ord1');
+  });
+
+  it('contato salvo com nome: pede o pedido, aceita o telefone e segue a opção escolhida', async () => {
+    expect(await dizer('3', 'Ana Cliente')).toContain('número de WhatsApp');
+    expect(await dizer('11 90000-0000', 'Ana Cliente')).toContain('Ainda não achei');
+    expect(await dizer('11 98888-7777', 'Ana Cliente')).toContain('vou te mandar suas músicas');
+    expect((await q('ok?', 'Ana Cliente')).replies).toEqual([]);
+  });
+
+  it('áudio: pede para escrever', async () => {
+    expect(await dizer('🎤 Mensagem de voz (0:12)')).toContain('não consigo ouvir');
+  });
+
+  it('2: responde a situação real do ajuste', async () => {
+    const agora = Date.parse('2026-12-22T15:00:00Z');
+    const com = (a) => [{ ...pedidoPago, ajustesAplicados: [{ ok: true, pagoEm: '2026-12-22T14:55:00Z', assinaturaAntes: assinaturaAudio(pedidoPago), ...a }] }];
+    expect((await situacaoDoAjuste(com({}), {}, agora)).situacao).toBe('gravando');
+    expect((await situacaoDoAjuste(com({ pagoEm: '2026-12-22T13:00:00Z' }), {}, agora)).situacao).toBe('parado');
+    expect((await situacaoDoAjuste(com({ ok: false }), {}, agora)).situacao).toBe('parado');
+    expect((await situacaoDoAjuste(com({ assinaturaAntes: 'outra' }), {}, agora)).situacao).toBe('pronto');
+    expect((await situacaoDoAjuste([pedidoPago], {}, agora)).situacao).toBe('nenhum');
+    expect(await dizer('já pedi o ajuste mas não foi ajustado')).toContain('Não achei nenhum ajuste pago');
+    expect(estado.aguardando).toBe('comprovante_ajuste');
   });
 
   it('comprovante: foto depois do pedido de comprovante passa para gente e pausa o robô', async () => {
-    const q = (message) => processarAutoResponder({ query: { sender: '+5511999990000', message } });
     suporteResposta = { atendido: true, pedirComprovante: true, resposta: 'Me manda o comprovante' };
     await q('já paguei');
     expect(estado.aguardando).toBe('comprovante');
