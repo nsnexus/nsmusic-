@@ -32,7 +32,8 @@ export function isValidE2eIdFormat(e2eId) {
 const SYSTEM_PROMPT =
   'Você extrai dados de comprovantes de pagamento Pix brasileiros. ' +
   'Responda SOMENTE com um JSON no formato exato ' +
-  '{"valor": number|null, "e2eId": string|null, "dataHora": string|null, "recebedor": string|null}. ' +
+  '{"valor": number|null, "e2eId": string|null, "dataHora": string|null, "recebedor": string|null, "identificador": string|null}. ' +
+  'identificador: o campo "Identificador" / "Identificador da cobrança" / "txid", se aparecer (26 a 35 letras e números, pode vir quebrado em duas linhas); copie sem espaços. ' +
   'valor: quantia paga em reais, como número (ex: 9.99). ' +
   'e2eId: o ID da transação / identificador Pix / "ID Fim a Fim" / "E2E ID" — geralmente começa ' +
   'com a letra E seguida de 31 dígitos/letras, total 32 caracteres. Copie exatamente como aparece, ' +
@@ -91,6 +92,7 @@ async function callOpenAiJson(userContent, env) {
     e2eId: typeof parsed.e2eId === 'string' ? parsed.e2eId.trim() : null,
     dataHora: typeof parsed.dataHora === 'string' ? parsed.dataHora : null,
     recebedor: typeof parsed.recebedor === 'string' ? parsed.recebedor : null,
+    identificador: typeof parsed.identificador === 'string' ? parsed.identificador.replace(/\s+/g, '') : null,
   };
 }
 

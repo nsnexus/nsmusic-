@@ -19,6 +19,7 @@ import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from
 import { getSupabaseEdge } from './supabase-edge.js';
 import { dormir, entre, variar } from './humanizar.js';
 import { numeroDoDono } from './ownerPhone.js';
+import { conferirAjustesPendentes } from './ajustePago.js';
 import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
 import { enviarEmEtapas } from './envioEmEtapas.js';
 import { conferirPagamento } from './agentTools.js';
@@ -498,6 +499,82 @@ async function receberComprovante({ telefone, chipId, dados }, pedido, env) {
   return foi ? 'comprovante_para_o_dono' : 'comprovante_para_o_dono_sem_imagem';
 }
 
+// ---------- Ajuste pago (pedido já pago, Pix novo do ajuste) ----------
+// 22/12/2026: "Paguei o ajuste e ainda não começou" recebia as músicas, e o comprovante que vinha
+// depois era tratado como foto para o vídeo ("Que fotos lindas!").
+
+export const AJUSTE_PAGO = /paguei[^.!?\n]{0,20}ajuste|ajuste[^.!?\n]{0,30}(paguei|foi pago|j[áa] pago)/i;
+
+// Banco e leitura da imagem trocam O por 0 e I por 1.
+const normalizarTxid = (t) => String(t || '').toUpperCase().replace(/O/g, '0').replace(/I/g, '1');
+
+function ajusteDoComprovante(pedido, lido) {
+  const id = normalizarTxid(lido?.identificador);
+  if (!id) return null;
+  const aplicados = pedido.ajustesAplicados || pedido.extras?.ajustesAplicados;
+  return (Array.isArray(aplicados) ? aplicados : []).find((a) => normalizarTxid(a?.txid) === id) || null;
+}
+
+const gravandoAjuste = (pedido) => `Confirmei o pagamento do ajuste! 🎉 A versão nova está sendo gravada, leva uns 5 minutinhos. Ela aparece aqui:\n${montarLinksDaMusica(pedido).linkEntrega}`;
+
+/** O cliente diz que pagou o ajuste: confere no banco antes de responder. */
+async function atenderAjustePago(telefone, pedido, env) {
+  const supabase = getSupabaseEdge(env);
+  const conf = await conferirAjustesPendentes(pedido, env).catch(() => ({ pagos: [], pendentes: [], erro: true }));
+  if (conf.pagos.length) {
+    await responder(telefone, gravandoAjuste(pedido), env);
+    await gravarConversa(supabase, telefone, { pedidoId: pedido.id });
+    return 'ajuste_confirmado';
+  }
+  await responder(telefone, conf.pendentes.length
+    ? 'Conferi agora no banco e o pagamento desse ajuste ainda não apareceu. 😕 Me manda o *comprovante* aqui que eu confiro.'
+    : 'Vou conferir esse ajuste pra você. 🙏 Me manda o *comprovante* aqui?', env);
+  await gravarConversa(supabase, telefone, { pedidoId: pedido.id, aguardando: 'comprovante_ajuste', em: new Date().toISOString() });
+  return 'ajuste_pediu_comprovante';
+}
+
+/** Comprovante de um pedido que já está pago: ajuste confirmado, ajuste antigo, ou o dono confere. */
+async function receberComprovanteDePago({ telefone, chipId, midia, lido, conversa }, pedido, env, evoBase) {
+  const supabase = getSupabaseEdge(env);
+  const link = montarLinksDaMusica(pedido).linkEntrega;
+  const conf = await conferirAjustesPendentes(pedido, env).catch(() => ({ pagos: [], pendentes: [], erro: true }));
+  if (conf.pagos.length) {
+    await responder(telefone, gravandoAjuste(pedido), env);
+    return 'ajuste_confirmado';
+  }
+
+  const antigo = ajusteDoComprovante(pedido, lido);
+  if (antigo?.ok) {
+    await responder(telefone, `Esse comprovante é do ajuste que já foi confirmado, e a versão nova já está na sua página: 🎶\n${link}${conf.pendentes.length ? '\n\nO Pix da *nova* mudança ainda não apareceu aqui. Se você já pagou esse também, me manda o comprovante dele.' : ''}`, env);
+    await gravarConversa(supabase, telefone, { pedidoId: pedido.id, aguardando: 'comprovante_ajuste', em: new Date().toISOString() });
+    return 'ajuste_comprovante_antigo';
+  }
+
+  if (!conf.pendentes.length && conversa?.aguardando !== 'comprovante_ajuste') {
+    await responder(telefone, `Recebi o comprovante! O pagamento da sua música já está confirmado ✅\n${link}\n\nSe for de outra coisa (vídeo, ajuste), me conta que eu vejo.`, env);
+    return 'comprovante_ja_pago';
+  }
+
+  const codigo = pedido.orderNumber || pedido.id;
+  const chave = `comprovante_ajuste_${pedido.id}`;
+  const jaEnviado = await lerChave(supabase, chave);
+  if (jaEnviado && Date.now() - Date.parse(jaEnviado.em || '') < 30 * 60 * 1000) {
+    await responder(telefone, 'Já recebi seu comprovante e ele tá em conferência. 🙏', env);
+    return 'comprovante_ja_em_conferencia';
+  }
+  const agora = new Date().toISOString();
+  await supabase?.from('config').upsert({ chave, valor: { em: agora }, updated_at: agora });
+
+  const dono = numeroDoDono(env);
+  const alerta = `💰 *Comprovante de AJUSTE pra conferir*\n\nPedido: ${codigo}\nCliente: ${pedido.customerName || '—'} · +${telefoneCanonico(telefone)}\n${typeof lido?.valor === 'number' ? `Valor no comprovante: ${reais(lido.valor)}\n` : ''}\nA Efí não mostra pagamento de ajuste em aberto. Se o dinheiro caiu, faça o ajuste pelo painel.`;
+  const pdf = midia.mimetype === 'application/pdf';
+  await enviarPeloChipId(env, chipId, dono, { midia: { tipo: pdf ? 'documento' : 'imagem', url: midia.base64, mimetype: midia.mimetype, fileName: pdf ? `comprovante-${codigo}.pdf` : `comprovante-${codigo}.jpg` } }, { evoBase });
+  const t = await enviarPeloChipId(env, chipId, dono, { texto: alerta }, { evoBase });
+  if (!t.success) await sendWhatsAppTextMessage(dono, alerta, env).catch(() => null);
+  await responder(telefone, 'Recebi seu comprovante! 🙏 O banco ainda não mostrou esse pagamento, então passei pra conferência.', env);
+  return 'ajuste_comprovante_para_o_dono';
+}
+
 /**
  * Responde uma mensagem que o cliente mandou para um chip da frota.
  * @returns {Promise<string>} o que foi feito (para log e para o teste).
@@ -555,6 +632,14 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
       if (pendente && !ehSaudacaoOuMenu(pendente)) return atenderMensagemNoChip({ telefone, texto: pendente }, env);
       return mostrarMenu(telefone, achado, supabase, env);
     }
+  }
+
+  // "Paguei o ajuste e ainda não começou" (botão do chat de suporte ou escrito).
+  if (AJUSTE_PAGO.test(texto)) {
+    const ref = referenciaDePedido(texto);
+    const pedido = (ref ? await findOrderByIdOrNumber(ref, env).catch(() => null) : null)
+      || await pedidoDaConversa(conversa, telefone, env);
+    if (pedido && pedidoPago(pedido)) return atenderAjustePago(telefone, pedido, env);
   }
 
   // Veio do botão "Falar com atendente" do chat do site. Só a mensagem pronta: mostra o menu sobre
@@ -735,6 +820,18 @@ export async function atenderFotoNoChip({ telefone, chipId = '', dados = null },
   if (!pedido) return atenderMensagemNoChip({ telefone, texto: 'enviei o comprovante, já paguei' }, env);
   // Pedido sem pagamento: é o comprovante do Pix.
   if (!pedidoPago(pedido)) return receberComprovante({ telefone, chipId, dados }, pedido, env);
+  // Pedido pago: antes de tratar como foto do vídeo, vê se é um comprovante (ajuste, por exemplo).
+  const evoBase = await getEvolutionConfig(env);
+  const midia = await baixarMidiaRecebida(env, chipId, dados, { evoBase }).catch(() => null);
+  const lido = midia ? await extractReceiptData(midia.base64, midia.mimetype, env).catch(() => null) : null;
+  if (lido && (typeof lido.valor === 'number' || lido.e2eId || lido.identificador)) {
+    return receberComprovanteDePago({ telefone, chipId, midia, lido, conversa }, pedido, env, evoBase);
+  }
+  // Esperando o comprovante do ajuste e a imagem não abriu: não responde como se fosse foto.
+  if (!lido && conversa?.aguardando === 'comprovante_ajuste') {
+    await responder(telefone, 'Não consegui abrir o comprovante. 😕 Me manda ele de novo?', env);
+    return 'ajuste_comprovante_ilegivel';
+  }
   const link = montarLinksDaMusica(pedido).linkEntrega;
   const liberado = Boolean(pedido.hasVideoAccess || pedido.videoAddonPaid);
   await responder(telefone, liberado
