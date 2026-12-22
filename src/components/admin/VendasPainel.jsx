@@ -92,7 +92,7 @@ export default function VendasPainel() {
         <div style={s.topo}>
           <h2 style={s.titulo}>Hoje</h2>
           <button type="button" onClick={() => carregar(true)} disabled={carregando} style={s.botao}>
-            {carregando || dados.atualizando ? 'Atualizando…' : `Atualizado às ${hora(dados.atualizadoEm)} · Atualizar`}
+            {carregando || dados.atualizando ? `Atualizando… (${hora(dados.atualizadoEm)})` : `Atualizado às ${hora(dados.atualizadoEm)} · Atualizar`}
           </button>
         </div>
         {erro ? <p role="alert" style={s.erroPequeno}>{erro}{dados.desatualizado ? '' : ' Mostrando os últimos números carregados.'}</p> : null}
@@ -160,12 +160,12 @@ const s = {
   card: { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 'clamp(16px, 4vw, 24px)' },
   topo: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
   titulo: { margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0f172a' },
-  grade: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginTop: 14 },
-  numero: { border: '1px solid #e2e8f0', borderRadius: 12, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 4 },
+  grade: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(168px, 1fr))', gap: 10, marginTop: 14 },
+  numero: { border: '1px solid #e2e8f0', borderRadius: 12, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, overflow: 'hidden' },
   numeroDestaque: { background: '#f8fafc' },
   rotulo: { fontSize: '0.8rem', fontWeight: 700, color: '#64748b' },
-  valor: { fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
-  valorDestaque: { fontSize: '1.5rem' },
+  valor: { fontSize: 'clamp(0.98rem, 1.2vw, 1.15rem)', fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
+  valorDestaque: { fontSize: 'clamp(1.1rem, 1.45vw, 1.38rem)' },
   nota: { margin: '12px 0 0', fontSize: '0.85rem', color: '#64748b' },
   botao: { border: '1px solid #cbd5e1', background: '#fff', borderRadius: 10, padding: '8px 12px', fontSize: '0.82rem', fontWeight: 700, color: '#334155', cursor: 'pointer' },
   carregando: { margin: 0, color: '#64748b' },

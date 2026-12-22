@@ -6,14 +6,32 @@
 // limite da Cloudflare e o painel mostrava a última linha guardada, de horas antes (ex.: 14 vendas
 // às 16h). Aqui os dias recentes são contados só com pedidos PAGOS (índice de paid_at) e os dias
 // fechados vêm da tabela. Mesmo valor por pedido do resto do painel: calcularFaturamentoPedido.
-import { COLUNAS_LEVES_RELATORIO, mapearPedidoRelatorio, remontarExtras } from './pedidosRelatorio';
+import { mapearPedidoRelatorio } from './pedidosRelatorio';
 import { calcularFaturamentoPedido } from './trafficSource';
 import { paraRelogioSp, diaSp } from './relogioSp';
 import { inicioDiaUtc, somarDias } from './metricasDiarias';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const PAGINA = 1000;
-const MAX_PAGINAS = 40; // 40 mil pedidos pagos no mês: muito acima do movimento atual.
+const PAGINA = 500;
+const MAX_PAGINAS = 80; // 40 mil pedidos pagos no mês: muito acima do movimento atual.
+
+// Projeção mínima para faturamento/vendas: omite UTMs, cliques, WhatsApp, áudio e produção
+// que deixavam cada página em 50 extrações JSONB e estouravam o timeout de 8 s do Postgres.
+const CAMPOS_EXTRAS_VENDAS = [
+  'isSecondGeneration', 'origem', 'paidSku', 'parentOrderId', 'paidAmount', 'paymentIntentSku',
+  'videoAddonPaid', 'videoPaidAt', 'videoPaidAmount', 'videoPaymentId',
+  'cartaAddonPaid', 'cartaPaidAt', 'cartaPaidAmount', 'cartaPaymentId',
+  'retrospectivaAddonPaid', 'retrospectivaPaidAt', 'retrospectivaPaidAmount', 'retrospectivaPaymentId',
+  'playbackAddonPaid', 'playbackPaidAt', 'playbackPaidAmount', 'playbackPaymentId',
+  'karaokeAddonPaid', 'karaokePaidAt', 'karaokePaidAmount', 'karaokePaymentId',
+  'paymentId', 'paymentIntentId', 'paymentMethod', 'paymentGateway', 'stripeSessionId',
+  'customVoicePaymentId', 'secondSongPaymentId', 'country', 'currency', 'usPackageSku',
+];
+const COLUNAS_LEVES_VENDAS = [
+  'id', 'order_number', 'payment_status', 'paid_at', 'created_at',
+  'has_video_access', 'has_carta_access', 'has_playback_access', 'has_retrospectiva_access', 'has_karaoke_access',
+  ...CAMPOS_EXTRAS_VENDAS.map((k) => `x_${k}:extras->${k}`),
+].join(',');
 
 async function buscarTudo(montar) {
   const out = [];
@@ -27,6 +45,27 @@ async function buscarTudo(montar) {
     if (data.length < PAGINA) break;
   }
   return out;
+}
+
+function remontarPedidoVendas(row) {
+  const extras = (row.extras && typeof row.extras === 'object') ? { ...row.extras } : {};
+  for (const k of CAMPOS_EXTRAS_VENDAS) {
+    const v = row[`x_${k}`];
+    if (v !== undefined && v !== null) extras[k] = v;
+  }
+  const mapped = mapearPedidoRelatorio({ ...row, extras });
+  return {
+    ...mapped,
+    paymentId: extras.paymentId ?? mapped.paymentId ?? null,
+    paymentIntentId: extras.paymentIntentId ?? mapped.paymentIntentId ?? null,
+    paymentMethod: extras.paymentMethod ?? mapped.paymentMethod ?? null,
+    paymentGateway: extras.paymentGateway ?? mapped.paymentGateway ?? null,
+    stripeSessionId: extras.stripeSessionId ?? mapped.stripeSessionId ?? null,
+    secondSongPaymentId: extras.secondSongPaymentId ?? mapped.secondSongPaymentId ?? null,
+    country: extras.country ?? mapped.country ?? null,
+    currency: extras.currency ?? mapped.currency ?? null,
+    usPackageSku: extras.usPackageSku ?? mapped.usPackageSku ?? null,
+  };
 }
 
 const CAMPOS_DATA_PAGAMENTO = ['paidAt', 'videoPaidAt', 'cartaPaidAt', 'retrospectivaPaidAt', 'playbackPaidAt', 'karaokePaidAt', 'createdAt'];
@@ -67,12 +106,12 @@ export async function buscarPedidosDoIntervalo(supabase, de, ate) {
   const desdeAddon = inicioDiaUtc(somarDias(de, -12));
 
   const [pagos, comAddon] = await Promise.all([
-    buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_RELATORIO)
+    buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_VENDAS)
       .is('deleted_at', null)
       .in('payment_status', ['PAGO', 'PAGAMENTO_APROVADO'])
       .gte('paid_at', inicio).lt('paid_at', fim)
       .order('paid_at', { ascending: true }).order('id', { ascending: true })),
-    buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_RELATORIO)
+    buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_VENDAS)
       .is('deleted_at', null)
       .gte('created_at', desdeAddon).lt('created_at', fim)
       // Adicional pago no período mexeu no pedido no período (updateOrder grava updated_at). Sem isto
@@ -83,7 +122,7 @@ export async function buscarPedidosDoIntervalo(supabase, de, ate) {
   ]);
   const porId = new Map();
   for (const row of [...pagos, ...comAddon]) porId.set(row.id, row);
-  return [...porId.values()].map((row) => paraRelogioSp(mapearPedidoRelatorio(remontarExtras(row))));
+  return [...porId.values()].map((row) => paraRelogioSp(remontarPedidoVendas(row)));
 }
 
 // Dias FECHADOS do painel: contados uma vez, com a MESMA conta de hoje/ontem (pedidos pagos pelo
@@ -160,9 +199,15 @@ export async function calcularVendas(supabase, agora = new Date(), { maxDiasFech
   };
   const [guardadas, fechados] = await Promise.all([lerTabela(), lerDiasFechados(supabase)]);
 
-  // Hoje e ontem ao vivo (uma consulta só, os dois dias juntos).
+  // Hoje e ontem em consultas separadas: evita offset=2000/3000 e timeout nos dias de pico.
   const aoVivo = [ontem, hoje];
-  const pedidos = await buscarPedidosDoIntervalo(supabase, ontem, hoje);
+  const [pedidosOntem, pedidosHoje] = await Promise.all([
+    buscarPedidosDoIntervalo(supabase, ontem, ontem),
+    buscarPedidosDoIntervalo(supabase, hoje, hoje),
+  ]);
+  const pedidosMap = new Map();
+  for (const p of [...pedidosOntem, ...pedidosHoje]) pedidosMap.set(p.id, p);
+  const pedidos = [...pedidosMap.values()];
   const calculadoAoVivo = {};
   for (const m of new Set(aoVivo.map((d) => d.slice(0, 7)))) Object.assign(calculadoAoVivo, somarPorDia(pedidos, m));
 
