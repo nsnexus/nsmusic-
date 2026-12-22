@@ -224,7 +224,8 @@ async function reservarExecucao(txid, env) {
     .from('order_payment_intents')
     .eq('txid', txid)
     .eq('provider', PROVEDOR_LIVRE)
-    .update({ provider: PROVEDOR_APLICADO });
+    .update({ provider: PROVEDOR_APLICADO })
+    .select('txid');
   if (error) {
     console.warn('[ajustePago] Falha ao reservar a execução do ajuste:', error.message);
     return false;

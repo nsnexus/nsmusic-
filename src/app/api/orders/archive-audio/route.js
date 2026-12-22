@@ -53,7 +53,7 @@ async function runArchive(env, { dryRun, incluirNaoPagos = false }) {
   try {
     const { data, error } = await supabase
       .from('orders')
-      .select('*')
+      .select('id, order_number, payment_status, paid_at, audio_url, audio_files, audio_archived_at')
       .eq('production_status', 'AUDIO_GERADO')
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
@@ -168,7 +168,7 @@ async function runRepairXing(env, { dryRun, targetOrderId = '' }) {
   try {
     let query = supabase
       .from('orders')
-      .select('*')
+      .select('id, order_number, payment_status, audio_url, audio_files, audio_ids, audio_xing_repaired_at:extras->>audioXingRepairedAt')
       .is('deleted_at', null);
 
     if (targetOrderId) {
@@ -182,7 +182,10 @@ async function runRepairXing(env, { dryRun, targetOrderId = '' }) {
 
     const { data, error } = await query;
     if (error) throw error;
-    orders = (data || []).map(mapSupabaseOrderToFirestore);
+    orders = (data || []).map((row) => ({
+      ...mapSupabaseOrderToFirestore(row),
+      audioXingRepairedAt: row.audio_xing_repaired_at || null,
+    }));
   } catch (err) {
     return { ...result, error: `consulta_falhou: ${err?.message}` };
   }

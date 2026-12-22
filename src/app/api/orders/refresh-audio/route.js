@@ -117,13 +117,16 @@ async function runRefresh(env, { dryRun }) {
   try {
     const { data, error } = await supabase
       .from('orders')
-      .select('*')
+      .select('id, order_number, created_at, audio_url, audio_files, audio_ids, suno_task_id, audio_archived_at, audio_refreshed_at, audio_refresh_failed, audio_refresh_checked_at:extras->>audioRefreshCheckedAt')
       .eq('production_status', 'AUDIO_GERADO')
       .is('deleted_at', null)
       .limit(SCAN_LIMIT);
 
     if (error) throw error;
-    orders = (data || []).map(mapSupabaseOrderToFirestore);
+    orders = (data || []).map((row) => ({
+      ...mapSupabaseOrderToFirestore(row),
+      audioRefreshCheckedAt: row.audio_refresh_checked_at || null,
+    }));
   } catch (err) {
     return { ...result, error: `consulta_falhou: ${err?.message}` };
   }

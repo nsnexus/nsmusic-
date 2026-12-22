@@ -167,7 +167,8 @@ export async function resetCustomerVoice(phone, env = {}) {
     const { data, error } = await supabase
       .from('customer_voices')
       .in('phone', variantes)
-      .update({ status: 'redefinido', voice_id: '', voice_recording_id: null, updated_at: nowIso });
+      .update({ status: 'redefinido', voice_id: '', voice_recording_id: null, updated_at: nowIso })
+      .select('id');
     if (error) falhas.push(`customer_voices: ${error.message || error.code || 'erro'}`);
     else afetados += (data || []).length;
   } catch (e) {

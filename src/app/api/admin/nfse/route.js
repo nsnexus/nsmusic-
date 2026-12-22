@@ -88,7 +88,8 @@ export async function POST(req) {
   if (acao === 'tentar_novamente') {
     // Só nota com erro volta para a fila. O emissor confere na Receita antes de reenviar.
     const { data, error } = await supabase.from('notas_fiscais').eq('id', id).eq('status', 'ERRO')
-      .update({ status: 'PENDENTE', proxima_tentativa_em: null, tentativas: 0, updated_at: new Date().toISOString() });
+      .update({ status: 'PENDENTE', proxima_tentativa_em: null, tentativas: 0, updated_at: new Date().toISOString() })
+      .select('id');
     if (error) return NextResponse.json({ error: 'Não consegui recolocar a nota na fila.' }, { status: 500 });
     if (Array.isArray(data) && data.length === 0) return NextResponse.json({ error: 'Só notas com erro podem ser reenviadas.' }, { status: 409 });
     return NextResponse.json({ ok: true });
@@ -97,7 +98,8 @@ export async function POST(req) {
   if (acao === 'ignorar') {
     // Para venda que não deve ter nota (teste, cortesia). Nunca vale para nota já emitida.
     const { data, error } = await supabase.from('notas_fiscais').eq('id', id).in('status', ['ERRO', 'PENDENTE'])
-      .update({ status: 'IGNORADA', updated_at: new Date().toISOString() });
+      .update({ status: 'IGNORADA', updated_at: new Date().toISOString() })
+      .select('id');
     if (error) return NextResponse.json({ error: 'Não consegui marcar a nota.' }, { status: 500 });
     if (Array.isArray(data) && data.length === 0) return NextResponse.json({ error: 'Só notas pendentes ou com erro podem ser ignoradas.' }, { status: 409 });
     return NextResponse.json({ ok: true });

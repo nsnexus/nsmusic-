@@ -30,7 +30,7 @@ function criarMock({ voices = [], config = [], orders = [], erroUpdate = null })
         is(c, v) { q.filtros.push((r) => (v === null ? r[c] == null : r[c] === v)); return api; },
         limit() { return api; },
         maybeSingle() { return Promise.resolve(exec()).then((r) => ({ data: r.data?.[0] || null, error: r.error })); },
-        update(patch) { q.acao = 'update'; q.patch = patch; return Promise.resolve(exec()); },
+        update(patch) { q.acao = 'update'; q.patch = patch; return api; },
         then(res, rej) { return Promise.resolve(exec()).then(res, rej); },
       };
       return api;

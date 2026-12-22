@@ -9,6 +9,13 @@ export const LINK_ATENDIMENTO = 'nsmusic.ia.br/whatsapp?direto=1';
 
 export const CONFIG_DOC = { colecao: 'config', id: 'site' };
 
+const CACHE_SITE_MS = 30 * 1000;
+let cacheSite = null; // { valor, em }
+
+export function invalidarCacheConfigSite() {
+  cacheSite = null;
+}
+
 // Aceita o que o admin digitar ("(94) 99106-4043", "+55 94 9910-6043") e devolve só dígitos com o
 // 55 na frente, que é o formato que o wa.me exige.
 export function normalizarNumeroWhatsapp(valor) {
@@ -45,6 +52,10 @@ export async function lerConfigSite(env = {}) {
       } catch {}
     }
 
+    if (typeof window === 'undefined' && cacheSite && Date.now() - cacheSite.em < CACHE_SITE_MS) {
+      return cacheSite.valor;
+    }
+
     const { getSupabaseEdge } = await import('./supabase-edge.js');
     const supabase = getSupabaseEdge(env);
     if (supabase) {
@@ -55,7 +66,7 @@ export async function lerConfigSite(env = {}) {
         .maybeSingle();
 
       if (data?.valor) {
-        return {
+        const valor = {
           whatsappSuporte: data.valor.whatsappSuporte || WHATSAPP_SUPORTE_PADRAO,
           agentEnabled: data.valor.agentEnabled !== false,
           sunoPrimaryProvider: data.valor.sunoPrimaryProvider || null,
@@ -65,10 +76,12 @@ export async function lerConfigSite(env = {}) {
           abandonedPixRecoveryMaxPerHour: Number(data.valor.abandonedPixRecoveryMaxPerHour) || 15,
           ...data.valor
         };
+        if (typeof window === 'undefined') cacheSite = { valor, em: Date.now() };
+        return valor;
       }
     }
 
-    return {
+    const padrao = {
       whatsappSuporte: WHATSAPP_SUPORTE_PADRAO,
       agentEnabled: true,
       sunoPrimaryProvider: null,
@@ -77,6 +90,8 @@ export async function lerConfigSite(env = {}) {
       abandonedPixRecoveryEnabled: false,
       abandonedPixRecoveryMaxPerHour: 15
     };
+    if (typeof window === 'undefined') cacheSite = { valor: padrao, em: Date.now() };
+    return padrao;
   } catch (e) {
     console.warn('[config] não foi possível ler config/site:', e.message);
     return {

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
-import { normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from '@/lib/configSite';
+import { normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO, invalidarCacheConfigSite } from '@/lib/configSite';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { camposFidelidadeParaSalvar, fidelidadeDaConfig } from '@/lib/vozFidelidade';
 
@@ -110,13 +110,15 @@ export async function POST(req) {
         chave: 'site',
         valor: newValor,
         updated_at: new Date().toISOString()
-      });
+      })
+      .select('chave, valor');
     if (saveError) throw new Error(`Falha ao gravar no Supabase: ${saveError.message}`);
     // A API Edge retorna representação do registro salvo. Nunca confirmar sucesso com persistência incerta.
     const savedRecord = Array.isArray(savedRecords) ? savedRecords[0] : savedRecords;
     if (!savedRecord || savedRecord.chave !== 'site' || !savedRecord.valor) {
       throw new Error('O banco não confirmou a gravação da configuração.');
     }
+    invalidarCacheConfigSite();
     const persistedValor = savedRecord.valor;
 
     return NextResponse.json({

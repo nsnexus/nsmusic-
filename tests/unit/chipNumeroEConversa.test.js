@@ -15,6 +15,7 @@ vi.mock('@/lib/supabase-edge.js', () => ({
 
 const { responderPeloChip, enviarPelaFrota, gravarVinculo, registrarClienteEscreveu, linkDeAtendimento, semOAdm, anotarNumero, conversaAbertaNoChip, chaveCliente } = await import('@/lib/frotaWhatsapp');
 const { getSupabaseEdge } = await import('@/lib/supabase-edge.js');
+const { invalidarCacheConfigSite } = await import('@/lib/configSite');
 
 const evoBase = { baseUrl: 'https://evo.teste', token: 't' };
 const env = { EVOLUTION_API_URL: 'https://evo.teste', EVOLUTION_API_KEY: 't', EVOLUTION_API_TOKEN: 't', EVOLUTION_INSTANCE_NAME: 'x' };
@@ -23,6 +24,7 @@ let enviados = [];
 
 beforeEach(() => {
   enviados = [];
+  invalidarCacheConfigSite();
   banco = { whatsapp_frota: { chips: [{ id: 'aaaa', numero: '559484406479' }, { id: 'bbbb', numero: '5511922223333' }] } };
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     const u = String(url);
