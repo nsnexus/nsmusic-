@@ -11,6 +11,7 @@ const ATUALIZAR_MS = 60 * 1000;
 const REBUSCAR_MS = 15 * 1000;
 const ESPERAS_ERRO_MS = [3000, 6000, 12000, 20000]; // falhou: tenta de novo sozinho
 const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const ajustesTexto = (a) => `${a.qtd} · ${brl(a.valor)}`;
 const dataCurta = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 
@@ -99,6 +100,7 @@ export default function VendasPainel() {
           <Numero rotulo="Faturamento" valor={brl(hoje.faturamento)} destaque />
           <Numero rotulo="Vendas" valor={hoje.vendas} destaque />
           <Numero rotulo="Ticket médio" valor={brl(hoje.ticketMedio)} />
+          {hoje.ajustes ? <Numero rotulo="Ajustes pagos" valor={ajustesTexto(hoje.ajustes)} /> : null}
           {anuncios ? <Numero rotulo="Anúncios" valor={brl(anuncios.hoje)} /> : null}
           {anuncios ? <Numero rotulo="Lucro (vendas − anúncios)" valor={brl(anuncios.lucroHoje)} cor={lucroCor(anuncios.lucroHoje)} /> : null}
         </div>
@@ -114,6 +116,7 @@ export default function VendasPainel() {
           <Numero rotulo="Faturamento" valor={brl(mes.faturamento)} destaque />
           <Numero rotulo="Vendas" valor={mes.vendas} destaque />
           <Numero rotulo="Ticket médio" valor={brl(mes.ticketMedio)} />
+          {mes.ajustes ? <Numero rotulo="Ajustes pagos" valor={ajustesTexto(mes.ajustes)} /> : null}
           <Numero rotulo="Média por dia" valor={mes.dias.length > 1 ? brl(mes.mediaPorDia) : '—'} />
           {anuncios ? <Numero rotulo="Anúncios" valor={brl(anuncios.mes)} /> : null}
           {anuncios ? <Numero rotulo="Lucro (vendas − anúncios)" valor={brl(anuncios.lucroMes)} cor={lucroCor(anuncios.lucroMes)} /> : null}
@@ -125,6 +128,7 @@ export default function VendasPainel() {
               <tr>
                 <th style={s.th}>Dia</th>
                 <th style={s.thNum}>Vendas</th>
+                {mes.ajustes ? <th style={s.thNum}>Ajustes</th> : null}
                 <th style={s.thNum}>Faturamento</th>
                 {anuncios ? <th style={s.thNum}>Anúncios</th> : null}
                 {anuncios ? <th style={s.thNum}>Lucro</th> : null}
@@ -138,6 +142,7 @@ export default function VendasPainel() {
                     {d.pendente ? <span style={{ marginLeft: 6, fontSize: '0.75rem', color: '#b45309' }}>recontando…</span> : null}
                   </td>
                   <td style={s.tdNum}>{d.vendas}</td>
+                  {mes.ajustes ? <td style={s.tdNum}>{d.ajustes?.qtd ? ajustesTexto(d.ajustes) : '—'}</td> : null}
                   <td style={s.tdNum}>{brl(d.faturamento)}</td>
                   {anuncios ? <td style={s.tdNum}>{brl(d.anuncios)}</td> : null}
                   {anuncios ? <td style={{ ...s.tdNum, color: lucroCor(d.faturamento - (d.anuncios || 0)) }}>{brl(d.faturamento - (d.anuncios || 0))}</td> : null}

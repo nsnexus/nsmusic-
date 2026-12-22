@@ -10,6 +10,7 @@
 import { calcularVendas } from './vendasPeriodo';
 import { gastoAnunciosComManual } from './resumoDia';
 import { diaSp } from './relogioSp';
+import { buscarAjustesPorDia, somarAjustesNoPainel } from './ajustesVendidos';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const CHAVE = 'painel_vendas';
@@ -29,7 +30,9 @@ async function anunciosPorDia(env, supabase, since, until) {
 
 /** Conta tudo de novo (vendas + anúncios + lucro). Lança se as vendas falharem. */
 export async function montarPainel(env, supabase, agora = new Date(), opcoes = {}) {
-  const vendas = await calcularVendas(supabase, agora, opcoes);
+  const semAjustes = await calcularVendas(supabase, agora, opcoes);
+  const inicio = [`${semAjustes.mes.mes}-01`, semAjustes.ontem.dia].sort()[0];
+  const vendas = somarAjustesNoPainel(semAjustes, await buscarAjustesPorDia(supabase, inicio, semAjustes.hoje.dia));
   let anuncios = null;
   try {
     const porDia = await anunciosPorDia(env, supabase, `${vendas.mes.mes}-01`, vendas.hoje.dia);
@@ -52,7 +55,7 @@ export async function salvarPainel(supabase, painel) {
     console.warn('[painelVendas] Não guardou o painel:', e?.message);
   }
   try {
-    const linhas = [painel.hoje, painel.ontem].filter((d) => d?.dia).map((d) => ({ dia: d.dia, faturamento: d.faturamento, vendas: d.vendas }));
+    const linhas = [painel.hoje, painel.ontem].filter((d) => d?.dia).map((d) => ({ dia: d.dia, faturamento: d.faturamentoPedidos ?? d.faturamento, vendas: d.vendas }));
     const { error } = await supabase.from('metricas_diarias').upsert(linhas, { onConflict: 'dia' });
     if (error) throw new Error(error.message);
   } catch (e) {

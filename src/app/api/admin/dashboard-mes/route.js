@@ -5,6 +5,7 @@ import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { obterMetricasDias, linhasParaRitmo, somarDias } from '@/lib/metricasDiarias';
 import { combinarMes } from '@/lib/dashboardAgregados';
 import { calcularRitmoDeAgregados } from '@/lib/ritmoVendas';
+import { buscarAjustesPorDia } from '@/lib/ajustesVendidos';
 import { DESLOCAMENTO_SP_MS, diaSp } from '@/lib/relogioSp';
 
 export const runtime = 'edge';
@@ -81,6 +82,8 @@ export async function GET(req) {
     const detalhes = Object.fromEntries(
       diasConsultados.filter((data) => linhas[data]?.detalhes).map((data) => [data, linhas[data].detalhes])
     );
+    // Sempre o período inteiro (consulta pequena), mesmo quando o mês vem em lotes.
+    const ajustesPorDia = dias.length ? await buscarAjustesPorDia(supabase, dias[0], dias[dias.length - 1]) : {};
     const diasDaSerie = dias.filter((data) => detalhes[data]).map((data) => Number(data.slice(-2)));
     return NextResponse.json({
       ok: true,
@@ -91,6 +94,7 @@ export async function GET(req) {
       incompleto: pendentes.length > 0,
       diasPendentes: pendentes.length,
       pendentes,
+      ajustesPorDia,
       // A próxima chamada pode consultar apenas as datas que ficaram pendentes.
       ...((pendentes.length || restantes) ? { detalhes } : {}),
       ...combinarMes(detalhes, mes, diasDaSerie),
