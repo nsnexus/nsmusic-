@@ -997,7 +997,6 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
         isOpen={modalTikTokAberto}
         onClose={() => setModalTikTokAberto(false)}
         mesAtivo={mesAtivo}
-        pedidos={pedidos}
         onSalvo={() => recarregarGastos()}
         diaFoco={diaSelecionado}
       />
