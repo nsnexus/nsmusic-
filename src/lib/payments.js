@@ -107,7 +107,17 @@ export async function applyPaymentApproval(orderId, paymentId, payment, env = {}
       // misturar com a escada de SKUs acima (e sem disparar Purchase de Meta/TikTok).
       if (sku === 'ajuste_musica') {
         const { aplicarAjustePago } = await import('./ajustePago.js');
-        txResult = await aplicarAjustePago(orderData, String(paymentId), payment, env);
+        const aplicacao = aplicarAjustePago(orderData, String(paymentId), payment, env);
+        // Continua mesmo se quem chamou desconectar (cliente fechou o chat, webhook com timeout
+        // curto): a cobrança já fica marcada como aplicada antes de a gravação ser pedida.
+        try {
+          const { opcoesDeAprovacao } = await import('./segundoPlano.js');
+          const manter = opcoes.emSegundoPlano || opcoesDeAprovacao().emSegundoPlano;
+          if (manter) manter(aplicacao.catch(() => {}));
+        } catch (err) {
+          console.warn('[payments] Ajuste sem segundo plano:', err?.message);
+        }
+        txResult = await aplicacao;
         return txResult;
       }
 

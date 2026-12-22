@@ -27,7 +27,7 @@ import { numeroDoDono } from './ownerPhone.js';
 export const SKU_AJUSTE = 'ajuste_musica';
 export const TIPOS_AJUSTE = new Set(['ritmo', 'letra']);
 const PROVEDOR_LIVRE = 'efi';
-const PROVEDOR_APLICADO = 'efi_ajuste_aplicado';
+export const PROVEDOR_APLICADO = 'efi_ajuste_aplicado';
 
 export function pedidoPago(p) {
   return p?.paymentStatus === 'PAGAMENTO_APROVADO' || p?.paymentStatus === 'PAGO';
@@ -265,7 +265,10 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
   const agora = new Date().toISOString();
 
   let resultado = { ok: false, motivo: 'sem_ajuste_pendente' };
-  if (pendente) {
+  if (deps.soRegistrarTaskId) {
+    // A gravação já saiu e só o registro se perdeu (ajustesParados.js): não grava de novo.
+    resultado = { ok: true, taskId: deps.soRegistrarTaskId };
+  } else if (pendente) {
     try {
       let pedido = orderData;
       if (pendente.tipo === 'letra' && pendente.letra) {

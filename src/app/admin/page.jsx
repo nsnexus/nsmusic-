@@ -3,6 +3,7 @@
 import { termoDeBusca } from '@/lib/numeroDoPedido';
 import React, { useState, useEffect, useMemo } from 'react';
 import RegerarFalhas from '@/components/admin/RegerarFalhas';
+import AjustesParados from '@/components/admin/AjustesParados';
 import { useRouter } from 'next/navigation';
 import { auth, onAuthStateChanged, signOut } from '@/lib/authClient';
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from '@/lib/configSite';
@@ -1975,6 +1976,7 @@ export default function AdminDashboard() {
               <FaturamentoCards dateFrom={dateFrom} dateTo={dateTo} reloadTrigger={reloadTrigger} onResumo={setResumo} />
 
               <RegerarFalhas />
+              <AjustesParados />
 
               {/* Funil de conversão e abandono por etapa com filtros rápidos por clique */}
               <FunilStatusCards
