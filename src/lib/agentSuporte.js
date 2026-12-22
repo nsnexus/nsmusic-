@@ -1,4 +1,5 @@
 import { runJsonCompletion } from './gemini.js';
+import { humanizarResposta } from './humanizarResposta.js';
 import {
   carregarContextoDoCliente,
   conferirPagamento,
@@ -100,7 +101,7 @@ export function falouQuePagou(texto) {
   return /(j[áa] )?paguei|fiz o (pix|pagamento)|(efetuei|realizei|mandei|enviei) o (pix|pagamento)|pagamento (feito|realizado|efetuado)|(j[áa] )?(est[áa]|t[áa]) pago|comprovante|transferi/.test(t);
 }
 
-export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '', canal = '' } = {}) {
+export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '', canal = '', historico = [] } = {}) {
   const contexto = await carregarContextoDoCliente(phone, envVars, { pedidoId });
 
   // Sem pedido no histórico não há o que atender: é cliente novo, segue o fluxo de coleta.
@@ -123,22 +124,47 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
   // cliente merece ser reconhecido e perguntado o que precisa, não abordado de novo.
   if (intencao === 'SAUDACAO' || intencao === 'OUTRO') {
     const nome = resumo.cliente ? String(resumo.cliente).split(' ')[0] : '';
-
-    // Responder a um "oi" com link e lista de opções é despejo, não conversa. Pessoa de verdade
-    // cumprimenta de volta e pergunta o que a outra precisa — só isso. O contexto do pedido já
-    // está carregado; ele entra na resposta SEGUINTE, quando souber o que a pessoa quer.
-    //
-    // A única menção ao pedido aqui é quando ele ainda está em produção, porque nesse caso a
-    // pessoa quase sempre escreveu por causa disso e esperar ela perguntar soaria desatento.
     const emProducao = !resumo.temMusica;
+    const respostaPadrao = emProducao
+      ? `Oi${nome ? `, ${nome}` : ''}! Tudo bem? A música de ${resumo.homenageado || 'vocês'} ainda tá sendo finalizada aqui. Posso te ajudar em alguma coisa?`
+      : `Oi${nome ? `, ${nome}` : ''}! Tudo bem? Como posso te ajudar?`;
+
+    // No canal de chip, OUTRO conversa naturalmente usando o histórico e os fatos reais do pedido
+    // (em vez de repetir sempre "Oi, Maria! Tudo bem? Como posso te ajudar?").
+    if (canal === 'chip' && intencao === 'OUTRO') {
+      const fatos = [
+        `Cliente: ${resumo.cliente || 'não informado'}`,
+        `Homenageado: ${resumo.homenageado || 'não informado'}`,
+        `Pedido: ${resumo.numero || resumo.orderId}`,
+        `Pago: ${resumo.pago ? 'sim' : 'não (ainda aguardando Pix)'}`,
+        `Música pronta: ${resumo.temMusica ? 'sim' : 'não (ainda em produção)'}`,
+        resumo.estilo ? `Estilo: ${resumo.estilo}` : '',
+        `Link do pedido: ${resumo.linkEntrega}`,
+      ].filter(Boolean).join('\n');
+
+      const respostaNatural = await humanizarResposta({
+        mensagemCliente: mensagem,
+        objetivo: 'Responda de forma natural, acolhedora e objetiva à mensagem do cliente usando os fatos acima. Não ofereça menu numerado. Se ele tiver alguma dúvida simples sobre o pedido, já responda direto.',
+        fatos,
+        historico,
+        fallback: respostaPadrao,
+        env: envVars,
+      });
+
+      const usouIa = respostaNatural !== respostaPadrao;
+      return {
+        atendido: true,
+        // Só marca como genérico se caiu na frase padrão fixa (evita repetição infinita).
+        generico: !usouIa,
+        resposta: respostaNatural,
+      };
+    }
 
     return {
       atendido: true,
       // Resposta de "não entendi / só cumprimentou": nos chips ela não se repete (atendimentoChip.js).
       generico: true,
-      resposta: emProducao
-        ? `Oi${nome ? `, ${nome}` : ''}! Tudo bem? A música de ${resumo.homenageado || 'vocês'} ainda tá sendo finalizada aqui. Posso te ajudar em alguma coisa?`
-        : `Oi${nome ? `, ${nome}` : ''}! Tudo bem? Como posso te ajudar?`,
+      resposta: respostaPadrao,
     };
   }
 
@@ -257,7 +283,7 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
     return {
       atendido: true,
       resposta: comVideo
-        ? `O vídeo já tá liberado pra você! 🎬 É só abrir a página do pedido, tocar em *Vídeo* e mandar de 10 a 20 fotos:\n${resumo.linkEntrega}\n\n${DICA_NAVEGADOR}`
+        ? `O vídeo já tá liberado pra você! 🎬 É só abrir a página do pedido, tocar em *Vídeo* e mandar de 1 a 20 fotos:\n${resumo.linkEntrega}\n\n${DICA_NAVEGADOR}`
         : `Dá pra transformar a música num vídeo com as fotos de ${resumo.homenageado || 'quem você homenageou'} por R$ 6,90. 🎬 É na página do pedido:\n${resumo.linkEntrega}\n\n${DICA_NAVEGADOR}`,
     };
   }

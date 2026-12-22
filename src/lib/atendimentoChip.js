@@ -18,6 +18,7 @@ import { sendWhatsAppTextMessage, sendWhatsAppPresence, resolveCriarUrl, getEvol
 import { lerConfigSite, normalizarNumeroWhatsapp, WHATSAPP_SUPORTE_PADRAO } from './configSite.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { dormir, entre, variar } from './humanizar.js';
+import { acrescentarAoHistorico, humanizarResposta } from './humanizarResposta.js';
 import { numeroDoDono } from './ownerPhone.js';
 import { conferirAjustesPendentes } from './ajustePago.js';
 import { textoAntesDosAudios, textoDepoisDosAudios } from './avisosVariados.js';
@@ -608,12 +609,25 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
   const esperandoGravar = conversa.aguardando === 'gravar_letra'
     && Date.now() - Date.parse(conversa.em || '') < VALIDADE_ESPERA_MS;
   if (esperandoGravar && confirmaGravar(texto)) {
-    await gravarConversa(supabase, telefone, {});
-    const contexto = await carregarContextoDoCliente(telefone, env);
+    const pedidoIdAlvo = conversa.pedidoId || '';
+    const pedidoDoCliente = conversa.pedidoDoCliente || null;
+    await gravarConversa(supabase, telefone, {
+      ...(pedidoIdAlvo ? { pedidoId: pedidoIdAlvo } : {}),
+      historico: acrescentarAoHistorico(conversa.historico, 'cliente', texto),
+    });
+    const contexto = await carregarContextoDoCliente(telefone, env, { pedidoId: pedidoIdAlvo });
     if (!contexto?.ok || !contexto.temPedido) return passarParaAdm(telefone, env);
-    const nova = await regerarMusica(contexto.pedido, { manterBatida: true, registro: { tipo: 'letra', pedido: conversa.pedidoDoCliente || null } }, env);
+    const nova = await regerarMusica(contexto.pedido, { manterBatida: true, registro: { tipo: 'letra', pedido: pedidoDoCliente } }, env);
     if (!nova.ok) return passarParaAdm(telefone, env);
-    await responder(telefone, `Mandei pro estúdio! 🎙️ Leva uns 2 a 3 minutinhos.\n\nA versão nova aparece aqui assim que ficar pronta:\n${contexto.resumo.linkEntrega}`, env);
+    const respGravar = variar([
+      `Mandei pro estúdio! 🎙️ Leva uns 2 a 3 minutinhos.\n\nA versão nova aparece aqui assim que ficar pronta:\n${contexto.resumo.linkEntrega}`,
+      `Fechado, já foi pro estúdio! 🎙️ Em uns 2 ou 3 minutos ela fica pronta aqui:\n${contexto.resumo.linkEntrega}`,
+    ]);
+    await responder(telefone, respGravar, env);
+    await gravarConversa(supabase, telefone, {
+      pedidoId: contexto.pedido.id,
+      historico: acrescentarAoHistorico(acrescentarAoHistorico(conversa.historico, 'cliente', texto), 'atendente', respGravar),
+    });
     return 'regravou_letra';
   }
 
@@ -730,9 +744,14 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     }
   }
 
+  const historicoComCliente = acrescentarAoHistorico(conversa.historico, 'cliente', texto);
   let suporte = { atendido: false };
   try {
-    suporte = await tentarAtenderSuporte(telefone, texto, env, { pedidoId: conversa.pedidoId || '', canal: 'chip' });
+    suporte = await tentarAtenderSuporte(telefone, texto, env, {
+      pedidoId: conversa.pedidoId || '',
+      canal: 'chip',
+      historico: conversa.historico || [],
+    });
   } catch (err) {
     console.warn('[atendimentoChip] Falha na IA de suporte:', err?.message);
     return passarParaAdm(telefone, env);
@@ -742,7 +761,12 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     if (suporte.entregarHumano) return passarParaAdm(telefone, env);
     if (suporte.pedirComprovante) {
       await responder(telefone, suporte.resposta, env);
-      await gravarConversa(supabase, telefone, { pedidoId: suporte.pedidoId || conversa.pedidoId || '', aguardando: 'comprovante', em: new Date().toISOString() });
+      await gravarConversa(supabase, telefone, {
+        pedidoId: suporte.pedidoId || conversa.pedidoId || '',
+        aguardando: 'comprovante',
+        em: new Date().toISOString(),
+        historico: acrescentarAoHistorico(historicoComCliente, 'atendente', suporte.resposta),
+      });
       return 'pediu_comprovante';
     }
     // "Tudo bem? Como posso te ajudar?" não se repete: a segunda vez em 2 h fica sem resposta
@@ -750,17 +774,23 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     if (suporte.generico) {
       if (conversa.genericoEm && Date.now() - Date.parse(conversa.genericoEm) < VALIDADE_ESPERA_MS) return 'silencio_generico';
       await responder(telefone, suporte.resposta, env);
-      await gravarConversa(supabase, telefone, { ...conversa, genericoEm: new Date().toISOString() });
+      await gravarConversa(supabase, telefone, {
+        ...conversa,
+        genericoEm: new Date().toISOString(),
+        historico: acrescentarAoHistorico(historicoComCliente, 'atendente', suporte.resposta),
+      });
       return 'respondeu_generico';
     }
     if (suporte.pedidoId && suporte.pedidoId !== conversa.pedidoId) {
       conversa.pedidoId = suporte.pedidoId;
-      await gravarConversa(supabase, telefone, { pedidoId: suporte.pedidoId });
+      await gravarConversa(supabase, telefone, { pedidoId: suporte.pedidoId, historico: historicoComCliente });
     }
     const pedidoAnexo = suporte.anexarMusicas ? await pedidoDaConversa(conversa, telefone, env) : null;
+    let textoEnviado = suporte.resposta;
     if (pedidoAnexo) {
       const emAudio = suporte.anexarMusicas === 'audio';
-      await responder(telefone, emAudio ? (suporte.respostaAntesDosAudios || textoAntesDosAudios({ homenageado: pedidoAnexo.honoreeName })) : (suporte.respostaComAnexo || suporte.resposta), env);
+      textoEnviado = emAudio ? (suporte.respostaAntesDosAudios || textoAntesDosAudios({ homenageado: pedidoAnexo.honoreeName })) : (suporte.respostaComAnexo || suporte.resposta);
+      await responder(telefone, textoEnviado, env);
       const r = await mandarMusicasComoAnexo(telefone, pedidoAnexo, suporte.anexarMusicas, env, {
         comIntro: false,
         textoDepois: emAudio ? textoDepoisDosAudios({ url: montarLinksDaMusica(pedidoAnexo).linkEntrega, homenageado: pedidoAnexo.honoreeName, temVideo: Boolean(pedidoAnexo.hasVideoAccess || pedidoAnexo.videoAddonPaid) }) : '',
@@ -769,7 +799,10 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     } else {
       await responder(telefone, suporte.resposta, env);
     }
-    const manter = conversa.pedidoId ? { pedidoId: conversa.pedidoId } : {};
+    const manter = {
+      ...(conversa.pedidoId ? { pedidoId: conversa.pedidoId } : {}),
+      historico: acrescentarAoHistorico(historicoComCliente, 'atendente', textoEnviado),
+    };
     await gravarConversa(supabase, telefone, suporte.aguardando ? { ...manter, aguardando: suporte.aguardando, em: new Date().toISOString(), ...(suporte.pedidoDoCliente ? { pedidoDoCliente: suporte.pedidoDoCliente } : {}) } : manter);
     return 'respondeu';
   }
@@ -785,10 +818,24 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
   }
   const tentativas = Number(conversa.tentativasPedido) || 0;
   if (tentativas < 2) {
-    await responder(telefone, tentativas === 0
+    const padraoPedido = tentativas === 0
       ? 'Poxa, vamos resolver isso! 🙏 Só não achei seu pedido por este número de WhatsApp — às vezes ele foi feito com outro número.\n\nMe manda o *código do pedido* (começa com NS-, vem na mensagem do Pix ou da confirmação) ou o *número de WhatsApp* que você usou no pedido, que eu já procuro aqui.'
-      : 'Ainda não consegui achar. 😕 Confere o código do pedido (começa com NS-) ou o número de telefone que você colocou no site e me manda aqui?', env);
-    await gravarConversa(supabase, telefone, { aguardando: 'pedido', pendente: texto, tentativasPedido: tentativas + 1, em: new Date().toISOString() });
+      : 'Ainda não consegui achar. 😕 Confere o código do pedido (começa com NS-) ou o número de telefone que você colocou no site e me manda aqui?';
+    const msgPedido = await humanizarResposta({
+      mensagemCliente: texto,
+      objetivo: 'Você ainda não achou o pedido pelo número de WhatsApp atual. Acolha o cliente e peça o código do pedido (começa com NS-) ou o número de WhatsApp usado no site.',
+      historico: conversa.historico || [],
+      fallback: padraoPedido,
+      env,
+    });
+    await responder(telefone, msgPedido, env);
+    await gravarConversa(supabase, telefone, {
+      aguardando: 'pedido',
+      pendente: texto,
+      tentativasPedido: tentativas + 1,
+      em: new Date().toISOString(),
+      historico: acrescentarAoHistorico(historicoComCliente, 'atendente', msgPedido),
+    });
     return 'perguntou_pedido';
   }
   if (!conversa.admEm) {
@@ -809,9 +856,15 @@ export async function atenderFotoNoChip({ telefone, chipId = '', dados = null },
   const supabase = getSupabaseEdge(env);
   if (supabase) {
     // Trava por leva (janela de 3 min): só a primeira foto da leva consegue gravar a chave.
-    const chave = `frota_fotos_${telefoneCanonico(telefone)}_${Math.floor(Date.now() / (3 * 60 * 1000))}`;
+    const prefixo = `frota_fotos_${telefoneCanonico(telefone)}_`;
+    const chave = `${prefixo}${Math.floor(Date.now() / (3 * 60 * 1000))}`;
     const { error } = await supabase.from('config').insert({ chave, valor: { em: new Date().toISOString() }, updated_at: new Date().toISOString() });
     if (error) return 'fotos_ja_respondidas';
+    // Limpa travas antigas desse mesmo número para não acumular linhas na tabela config.
+    const tabelaConfig = supabase.from('config');
+    if (typeof tabelaConfig.delete === 'function') {
+      Promise.resolve(tabelaConfig.delete().like('chave', `${prefixo}%`).neq('chave', chave)).catch(() => {});
+    }
   }
   // Espera a leva terminar de chegar antes de responder.
   await dormir(entre(4000, 6000));
