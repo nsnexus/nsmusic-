@@ -28,6 +28,7 @@ import { getSupabaseEdge } from './supabase-edge.js';
 import { acrescentarAoHistorico as acrescentar, humanizarResposta } from './humanizarResposta.js';
 import { conversar, temIA } from './personaWhatsapp.js';
 import { opcoesDeAprovacao } from './segundoPlano.js';
+import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { anotarDuvida } from './personaConfig.js';
 import { abrirLeva } from './rajadaMensagens.js';
 import { resolveCriarUrl } from './whatsapp.js';
@@ -365,6 +366,9 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   /** A atendente responde (src/lib/personaWhatsapp.js). undefined = não deu, segue o caminho antigo. */
   const personaResponde = async (mensagens) => {
     const pedidos = await pedidosDoCliente();
+    // O aviso do estúdio às vezes não chega: conversar sobre o pedido já puxa a versão que ficou pronta.
+    const { emSegundoPlano } = opcoesDeAprovacao();
+    if (emSegundoPlano) pedidos.filter(estaGravando).slice(0, 2).forEach((p) => emSegundoPlano(puxarResultadoDaGeracao(p, env)));
     const r = await conversar({
       mensagens,
       historico: conversa.historico || [],
@@ -382,7 +386,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
         const outros = achado.customerPhone ? await findOrdersByPhone(achado.customerPhone, env, 10).catch(() => []) : [];
         return [achado, ...outros.filter((p) => p.id !== achado.id)];
       },
-      emSegundoPlano: opcoesDeAprovacao().emSegundoPlano,
+      emSegundoPlano,
       verAjuste: async (lista) => AJUSTE_EM_PALAVRAS[(await situacaoDoAjuste(lista, env)).situacao],
     });
     if (r.falhou) return undefined;

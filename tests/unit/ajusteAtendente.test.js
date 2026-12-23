@@ -17,8 +17,8 @@ vi.mock('@/lib/cotaReset.js', () => ({ lerResetDeCota: async () => '' }));
 let bloqueado = false;
 vi.mock('@/lib/blocklist.js', () => ({ isContactBlocked: async () => ({ blocked: bloqueado }) }));
 
-const { proporAjuste, gravarAjuste, podeMexer, trocarNome, cotaDeGravacoes } = await import('@/lib/ajusteAtendente.js');
-const { conversar } = await import('@/lib/personaWhatsapp.js');
+const { proporAjuste, gravarAjuste, podeMexer, trocarNome, trocarTitulo, cotaDeGravacoes } = await import('@/lib/ajusteAtendente.js');
+const { conversar, descreverPedido } = await import('@/lib/personaWhatsapp.js');
 const { PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
 
 const letra = '[Verso]\nTatiane, minha rainha\nLuz da casa\n[Refrão]\nOh Tatiane, eu te amo demais';
@@ -63,6 +63,26 @@ describe('troca do nome', () => {
   });
   it('nome que não está na letra não vira proposta', async () => {
     expect((await proporAjuste(naoPago, { ...nome, errado: 'Paula' })).motivo).toBe('nome_nao_esta_na_letra');
+  });
+});
+
+describe('título da página', () => {
+  const sonis = { ...pago, honoreeName: 'Sonis', customerName: 'Sonia', story: 'Homenagem de aniversário', lyrics: '[Verso]\nSonis, amor da minha vida' };
+  it('troca "de" e "para" sem gravar nem tocar em pagamento e letra', async () => {
+    pedidosDb.set('p1', sonis);
+    expect(await trocarTitulo('p1', { para: 'Sonia', de: 'Dorival' })).toMatchObject({ ok: true, para: 'Sonia', de: 'Dorival', nomeAntigoNaLetra: 'Sonis' });
+    expect(pedidosDb.get('p1')).toMatchObject({ honoreeName: 'Sonia', customerName: 'Dorival', paymentStatus: 'PAGO', lyrics: sonis.lyrics, sunoGenerationCount: 1 });
+  });
+  it('trocar o título não vira regravação grátis por "erro nosso"', async () => {
+    pedidosDb.set('p1', sonis);
+    const { pedido } = await trocarTitulo('p1', { para: 'Sonia' });
+    expect((await proporAjuste(pedido, { tipo: 'nome', errado: 'Sonis', certo: 'Sonia' })).motivo).toBe('ajuste_pago');
+  });
+  it('aceita vários nomes e recusa vazio ou igual', async () => {
+    pedidosDb.set('p1', sonis);
+    expect((await trocarTitulo('p1', { para: '' })).motivo).toBe('faltam_nomes_titulo');
+    expect((await trocarTitulo('p1', { para: 'Sonis' })).motivo).toBe('titulo_ja_certo');
+    expect((await trocarTitulo('p1', { para: 'Lidiana, Paula & Jane' })).para).toBe('Lidiana, Paula & Jane');
   });
 });
 
@@ -131,6 +151,24 @@ describe('na conversa', () => {
   it('gravou e a IA caiu: o cliente é avisado mesmo assim, com o link para pagar', async () => {
     const { r } = await chamar([ag('propor_ajuste', ritmo), ag('gravar_ajuste'), new Error('fora')]);
     expect(r.resposta).toMatch(/já mandei gravar[\s\S]*finaliza o pagamento/);
+  });
+  it('título: troca na hora e segue a conversa', async () => {
+    const trocar = vi.fn(async () => ({ ok: true, pedido: { ...pago, honoreeName: 'Sonia', customerName: 'Dorival' }, para: 'Sonia', de: 'Dorival', nomeAntigoNaLetra: '' }));
+    const { r } = await chamar([ag('trocar_titulo', { para: 'Sonia', de: 'Dorival' }), fala('Prontinho, troquei o título!')], {}, { trocarTitulo: trocar });
+    expect(trocar).toHaveBeenCalledWith('p1', { para: 'Sonia', de: 'Dorival' }, {});
+    expect(r.gravou).toBe(true);
+  });
+  it('sabe há quanto tempo está gravando', () => {
+    const ha = (min) => ({ ...pago, gerandoNovaVersao: true, sunoRequestedAt: new Date(Date.now() - min * 60000).toISOString() });
+    expect(descreverPedido(ha(2))).toContain('VERSÃO NOVA GRAVANDO há 2 min (leva uns 5)');
+    expect(descreverPedido(ha(20))).toContain('DEMORANDO DEMAIS');
+    expect(descreverPedido(pago)).toContain('PRONTA');
+  });
+  it('gravando: não manda a música antiga no lugar da nova', async () => {
+    const gravando = { ...pago, gerandoNovaVersao: true, sunoRequestedAt: new Date().toISOString() };
+    const { r, ia } = await chamar([{ ...fala('Te mando!'), acao: { nome: 'mandar_musicas', args: {} } }, fala('Está gravando, uns 5 minutinhos.')], { pedidos: [gravando] });
+    expect(r.acao).toBe('');
+    expect(ia.mock.calls[1][1]).toContain('iria a ANTIGA');
   });
   it('estourou o limite: a IA recebe a regra para explicar', async () => {
     daPessoa.pedidos = [gerou(5)];
