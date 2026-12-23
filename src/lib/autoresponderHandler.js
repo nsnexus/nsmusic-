@@ -27,6 +27,7 @@ import { assinaturaAudio } from './assinaturaAudio.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { acrescentarAoHistorico as acrescentar, humanizarResposta } from './humanizarResposta.js';
 import { conversar, temIA } from './personaWhatsapp.js';
+import { opcoesDeAprovacao } from './segundoPlano.js';
 import { anotarDuvida } from './personaConfig.js';
 import { abrirLeva } from './rajadaMensagens.js';
 import { resolveCriarUrl } from './whatsapp.js';
@@ -104,7 +105,7 @@ const AJUSTE_EM_PALAVRAS = {
   gravando: 'o ajuste está pago e a versão nova está sendo gravada (uns 5 minutos); aparece na página do pedido.',
   pronto: 'a versão nova JÁ FICOU PRONTA, na página do pedido. Se aparecer a antiga, é fechar e abrir de novo.',
   parado: 'o ajuste foi pago e a versão nova NÃO saiu: problema nosso. Peça desculpa e use chamar_equipe.',
-  sem_pagamento: 'o ajuste foi pedido, mas o Pix dele não aparece no banco. Se a pessoa diz que pagou, peça o comprovante.',
+  sem_pagamento: 'o Pix do ÚLTIMO ajuste pedido não aparece no banco. Pode ser um segundo ajuste, com outro anterior já entregue: se o pedido tem mais de uma versão gravada, confie nisso. Só peça comprovante se a pessoa diz que pagou e a versão nova não veio.',
   nenhum: 'não há nenhum ajuste pago neste pedido.',
 };
 
@@ -371,26 +372,38 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       pedidos,
       pedidoId: conversa.pedidoId || '',
       esperandoComprovante: String(conversa.aguardando || '').startsWith('comprovante'),
+      proposta: conversa.proposta || null,
+      telefone,
     }, env, {
-      procurarPedido: async (ref) => preferirPedidoPago(await acharPedidoInformado(ref, env), env),
+      // Achou um: traz todos os do mesmo número junto, para ela poder listar.
+      procurarPedido: async (ref) => {
+        const achado = await preferirPedidoPago(await acharPedidoInformado(ref, env), env);
+        if (!achado) return [];
+        const outros = achado.customerPhone ? await findOrdersByPhone(achado.customerPhone, env, 10).catch(() => []) : [];
+        return [achado, ...outros.filter((p) => p.id !== achado.id)];
+      },
+      emSegundoPlano: opcoesDeAprovacao().emSegundoPlano,
       verAjuste: async (lista) => AJUSTE_EM_PALAVRAS[(await situacaoDoAjuste(lista, env)).situacao],
     });
     if (r.falhou) return undefined;
-    if (await chegouOutra()) return null;
+    // Já mandou gravar ou trocou a versão: esta resposta sai de qualquer jeito, senão o próximo turno não saberia.
+    if (!r.gravou && await chegouOutra()) return null;
     if (r.duvida) await anotarDuvida(supabase, { duvida: r.duvida, mensagem: mensagens.join(' / ') });
 
     const extra = {
       nota: r.nota,
+      proposta: r.proposta || null,
       ...(r.pedido ? { pedidoId: r.pedido.id } : {}),
       ...(/comprovante/i.test(r.resposta) || String(conversa.aguardando || '').startsWith('comprovante') ? { aguardando: 'comprovante' } : {}),
     };
     if (r.acao === 'silencio') {
-      await gravarConversa(supabase, chave, { ...conversa, nota: r.nota, historico: historicoComCliente });
+      await gravarConversa(supabase, chave, { ...conversa, nota: r.nota, proposta: r.proposta || null, historico: historicoComCliente });
       return { replies: [] };
     }
     if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra);
     if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: montarAudioJob(r.pedido) });
     const saida = await responder(r.resposta, extra);
+    if (r.letraNova) saida.replies.push({ message: r.letraNova.slice(0, 3500) });
     if (r.acao === 'mandar_letra') saida.replies.push({ message: String(r.pedido.lyrics).trim().slice(0, 3500) });
     return saida;
   };
@@ -419,8 +432,9 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   const numero = menuNaTela || !temIA(env) ? opcaoDoMenu(message) : null;
   let texto = message;
   if (numero) {
-    if (OPCOES[numero] !== 'paguei') return executar(OPCOES[numero]);
-    texto = 'já paguei e não liberou';
+    const comAtendente = OPCOES[numero] === 'ajuste' && temIA(env);
+    if (OPCOES[numero] !== 'paguei' && !comAtendente) return executar(OPCOES[numero]);
+    texto = comAtendente ? 'quero ajustar minha música (letra ou ritmo)' : 'já paguei e não liberou';
   }
 
   const esperando = recente(conversa.em, VALIDADE_ESPERA_MS) ? conversa.aguardando : '';
@@ -537,7 +551,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   const porIntencao = {
     NOVO_PEDIDO: 'nova', FALAR_HUMANO: 'atendente', AJUSTAR_LETRA: 'ajuste', TROCAR_ESTILO: 'ajuste',
     CADE_MINHA_MUSICA: 'musicas', NAO_CONSIGO_BAIXAR: 'musicas', VIDEO: 'musicas', PAGUEI_NAO_LIBEROU: 'paguei',
-  }[numero ? 'PAGUEI_NAO_LIBEROU' : intencao];
+  }[numero && OPCOES[numero] === 'paguei' ? 'PAGUEI_NAO_LIBEROU' : intencao];
   if (porIntencao) return executar(porIntencao);
   if (recente(conversa.menuEm, VALIDADE_ESPERA_MS)) {
     return passarParaGente('Vou deixar uma pessoa da nossa equipe te responder por aqui, tá? 🙏');
