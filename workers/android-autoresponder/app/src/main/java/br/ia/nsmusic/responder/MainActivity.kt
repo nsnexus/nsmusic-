@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.4"
+            text = "NS Responder v1.5"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
@@ -438,7 +438,7 @@ class MainActivity : AppCompatActivity() {
         val existingFiles = item.localPaths.map { File(it) }.filter { it.exists() && it.length() > 0L }
         if (existingFiles.isNotEmpty()) {
             try {
-                AudioShareHelper.shareMultipleMp3ToWhatsApp(this, existingFiles, item.phoneDigits, preferBusiness)
+                AudioShareHelper.shareMultipleMp3ToWhatsApp(this, existingFiles, item.phoneDigits, preferBusiness, item.sender)
             } catch (e: Exception) {
                 toast("Erro ao abrir WhatsApp: ${e.message}")
             }
@@ -458,7 +458,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     renderQueue()
                     try {
-                        AudioShareHelper.shareMultipleMp3ToWhatsApp(this, downloaded, item.phoneDigits, preferBusiness)
+                        AudioShareHelper.shareMultipleMp3ToWhatsApp(this, downloaded, item.phoneDigits, preferBusiness, item.sender)
                     } catch (e: Exception) {
                         toast("Erro ao abrir WhatsApp: ${e.message}")
                     }

@@ -280,7 +280,7 @@ export async function processarAutoResponder(body, env = {}) {
       orderId: pedido.id,
       orderNumber: pedido.orderNumber || '',
       honoreeName: nomeHomenageado,
-      phone: String(pedido.customerPhone || telefone || '').replace(/\D/g, ''),
+      phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
       tracks: faixas.map((url, idx) => ({
         url: url.trim(),
         label: nomeHomenageado ? `${nomeHomenageado} - Versão ${idx + 1}` : `Versão ${idx + 1}`,

@@ -76,7 +76,8 @@ function CompartilharTodas({ faixas, rotulo, telefone, avisar }) {
 
   const compartilhar = async () => {
     const digitos = String(telefone || '').replace(/\D/g, '');
-    if (digitos && !faixasJaBaixadas(faixas)) copiarTexto(digitos).catch(() => {});
+    const paraBusca = digitos.startsWith('55') && digitos.length >= 12 ? digitos.slice(2) : digitos;
+    if (paraBusca) copiarTexto(paraBusca).catch(() => {});
     setEstado('baixando');
     try {
       const r = await compartilharFaixas(faixas);

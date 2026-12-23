@@ -1,9 +1,12 @@
 package br.ia.nsmusic.responder
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.net.HttpURLConnection
@@ -92,8 +95,9 @@ object AudioShareHelper {
         file: File,
         phoneDigits: String = "",
         preferBusiness: Boolean = true,
+        fallbackLabel: String = "",
     ) {
-        shareMultipleMp3ToWhatsApp(context, listOf(file), phoneDigits, preferBusiness)
+        shareMultipleMp3ToWhatsApp(context, listOf(file), phoneDigits, preferBusiness, fallbackLabel)
     }
 
     fun shareMultipleMp3ToWhatsApp(
@@ -101,6 +105,7 @@ object AudioShareHelper {
         files: List<File>,
         phoneDigits: String = "",
         preferBusiness: Boolean = true,
+        fallbackLabel: String = "",
     ) {
         val validFiles = files.filter { it.exists() && it.length() > 0L }
         if (validFiles.isEmpty()) {
@@ -130,10 +135,27 @@ object AudioShareHelper {
             baseIntent.putExtra("jid", "$brDigits@s.whatsapp.net")
         }
 
+        // Copia o telefone (sem DDI 55, melhor para busca no WhatsApp) ou nome, caso o
+        // WhatsApp abra a lista de contatos (comum com ACTION_SEND_MULTIPLE).
+        val copyValue = when {
+            digits.startsWith("55") && digits.length >= 12 -> digits.substring(2)
+            digits.length >= 8 -> digits
+            else -> fallbackLabel.trim()
+        }
+        if (copyValue.isNotEmpty()) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Contato WhatsApp", copyValue))
+            Toast.makeText(
+                context,
+                "Copiado: $copyValue (se abrir lista, cole na busca)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         val targetPkg = pickInstalledWhatsApp(context, preferBusiness)
         if (targetPkg != null) {
             baseIntent.setPackage(targetPkg)
-            baseIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            baseIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             context.startActivity(baseIntent)
         } else {
             val chooser = Intent.createChooser(baseIntent, "Enviar MP3 pelo WhatsApp").apply {
