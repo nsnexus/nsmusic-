@@ -17,6 +17,10 @@ const MAX_PAGINAS = 80; // 40 mil pedidos pagos no mês: muito acima do moviment
 
 // Projeção mínima para faturamento/vendas: omite UTMs, cliques, WhatsApp, áudio e produção
 // que deixavam cada página em 50 extrações JSONB e estouravam o timeout de 8 s do Postgres.
+const CAMPOS_TRACKING_VENDAS = [
+  'ttclid', 'fbclid', 'gclid', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm',
+  'trafficSource', 'platform', 'referrer', 'userAgent',
+];
 const CAMPOS_EXTRAS_VENDAS = [
   'isSecondGeneration', 'origem', 'paidSku', 'parentOrderId', 'paidAmount', 'paymentIntentSku',
   'videoAddonPaid', 'videoPaidAt', 'videoPaidAmount', 'videoPaymentId',
@@ -27,10 +31,15 @@ const CAMPOS_EXTRAS_VENDAS = [
   'paymentId', 'paymentIntentId', 'paymentMethod', 'paymentGateway', 'stripeSessionId',
   'customVoicePaymentId', 'secondSongPaymentId', 'country', 'currency', 'usPackageSku',
 ];
-const COLUNAS_LEVES_VENDAS = [
+const COLUNAS_BASE_VENDAS = [
   'id', 'order_number', 'payment_status', 'paid_at', 'created_at',
   'has_video_access', 'has_carta_access', 'has_playback_access', 'has_retrospectiva_access', 'has_karaoke_access',
   ...CAMPOS_EXTRAS_VENDAS.map((k) => `x_${k}:extras->${k}`),
+];
+const COLUNAS_LEVES_VENDAS = COLUNAS_BASE_VENDAS.join(',');
+const COLUNAS_LEVES_VENDAS_TRACKING = [
+  ...COLUNAS_BASE_VENDAS,
+  ...CAMPOS_TRACKING_VENDAS.map((k) => `x_${k}:extras->${k}`),
 ].join(',');
 
 async function buscarTudo(montar) {
@@ -47,9 +56,10 @@ async function buscarTudo(montar) {
   return out;
 }
 
-function remontarPedidoVendas(row) {
+function remontarPedidoVendas(row, incluirTracking = false) {
   const extras = (row.extras && typeof row.extras === 'object') ? { ...row.extras } : {};
-  for (const k of CAMPOS_EXTRAS_VENDAS) {
+  const campos = incluirTracking ? [...CAMPOS_EXTRAS_VENDAS, ...CAMPOS_TRACKING_VENDAS] : CAMPOS_EXTRAS_VENDAS;
+  for (const k of campos) {
     const v = row[`x_${k}`];
     if (v !== undefined && v !== null) extras[k] = v;
   }
@@ -100,29 +110,30 @@ export function somarPorDia(pedidosSp, mes) {
  * Pedidos que podem ter faturamento entre os dias `de` e `ate` (inclusive, AAAA-MM-DD de Brasília):
  * pagos nesse intervalo + recentes com add-on (pago em outro dia).
  */
-export async function buscarPedidosDoIntervalo(supabase, de, ate) {
+export async function buscarPedidosDoIntervalo(supabase, de, ate, { incluirTracking = false } = {}) {
   const inicio = inicioDiaUtc(de);
   const fim = inicioDiaUtc(somarDias(ate, 1));
   const desdeAddon = inicioDiaUtc(somarDias(de, -12));
+  const colunas = incluirTracking ? COLUNAS_LEVES_VENDAS_TRACKING : COLUNAS_LEVES_VENDAS;
 
   const [pagos, comAddon] = await Promise.all([
-    buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_VENDAS)
+    buscarTudo(() => supabase.from('orders').select(colunas)
       .is('deleted_at', null)
       .in('payment_status', ['PAGO', 'PAGAMENTO_APROVADO'])
       .gte('paid_at', inicio).lt('paid_at', fim)
       .order('paid_at', { ascending: true }).order('id', { ascending: true })),
-    buscarTudo(() => supabase.from('orders').select(COLUNAS_LEVES_VENDAS)
+    buscarTudo(() => supabase.from('orders').select(colunas)
       .is('deleted_at', null)
       .gte('created_at', desdeAddon).lt('created_at', fim)
-      // Adicional pago no período mexeu no pedido no período (updateOrder grava updated_at). Sem isto
-      // vinham todos os pedidos com vídeo dos últimos 12 dias, milhares, a cada atualização.
+      // Ordenar por updated_at faz o Postgres usar o índice parcial idx_orders_addons_updated_at
+      // (488 kB) em vez de varrer 12 dias de pedidos pelo índice de created_at.
       .gte('updated_at', inicio)
       .or('has_video_access.is.true,has_carta_access.is.true,has_playback_access.is.true,has_retrospectiva_access.is.true,has_karaoke_access.is.true')
-      .order('created_at', { ascending: true }).order('id', { ascending: true })),
+      .order('updated_at', { ascending: true }).order('id', { ascending: true })),
   ]);
   const porId = new Map();
   for (const row of [...pagos, ...comAddon]) porId.set(row.id, row);
-  return [...porId.values()].map((row) => paraRelogioSp(remontarPedidoVendas(row)));
+  return [...porId.values()].map((row) => paraRelogioSp(remontarPedidoVendas(row, incluirTracking)));
 }
 
 // Dias FECHADOS do painel: contados uma vez, com a MESMA conta de hoje/ontem (pedidos pagos pelo

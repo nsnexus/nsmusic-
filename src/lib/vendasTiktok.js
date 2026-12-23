@@ -59,7 +59,7 @@ export async function calcularTiktokDoMes(supabase, mes, agora = new Date(), { m
   for (const d of faltando) {
     if (!aoVivo(d) && antigos >= maxDias) break;
     try {
-      dias[d] = somarTiktokDoDia(await buscarPedidosDoIntervalo(supabase, d, d), d);
+      dias[d] = somarTiktokDoDia(await buscarPedidosDoIntervalo(supabase, d, d, { incluirTracking: true }), d);
     } catch (e) {
       console.warn(`[vendasTiktok] Não contou ${d} agora:`, e?.message);
       break; // banco ocupado: a próxima chamada continua

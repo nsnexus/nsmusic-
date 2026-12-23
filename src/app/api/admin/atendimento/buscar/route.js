@@ -97,7 +97,7 @@ async function buscar(req) {
       const maisAntigo = pedidos.map((p) => p.createdAt).filter(Boolean).sort()[0];
       let qFilhos = supabase.from('orders').select(COLUNAS_BUSCA)
         .is('deleted_at', null)
-        .or(refs.map((ref) => `extras->>parentOrderId.eq.${ref}`).join(','));
+        .in('extras->>parentOrderId', refs);
       if (maisAntigo) qFilhos = qFilhos.gte('created_at', maisAntigo);
       const r = await qFilhos.limit(40);
       if (!r.error && Array.isArray(r.data)) filhos = r.data.map(pedidoDaLinha).filter(Boolean);

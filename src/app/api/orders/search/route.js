@@ -54,23 +54,37 @@ export async function GET(req) {
 
     if (search) {
       const safeSearch = search.replace(/[,()]/g, '');
-      const searchDigits = search.replace(/\D/g, '');
-      let orClause = `customer_name.ilike.%${safeSearch}%,honoree_name.ilike.%${safeSearch}%,order_number.ilike.%${safeSearch}%,customer_phone.ilike.%${safeSearch}%`;
-      if (searchDigits.length >= 4) {
-        orClause += `,customer_phone_digits.ilike.%${searchDigits}%`;
-        const digitsNo55 = searchDigits.startsWith('55') && searchDigits.length >= 12
-          ? searchDigits.substring(2)
-          : (searchDigits.startsWith('55') && searchDigits.length >= 3 && searchDigits[2] !== '9' ? searchDigits.substring(2) : '');
-        if (digitsNo55.length >= 4) {
-          orClause += `,customer_phone_digits.ilike.%${digitsNo55}%,customer_phone.ilike.%${digitsNo55}%`;
+      const upperSearch = search.toUpperCase();
+      const colunasBusca = 'id, order_number, customer_name, customer_phone, honoree_name, payment_status, production_status, audio_url, audio_files, suno_task_id, created_at';
+      let ordersQuery = supabase
+        .from('orders')
+        .select(colunasBusca)
+        .is('deleted_at', null);
+
+      if (/^(NS|US)-[A-Z0-9]{6,}-\d{3,}-\d{4}$/.test(upperSearch)) {
+        ordersQuery = ordersQuery.eq('order_number', upperSearch);
+      } else {
+        const searchDigits = search.replace(/\D/g, '');
+        const terms = new Set([
+          `customer_name.ilike.%${safeSearch}%`,
+          `honoree_name.ilike.%${safeSearch}%`,
+          `order_number.ilike.%${safeSearch}%`,
+          `customer_phone.ilike.%${safeSearch}%`,
+        ]);
+        if (searchDigits.length >= 4) {
+          terms.add(`customer_phone_digits.ilike.%${searchDigits}%`);
+          const digitsNo55 = searchDigits.startsWith('55') && searchDigits.length >= 12
+            ? searchDigits.substring(2)
+            : (searchDigits.startsWith('55') && searchDigits.length >= 3 && searchDigits[2] !== '9' ? searchDigits.substring(2) : '');
+          if (digitsNo55.length >= 4) {
+            terms.add(`customer_phone_digits.ilike.%${digitsNo55}%`);
+            terms.add(`customer_phone.ilike.%${digitsNo55}%`);
+          }
         }
+        ordersQuery = ordersQuery.or([...terms].join(','));
       }
 
-      const { data: orders, error: oErr } = await supabase
-        .from('orders')
-        .select('*')
-        .is('deleted_at', null)
-        .or(orClause)
+      const { data: orders, error: oErr } = await ordersQuery
         .order('created_at', { ascending: false })
         .limit(100);
 

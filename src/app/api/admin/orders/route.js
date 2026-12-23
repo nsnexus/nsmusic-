@@ -181,32 +181,36 @@ export async function GET(req) {
       q = q.eq('production_status', productionStatus);
     }
 
-    if (search && /^NS-[A-Z0-9]{6,}-\d{3,}-\d{4}$/.test(numeroDoPedidoNoTexto(search))) {
+    const numCompleto = search ? numeroDoPedidoNoTexto(search) : '';
+    if (search && /^(NS|US)-[A-Z0-9]{6,}-\d{3,}-\d{4}$/i.test(numCompleto)) {
       // Número completo do pedido: vai direto nele (índice), sem varrer nomes e telefones.
-      q = q.eq('order_number', numeroDoPedidoNoTexto(search));
+      q = q.eq('order_number', numCompleto.toUpperCase());
+    } else if (search && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(search)) {
+      // E-mail completo: consulta direta no índice de customer_email.
+      q = q.ilike('customer_email', search.replace(/[,()]/g, ''));
     } else if (search) {
       const safe = search.replace(/[,()]/g, '');
       const digits = search.replace(/\D/g, '');
-      const terms = [
+      const terms = new Set([
         `customer_name.ilike.*${safe}*`,
         `customer_phone.ilike.*${safe}*`,
         `customer_email.ilike.*${safe}*`,
         `honoree_name.ilike.*${safe}*`,
-        `order_number.ilike.*${safe}*`
-      ];
+        `order_number.ilike.*${safe}*`,
+      ]);
       if (digits && digits.length >= 4) {
-        terms.push(`customer_phone.ilike.*${digits}*`);
-        terms.push(`customer_phone_digits.ilike.*${digits}*`);
+        terms.add(`customer_phone.ilike.*${digits}*`);
+        terms.add(`customer_phone_digits.ilike.*${digits}*`);
         if (digits.length >= 7) {
           const suffix8 = digits.length >= 8 ? digits.slice(-8) : digits;
           const suffix7 = digits.slice(-7);
-          terms.push(`customer_phone.ilike.*${suffix8}*`);
-          terms.push(`customer_phone_digits.ilike.*${suffix8}*`);
-          terms.push(`customer_phone.ilike.*${suffix7}*`);
-          terms.push(`customer_phone_digits.ilike.*${suffix7}*`);
+          terms.add(`customer_phone.ilike.*${suffix8}*`);
+          terms.add(`customer_phone_digits.ilike.*${suffix8}*`);
+          terms.add(`customer_phone.ilike.*${suffix7}*`);
+          terms.add(`customer_phone_digits.ilike.*${suffix7}*`);
         }
       }
-      q = q.or(terms.join(','));
+      q = q.or([...terms].join(','));
     }
 
     q = aplicarOrdem(q, searchParams.get('ordem')).limit(limitCount).offset(offset);
