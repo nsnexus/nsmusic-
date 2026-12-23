@@ -543,18 +543,8 @@ export async function POST(req) {
       }
     }
 
-    // Deixa o painel de vendas do Dashboard sempre calculado, para ele abrir na hora.
-    if (fazPagamentos) {
-      try {
-        const { atualizarPainel } = await import('@/lib/painelVendas');
-        const supabase = getSupabaseEdge(env);
-        if (supabase) await atualizarPainel(env, supabase);
-        resposta.painel = Boolean(supabase);
-      } catch (err) {
-        console.warn('[reconcile] Painel de vendas não atualizado:', err?.message);
-        resposta.painel = false;
-      }
-    }
+    // Painel de vendas do Dashboard é atualizado apenas manualmente pelo botão "Atualizar"
+    // (evita recálculos automáticos em segundo plano e sobrescrita de gastos com anúncios).
 
     // WhatsApp só para quem sumiu: música pronta sem prévia ouvida (15 min) e pagamento sem a
     // entrega aberta (10 min). Isolado: falha aqui não atrapalha o resto. Ver src/lib/avisosAtrasados.js.
