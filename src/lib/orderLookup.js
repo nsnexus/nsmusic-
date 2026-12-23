@@ -210,9 +210,12 @@ export async function findOrderByIdOrNumber(candidate, env = {}) {
     }
   }
 
-  // Busca direta por índice único (PK id ou order_number) antes de cair em OR (evita BitmapOr em 2 índices)
+  // Busca direta por índice único (PK id ou order_number).
+  // NUNCA dispara 2ª query quando a 1ª deu erro/timeout (evita cascata de sobrecarga no banco)
+  // nem quando é um ID de 20 chars alfanuméricos (que só existe em `id`).
   try {
     const ehOrderNumber = /^(NS|US|SESSION)-/i.test(trimmed);
+    const ehIdCanonico = /^[A-Za-z0-9]{20}$/.test(trimmed);
     const colunaPrincipal = ehOrderNumber ? 'order_number' : 'id';
     const { data: directData, error: directErr } = await supabase
       .from('orders')
@@ -220,16 +223,24 @@ export async function findOrderByIdOrNumber(candidate, env = {}) {
       .eq(colunaPrincipal, trimmed)
       .limit(1);
 
-    if (!directErr && Array.isArray(directData) && directData.length > 0) {
+    if (directErr) {
+      console.warn('[OrderLookup] Falha na busca principal Supabase:', directErr.message);
+      return null;
+    }
+
+    if (Array.isArray(directData) && directData.length > 0) {
       return mapSupabaseOrderToFirestore(directData[0]);
     }
 
-    // Fallback para formatos legados (ex: IDs com prefixo atípico ou order_number fora do padrão)
-    const colunaAlternativa = ehOrderNumber ? 'id' : 'order_number';
+    if (ehOrderNumber || ehIdCanonico) {
+      return null;
+    }
+
+    // Fallback apenas para formatos legados atípicos
     const { data, error } = await supabase
       .from('orders')
       .select('*')
-      .eq(colunaAlternativa, trimmed)
+      .eq('order_number', trimmed)
       .limit(1);
 
     if (!error && Array.isArray(data) && data.length > 0) {
