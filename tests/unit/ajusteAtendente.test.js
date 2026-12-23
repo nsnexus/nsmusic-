@@ -1,0 +1,140 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const config = new Map();
+const pedidosDb = new Map();
+vi.mock('@/lib/supabase-edge.js', () => ({ getSupabaseEdge: () => ({ from: () => ({
+  insert: async (l) => { if (config.has(l.chave)) return { error: { code: '23505' } }; config.set(l.chave, l); return {}; },
+  select: () => ({ eq: (_c, k) => ({ maybeSingle: async () => ({ data: config.get(k) || null }) }) }),
+  delete: () => ({ eq: async (_c, k) => { config.delete(k); return {}; } }),
+}) }) }));
+vi.mock('@/lib/supabaseDb.js', () => ({
+  getOrder: async (id) => pedidosDb.get(id) || null,
+  updateOrder: async (id, m) => { pedidosDb.set(id, { ...pedidosDb.get(id), ...m }); },
+}));
+let daPessoa = { pedidos: [], erro: null };
+vi.mock('@/lib/cotaConsulta.js', async (original) => ({ ...(await original()), buscarPedidosDaPessoa: async () => daPessoa }));
+vi.mock('@/lib/cotaReset.js', () => ({ lerResetDeCota: async () => '' }));
+let bloqueado = false;
+vi.mock('@/lib/blocklist.js', () => ({ isContactBlocked: async () => ({ blocked: bloqueado }) }));
+
+const { proporAjuste, gravarAjuste, podeMexer, trocarNome, cotaDeGravacoes } = await import('@/lib/ajusteAtendente.js');
+const { conversar } = await import('@/lib/personaWhatsapp.js');
+const { PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
+
+const letra = '[Verso]\nTatiane, minha rainha\nLuz da casa\n[Refrão]\nOh Tatiane, eu te amo demais';
+const naoPago = { id: 'p1', orderNumber: 'NS-ABC-1', customerPhone: '63984097312', honoreeName: 'Tereza', story: 'Minha mãe Tereza', lyrics: letra, audioFiles: ['https://cdn/1.mp3'], musicStyle: 'Pop', paymentStatus: 'AGUARDANDO_PAGAMENTO', productionStatus: 'AUDIO_GERADO', sunoGenerationCount: 1 };
+const pago = { ...naoPago, paymentStatus: 'PAGO' };
+const nome = { tipo: 'nome', errado: 'Tatiane', certo: 'Tereza' };
+const ritmo = { tipo: 'ritmo', estilo: 'Sertanejo' };
+const gerou = (n, extra = {}) => ({ productionStatus: 'AUDIO_GERADO', sunoGenerationCount: n, temAudio: true, paymentStatus: 'AGUARDANDO_PAGAMENTO', createdAt: '2026-12-23T00:00:00Z', ...extra });
+
+beforeEach(() => { config.clear(); pedidosDb.clear(); bloqueado = false; daPessoa = { pedidos: [gerou(1)], erro: null }; });
+
+describe('quem tem direito', () => {
+  it('não pago, com geração sobrando: de graça', async () => {
+    expect((await proporAjuste(naoPago, ritmo)).proposta.modo).toBe('cota');
+  });
+  it('conta cada regravação, mesmo num pedido só', async () => {
+    daPessoa.pedidos = [gerou(5)];
+    expect(await cotaDeGravacoes(naoPago)).toMatchObject({ usados: 5, cota: 5, bloqueado: true });
+    expect(await proporAjuste(naoPago, ritmo)).toEqual({ ok: false, motivo: 'limite' });
+  });
+  it('banco fora: não grava de graça no escuro', async () => {
+    daPessoa = { pedidos: [], erro: 'fora' };
+    await expect(proporAjuste(naoPago, ritmo)).rejects.toThrow();
+  });
+  it('pago: erro nosso no nome é grátis uma vez; o resto é ajuste pago', async () => {
+    expect((await proporAjuste(pago, nome)).proposta.modo).toBe('erro_nosso');
+    expect((await proporAjuste({ ...pago, correcaoNomeGratisEm: 'x' }, nome)).motivo).toBe('gratis_ja_usado');
+    expect((await proporAjuste({ ...pago, honoreeName: 'Tatiane', story: 'Tatiane' }, nome)).motivo).toBe('ajuste_pago');
+    expect((await proporAjuste(pago, ritmo)).motivo).toBe('ajuste_pago');
+  });
+  it('só mexe no pedido de quem está na conversa', () => {
+    expect(podeMexer(naoPago, { telefone: '5563984097312' })).toBe(true);
+    expect(podeMexer(naoPago, { telefone: '556384097312' })).toBe(true);
+    expect(podeMexer(naoPago, { telefone: '5511999998888', textoCliente: 'é o da Tereza' })).toBe(false);
+    expect(podeMexer(naoPago, { telefone: '', textoCliente: 'Pedido ns-abc-1' })).toBe(true);
+  });
+});
+
+describe('troca do nome', () => {
+  it('troca só a palavra inteira', () => {
+    expect(trocarNome('Ana e Mariana, ANA!', 'Ana', 'Joana')).toBe('Joana e Mariana, Joana!');
+  });
+  it('nome que não está na letra não vira proposta', async () => {
+    expect((await proporAjuste(naoPago, { ...nome, errado: 'Paula' })).motivo).toBe('nome_nao_esta_na_letra');
+  });
+});
+
+describe('gravar', () => {
+  const propor = async (p, a) => { pedidosDb.set(p.id, p); return (await proporAjuste(p, a)).proposta; };
+
+  it('dois "sim" juntos gravam uma vez só', async () => {
+    const proposta = await propor(pago, nome);
+    const regerar = vi.fn(async () => ({ ok: true }));
+    const r = await Promise.all([gravarAjuste(proposta, {}, { regerar }), gravarAjuste(proposta, {}, { regerar })]);
+    expect(regerar).toHaveBeenCalledOnce();
+    expect(r.filter((x) => x.ok)).toHaveLength(1);
+    expect(pedidosDb.get('p1').lyrics).not.toContain('Tatiane');
+    expect(pedidosDb.get('p1').correcaoNomeGratisEm).toBeTruthy();
+    expect(pedidosDb.get('p1').paymentStatus).toBe('PAGO');
+  });
+  it('falhou: devolve a letra, solta a trava e avisa o dono', async () => {
+    const proposta = await propor(pago, nome);
+    const avisar = vi.fn();
+    expect((await gravarAjuste(proposta, {}, { regerar: async () => ({ ok: false }), avisar })).ok).toBe(false);
+    expect(pedidosDb.get('p1').lyrics).toBe(letra);
+    expect(pedidosDb.get('p1').correcaoNomeGratisEm).toBeNull();
+    expect(avisar).toHaveBeenCalledOnce();
+    expect((await gravarAjuste(proposta, {}, { regerar: async () => ({ ok: true }) })).ok).toBe(true);
+  });
+  it('confere o limite e o bloqueio de novo na hora de gravar', async () => {
+    const proposta = await propor(naoPago, ritmo);
+    const regerar = vi.fn(async () => ({ ok: true }));
+    daPessoa.pedidos = [gerou(5)];
+    expect((await gravarAjuste(proposta, {}, { regerar })).motivo).toBe('limite');
+    daPessoa.pedidos = [gerou(1)];
+    bloqueado = true;
+    expect((await gravarAjuste(proposta, {}, { regerar })).motivo).toBe('bloqueado');
+    expect(regerar).not.toHaveBeenCalled();
+  });
+});
+
+describe('na conversa', () => {
+  const ag = (n, args = {}) => ({ resposta: '', acao: { nome: n, args }, pedido: 'p1' });
+  const fala = (resposta) => ({ resposta, acao: null, pedido: 'p1', nota: '' });
+  const chamar = (passos, extra = {}, deps = {}) => {
+    const ia = vi.fn();
+    passos.forEach((p) => (p instanceof Error ? ia.mockRejectedValueOnce(p) : ia.mockResolvedValueOnce(p)));
+    return conversar({ mensagens: ['oi'], pedidos: [naoPago], telefone: '5563984097312', ...extra }, {}, { ia, persona: PERSONA_PADRAO, conhecimento: '', gravarAjuste: async () => ({ ok: true }), ...deps }).then((r) => ({ r, ia }));
+  };
+
+  it('ritmo de música não paga: propõe, grava e conta, tudo num turno', async () => {
+    const gravar = vi.fn(async () => ({ ok: true }));
+    const { r } = await chamar([ag('propor_ajuste', ritmo), ag('gravar_ajuste'), fala('Prontinho, já mandei gravar em sertanejo!')], {}, { gravarAjuste: gravar });
+    expect(gravar).toHaveBeenCalledOnce();
+    expect(r).toMatchObject({ gravou: true, proposta: null });
+  });
+  it('nome: não grava antes do cliente aprovar; no "sim" seguinte grava', async () => {
+    const gravar = vi.fn(async () => ({ ok: true }));
+    const a = await chamar([ag('propor_ajuste', nome), ag('gravar_ajuste'), fala('Fica Tereza no lugar de Tatiane. Posso gravar?')], {}, { gravarAjuste: gravar });
+    expect(gravar).not.toHaveBeenCalled();
+    const b = await chamar([ag('gravar_ajuste'), fala('Já mandei gravar!')], { mensagens: ['Sim'], proposta: a.r.proposta }, { gravarAjuste: gravar });
+    expect(gravar).toHaveBeenCalledOnce();
+    expect(b.r.gravou).toBe(true);
+  });
+  it('barra "já mandei gravar" quando nada foi gravado', async () => {
+    const { r, ia } = await chamar([fala('Já mandei gravar a nova versão!'), fala('Qual ritmo você prefere?')]);
+    expect(ia).toHaveBeenCalledTimes(2);
+    expect(r.resposta).toContain('Qual ritmo');
+  });
+  it('gravou e a IA caiu: o cliente é avisado mesmo assim, com o link para pagar', async () => {
+    const { r } = await chamar([ag('propor_ajuste', ritmo), ag('gravar_ajuste'), new Error('fora')]);
+    expect(r.resposta).toMatch(/já mandei gravar[\s\S]*finaliza o pagamento/);
+  });
+  it('estourou o limite: a IA recebe a regra para explicar', async () => {
+    daPessoa.pedidos = [gerou(5)];
+    const { ia } = await chamar([ag('propor_ajuste', ritmo), fala('Suas gravações de graça acabaram.')]);
+    expect(ia.mock.calls[1][1]).toContain('LIMITE');
+  });
+});
