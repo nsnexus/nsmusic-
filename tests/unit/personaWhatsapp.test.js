@@ -1,0 +1,173 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Banco em memória com a tabela `config`.
+const linhas = new Map();
+const banco = {
+  from: () => ({
+    select: () => {
+      const filtros = [];
+      const q = {
+        eq: (_c, v) => ({ maybeSingle: async () => ({ data: linhas.get(v) || null }) }),
+        gte: () => q,
+        like: (_c, v) => { filtros.push((l) => l.chave.startsWith(v.slice(0, -1))); return q; },
+        order: () => q,
+        limit: () => q,
+        then: (ok) => ok({ data: [...linhas.values()].filter((l) => filtros.every((f) => f(l))) }),
+      };
+      return q;
+    },
+    insert: async (l) => { linhas.set(l.chave, l); return {}; },
+    upsert: async (l) => { linhas.set(l.chave, l); return {}; },
+    delete: () => ({ in: async (_c, ks) => { ks.forEach((k) => linhas.delete(k)); return {}; }, eq: async (_c, k) => { linhas.delete(k); return {}; } }),
+  }),
+};
+const pedido = {
+  id: 'ord1', orderNumber: 'NS-X-1', customerName: 'Ana', honoreeName: 'Luciana e Paula', paymentStatus: 'PAGO',
+  audioFiles: ['https://cdn/1.mp3'], lyrics: '[Verso]\nLuciana', createdAt: '2026-12-23T10:00:00Z',
+};
+let pedidos = [pedido];
+let pausado = false;
+const ia = vi.fn();
+
+vi.mock('@/lib/supabase-edge.js', () => ({ getSupabaseEdge: () => banco }));
+vi.mock('@/lib/gemini.js', () => ({ runJsonCompletion: (...a) => ia(...a), runTextCompletion: async () => '' }));
+vi.mock('@/lib/orderLookup.js', () => ({
+  findOrderByIdOrNumber: async (id) => pedidos.find((p) => p.id === id) || null,
+  findOrdersByPhone: async () => pedidos,
+  findRecentOrderByPhone: async () => pedidos[0] || null,
+}));
+vi.mock('@/lib/whatsappAgent.js', () => ({
+  isAgentPausedForPhone: async () => pausado,
+  pauseAgentForPhone: async () => { pausado = true; },
+  resumeAgentForPhone: async () => { pausado = false; },
+}));
+
+const { conversar, problemaNaResposta } = await import('@/lib/personaWhatsapp.js');
+const { abrirLeva } = await import('@/lib/rajadaMensagens.js');
+const { processarAutoResponder } = await import('@/lib/autoresponderHandler.js');
+const { ensinar, lerTreino, PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
+
+const env = { OPENAI_API_KEY: 'x' };
+const base = { mensagens: ['oi'], pedidos, pedidoId: 'ord1' };
+const deps = { persona: PERSONA_PADRAO, conhecimento: 'Música: R$ 9,99' };
+const falar = (resposta, resto = {}) => ({ resposta, acao: null, pedido: 'ord1', nota: '', duvida: '', ...resto });
+const mandar = (message) => processarAutoResponder({ messengerPackageName: 'com.whatsapp.w4b', query: { sender: '+5511999990000', message } }, env);
+
+beforeEach(() => { linhas.clear(); ia.mockReset(); pausado = false; pedidos = [pedido]; vi.useRealTimers(); });
+
+describe('uma resposta por recado', () => {
+  it('"Não tem luciana" + "Lidiana" viram UMA resposta, com a IA lendo as duas', async () => {
+    vi.useFakeTimers();
+    ia.mockResolvedValue(falar('Puxa, desculpa! É Lidiana no lugar de Luciana, né?'));
+    const primeira = mandar('Não tem luciana');
+    await vi.advanceTimersByTimeAsync(3000);
+    const segunda = mandar('Lidiana');
+    await vi.advanceTimersByTimeAsync(10000);
+    expect((await primeira).replies).toEqual([]);
+    expect((await segunda).replies).toHaveLength(1);
+    expect(ia).toHaveBeenCalledTimes(1);
+    expect(ia.mock.calls[0][1]).toContain('> Não tem luciana\n> Lidiana');
+    expect([...linhas.keys()].filter((k) => k.includes('rajada'))).toEqual([]);
+  });
+
+  it('chegou outra enquanto a IA escrevia: descarta e a nova responde por todas', async () => {
+    vi.useFakeTimers();
+    ia.mockImplementation(() => new Promise((r) => { setTimeout(() => r(falar('Certo!')), 4000); }));
+    const a = mandar('Não tem luciana');
+    await vi.advanceTimersByTimeAsync(8000); // já esperou e está escrevendo
+    const b = mandar('é Lidiana');
+    await vi.advanceTimersByTimeAsync(20000);
+    expect((await a).replies).toEqual([]);
+    expect((await b).replies).toEqual([{ message: 'Certo!' }]);
+    expect(ia.mock.calls[1][1]).toContain('> Não tem luciana\n> é Lidiana');
+  });
+
+  it('não mistura contatos diferentes', async () => {
+    const semEspera = { aguardar: async () => {} };
+    await abrirLeva(banco, 'a', 'de outro', semEspera);
+    expect((await abrirLeva(banco, 'ab', 'meu', semEspera)).textos).toEqual(['meu']);
+  });
+});
+
+describe('a atendente', () => {
+  it('sabe pelos dados se o cliente pagou', async () => {
+    ia.mockResolvedValue(falar('Tudo certo!'));
+    await conversar(base, env, { ...deps, ia });
+    expect(ia.mock.calls[0][1]).toMatch(/pagamento: PAGO · música: PRONTA/);
+  });
+
+  it('confere no banco antes de responder "já paguei"', async () => {
+    const naoPago = { ...pedido, paymentStatus: 'AGUARDANDO_PAGAMENTO' };
+    const conferirPagamento = vi.fn(async () => ({ ok: true, estado: 'liberado_agora' }));
+    ia.mockResolvedValueOnce({ resposta: '', acao: { nome: 'conferir_pagamento' }, pedido: 'ord1' })
+      .mockResolvedValueOnce(falar('Achei aqui, seu Pix caiu!'));
+    const r = await conversar({ ...base, pedidos: [naoPago] }, env, { ...deps, ia, conferirPagamento });
+    expect(conferirPagamento).toHaveBeenCalledOnce();
+    expect(r.resposta).toContain('caiu');
+  });
+
+  it('barra pagamento, preço e link inventados', async () => {
+    expect(problemaNaResposta('Seu pagamento foi confirmado!', '', false)).toMatch(/pagamento/);
+    expect(problemaNaResposta('O Pix ainda não caiu, tá?', '', false)).toBe('');
+    expect(problemaNaResposta('Fica R$ 5,00', 'R$ 9,99', true)).toMatch(/preço/);
+    expect(problemaNaResposta('Fica R$ 9,99.', 'R$ 9,99', true)).toBe('');
+    expect(problemaNaResposta('Entra em https://golpe.com', 'https://nsmusic.ia.br', true)).toMatch(/link/);
+    ia.mockResolvedValue(falar('Só R$ 1,00!'));
+    expect((await conversar(base, env, { ...deps, ia })).falhou).toBe(true);
+  });
+
+  it('não manda música de pedido não pago', async () => {
+    ia.mockResolvedValueOnce(falar('Vou mandar!', { acao: { nome: 'mandar_musicas' } })).mockResolvedValueOnce(falar('Ela libera depois do Pix.'));
+    const r = await conversar({ ...base, pedidos: [{ ...pedido, paymentStatus: 'AGUARDANDO_PAGAMENTO' }] }, env, { ...deps, ia });
+    expect(r.acao).toBe('');
+    expect(r.resposta).toContain('depois do Pix');
+  });
+});
+
+describe('ligação com o app', () => {
+  const rapido = async (texto) => {
+    vi.useFakeTimers();
+    const p = mandar(texto);
+    await vi.advanceTimersByTimeAsync(7000);
+    vi.useRealTimers();
+    return p;
+  };
+
+  it('mandar músicas devolve os áudios para o app', async () => {
+    ia.mockResolvedValue(falar('Já te mando aqui!', { acao: { nome: 'mandar_musicas' } }));
+    const r = await rapido('cadê minha música?');
+    expect(r.audioJob.tracks).toHaveLength(1);
+    expect(pausado).toBe(true);
+  });
+
+  it('letra vai logo depois da fala dela', async () => {
+    ia.mockResolvedValue(falar('Claro, olha ela aqui:', { acao: { nome: 'mandar_letra' } }));
+    expect((await rapido('me manda a letra')).replies).toHaveLength(2);
+  });
+
+  it('"sim" depois de uma pergunta é respondido', async () => {
+    ia.mockResolvedValue(falar('Quer que eu te mande os áudios?'));
+    await rapido('minha música');
+    ia.mockResolvedValue(falar('Combinado.'));
+    expect((await rapido('sim')).replies).toEqual([{ message: 'Combinado.' }]);
+  });
+
+  it('IA fora do ar: o caminho antigo responde', async () => {
+    ia.mockRejectedValue(new Error('fora'));
+    expect((await rapido('oi')).replies[0].message).toContain('Ana');
+  });
+
+  it('dúvida vai para o painel, e a lição ensinada entra na conversa seguinte', async () => {
+    ia.mockResolvedValue(falar('Vou confirmar com a equipe, tá?', { acao: { nome: 'chamar_equipe' }, duvida: 'Fazemos CD físico?' }));
+    await rapido('vocês gravam em CD?');
+    const { duvidas } = await lerTreino(env);
+    expect(duvidas[0].duvida).toBe('Fazemos CD físico?');
+    await ensinar({ situacao: 'pedem CD', resposta: 'Só digital por enquanto', duvidaId: duvidas[0].id }, env);
+    expect((await lerTreino(env)).duvidas).toEqual([]);
+    pausado = false;
+    [...linhas.keys()].filter((k) => k.includes('conversa')).forEach((k) => linhas.delete(k));
+    ia.mockResolvedValue(falar('Só digital!'));
+    await rapido('e CD?');
+    expect(ia.mock.lastCall[1]).toContain('Só digital por enquanto');
+  });
+});

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ConfigAtendenteIA from './ConfigAtendenteIA';
+import TreinoAtendente from './TreinoAtendente';
 import ModeloEntregaWhatsApp from './ModeloEntregaWhatsApp';
 
 // Aba "Atendimentos" do painel: histórico do chat de suporte do site (/suporte).
@@ -128,6 +129,7 @@ export default function AbaAtendimentos({ authUser }) {
     <>
     <ModeloEntregaWhatsApp authUser={authUser} />
     <ConfigAtendenteIA authUser={authUser} />
+    <TreinoAtendente authUser={authUser} />
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
       <section style={{ flex: '1 1 380px', minWidth: 0 }}>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
