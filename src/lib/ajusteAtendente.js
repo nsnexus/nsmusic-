@@ -63,8 +63,45 @@ export async function cotaDeGravacoes(pedido, env = {}) {
 
 /** O cliente escreveu o nome certo no pedido e a letra saiu com outro. */
 export function erroNossoNoNome(pedido, errado, certo) {
-  return temNome(`${pedido?.honoreeName || ''}\n${pedido?.story || ''}`, certo)
+  // Título trocado depois (de graça) não prova que o formulário estava certo: vale o nome original.
+  const noFormulario = pedido?.homenageadoOriginal ?? pedido?.extras?.homenageadoOriginal ?? pedido?.honoreeName;
+  return temNome(`${noFormulario || ''}\n${pedido?.story || ''}`, certo)
     && temNome(pedido?.lyrics, errado) && !temNome(pedido?.lyrics, certo);
+}
+
+const limparTitulo = (v) => String(v || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ,&'.-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+/**
+ * Troca o "Uma canção para X" / "De Y" da página do pedido. É só texto: não grava música, não custa.
+ * @returns {Promise<{ok: false, motivo: string} | {ok: true, pedido: object, para: string, de: string, nomeAntigoNaLetra: string}>}
+ */
+export async function trocarTitulo(pedidoId, { para = '', de = '' } = {}, env = {}) {
+  const novoPara = limparTitulo(para);
+  const novoDe = limparTitulo(de);
+  if (novoPara.length < 2 && novoDe.length < 2) return { ok: false, motivo: 'faltam_nomes_titulo' };
+  const pedido = await getOrder(pedidoId, env);
+  if (!pedido) return { ok: false, motivo: 'falha' };
+  const antigo = String(pedido.honoreeName || '').trim();
+  const mudancas = {
+    ...(novoPara.length >= 2 && novoPara !== antigo ? {
+      honoreeName: novoPara,
+      homenageadoOriginal: pedido.homenageadoOriginal ?? pedido.extras?.homenageadoOriginal ?? antigo,
+    } : {}),
+    ...(novoDe.length >= 2 && novoDe !== pedido.customerName ? { customerName: novoDe } : {}),
+  };
+  if (!Object.keys(mudancas).length) return { ok: false, motivo: 'titulo_ja_certo' };
+  await updateOrder(pedido.id, mudancas, env);
+  const novo = { ...pedido, ...mudancas };
+  return {
+    ok: true, pedido: novo, para: novo.honoreeName, de: novo.customerName,
+    nomeAntigoNaLetra: mudancas.honoreeName && temNome(pedido.lyrics, antigo) ? antigo : '',
+  };
+}
+
+/** Minutos desde que a gravação atual começou (null: sem gravação ou sem horário). */
+export function minutosGravando(p, agora = Date.now()) {
+  const inicio = Date.parse(p?.sunoRequestedAt || '');
+  return estaGravando(p) && Number.isFinite(inicio) ? Math.max(0, Math.round((agora - inicio) / 60000)) : null;
 }
 
 /**
@@ -180,7 +217,7 @@ export async function gravarAjuste(proposta, env = {}, { regerar = regerarMusica
     const agora = new Date().toISOString();
     const mudancas = {
       ...(proposta.letra ? { lyrics: proposta.letra, lyricsAjustadaEm: agora } : {}),
-      ...(proposta.tipo === 'nome' ? { honoreeName: trocarNome(pedido.honoreeName, proposta.errado, proposta.certo) } : {}),
+      ...(proposta.tipo === 'nome' ? { honoreeName: trocarNome(pedido.honoreeName, proposta.errado, proposta.certo), homenageadoOriginal: pedido.homenageadoOriginal ?? pedido.extras?.homenageadoOriginal ?? pedido.honoreeName ?? null } : {}),
       ...(proposta.modo === 'erro_nosso' ? { correcaoNomeGratisEm: agora } : {}),
     };
     if (Object.keys(mudancas).length) await updateOrder(pedido.id, mudancas, env);
