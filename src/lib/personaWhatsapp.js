@@ -14,6 +14,8 @@ import { videoLiberado } from './agentSuporte.js';
 import { lerConfigAtendente } from './atendenteConhecimento.js';
 import { lerPersona } from './personaConfig.js';
 import { getPriceForSku } from './pricing.js';
+import { voltarVersao } from './voltarVersao.js';
+import { buildOrderAudioHistory } from './audioHistory.js';
 import { proporAjuste, gravarAjuste, podeMexer, estaGravando, letraSemMarcas, VALIDADE_PROPOSTA_MS } from './ajusteAtendente.js';
 
 const MAX_PASSOS = 5;
@@ -21,7 +23,7 @@ const MAX_PASSOS = 5;
 const PRAZO_MS = 25000;
 // Tempo guardado para ela ainda escrever a resposta depois de uma ferramenta demorada.
 const FOLGA_MS = 7000;
-const CONSULTAS = new Set(['procurar_pedido', 'conferir_pagamento', 'ver_ajuste', 'propor_ajuste', 'gravar_ajuste']);
+const CONSULTAS = new Set(['procurar_pedido', 'conferir_pagamento', 'ver_ajuste', 'propor_ajuste', 'gravar_ajuste', 'voltar_versao']);
 const FINAIS = new Set(['mandar_musicas', 'mandar_letra', 'chamar_equipe', 'silencio']);
 
 const pago = (p) => ['PAGAMENTO_APROVADO', 'PAGO'].includes(String(p?.paymentStatus || ''));
@@ -41,6 +43,8 @@ COMO VOCÊ CONVERSA
 - Reaja ao que foi dito antes de resolver. Se a gente errou (nome trocado na música, por exemplo), reconheça e peça desculpa.
 - Não repita frase, link ou pergunta que você já mandou na conversa. Não cumprimente de novo no meio dela, nem comece sempre pelo nome.
 - Link só quando a pessoa PRECISA abrir algo, e diga em palavras o que fazer lá. Dúvida se responde com resposta, não com link.
+- Nada de tom de relatório ("consta que", "continua em aberto", "foi solicitado"). Se a pessoa só chegou ("vim do chat de suporte"), diga que achou o pedido e pergunte o que houve.
+- Problema que ela não levantou (um Pix que não aparece, por exemplo) só entra se mudar a resposta.
 - Uma pergunta por vez, e só se faltar algo. Nunca pergunte o que já está nos PEDIDOS ou na conversa.
 - Se perguntarem se você é robô ou pessoa, seja sincera: você é a assistente virtual da equipe, e chama uma pessoa se preferirem. Não puxe esse assunto.
 
@@ -59,7 +63,8 @@ AJUSTE DE LETRA OU RITMO
 - Música ainda não paga e regravada: avise que já mandou gravar, que leva uns 5 minutinhos, e que é na página do pedido que ela ouve a prévia e finaliza o pagamento.
 - Se vier que estourou o LIMITE: diga com gentileza que as gravações de graça acabaram e que, pagando esta música na página do pedido, dá para fazer o ajuste depois pagando a taxa.
 - Se vier que o ajuste é PAGO: diga o valor e mande o link de ajuste UMA vez, dizendo o que escrever lá.
-- Já pediu/pagou o ajuste e não ficou: ver_ajuste.
+- Não gostou da versão nova e quer a de antes: voltar_versao, na hora. É de graça, nada se perde e não precisa de ver_ajuste nem de equipe. "Original" é a primeira; "a de antes" é a anterior.
+- Já pediu/pagou o ajuste e a versão nova NÃO apareceu: ver_ajuste.
 - Cliente muito irritado, ou que já teve ajuste e voltou a sair errado: chamar_equipe.
 
 VÁRIOS PEDIDOS
@@ -71,6 +76,7 @@ Consultas (o resultado volta para você ANTES de falar com o cliente; deixe "res
 - conferir_pagamento {} : olha no banco agora; se caiu, o sistema libera.
 - ver_ajuste {} : situação do ajuste já pedido.
 - propor_ajuste {"tipo":"nome","errado":"como está na música","certo":"como deve ser"} ou {"tipo":"ritmo","estilo":"...","clima":"opcional"} ou {"tipo":"letra","instrucao":"o que mudar, nas palavras do cliente"}
+- voltar_versao {"qual":"original" ou "anterior" ou o número} : põe de volta uma versão já gravada.
 - gravar_ajuste {} : manda gravar a PROPOSTA ESPERANDO O OK.
 Finais (vão junto com a sua "resposta"):
 - mandar_musicas {} : só pedido PAGO e pronto; os áudios vão nesta conversa em instantes. Prefira isto a mandar link de download.
@@ -87,11 +93,12 @@ Responda SEMPRE só com este JSON:
 
 export function descreverPedido(p, site = 'https://nsmusic.ia.br') {
   const links = montarLinksDaMusica(p);
+  const versoes = buildOrderAudioHistory(p, []).length;
   const video = pago(p) && videoLiberado(p);
   return [
     `- id ${p.id} · código ${p.orderNumber || '—'} · música para ${p.honoreeName || '—'}${p.occasion ? ` (${p.occasion})` : ''}`,
     `  cliente: ${p.customerName || '—'} · feito em ${String(p.createdAt || '').slice(0, 10) || '—'} · ritmo: ${p.musicStyle || '—'}`,
-    `  pagamento: ${pago(p) ? 'PAGO' : 'NÃO PAGO'} · música: ${estaGravando(p) ? (links.temMusica ? 'VERSÃO NOVA GRAVANDO' : 'ainda gravando') : links.temMusica ? 'PRONTA' : 'ainda não ficou pronta'} · letra: ${p.lyrics ? 'tem' : 'não tem'}`,
+    `  pagamento: ${pago(p) ? 'PAGO' : 'NÃO PAGO'} · música: ${estaGravando(p) ? (links.temMusica ? 'VERSÃO NOVA GRAVANDO' : 'ainda gravando') : links.temMusica ? 'PRONTA' : 'ainda não ficou pronta'}${versoes > 1 ? ` (${versoes} versões gravadas)` : ''} · letra: ${p.lyrics ? 'tem' : 'não tem'}`,
     `  vídeo: ${video ? 'LIBERADO (o próprio cliente monta com as fotos na página do pedido)' : `não comprado (${dinheiro(getPriceForSku('video_addon'))})`} · carta: ${p.hasCartaAccess || p.cartaAddonPaid ? 'liberada' : 'não comprada'}`,
     `  página do pedido (ouvir, baixar, pagar, vídeo): ${links.linkEntrega}`,
     `  link de ajuste: ${site}/suporte?pedido=${encodeURIComponent(p.id)}`,
@@ -103,6 +110,10 @@ const POR_QUE_NAO = {
   gratis_ja_usado: 'a correção de graça deste pedido já foi usada. Se o nome saiu errado de novo, use chamar_equipe.',
   limite: 'LIMITE: as gravações de graça deste cliente acabaram. Só dá para ajustar depois de pagar a música (página do pedido), e aí pagando a taxa do ajuste.',
   gravando: 'já tem uma versão nova gravando neste pedido. Peça para esperar ela sair (uns 5 minutos).',
+  uma_versao: 'este pedido só tem uma versão gravada, não há outra para voltar. Se a pessoa diz que teve outra, veja se não é outro pedido; senão, chamar_equipe.',
+  qual_versao: 'não ficou claro qual versão. Pergunte se é a primeira ou a que veio antes desta.',
+  ja_e_essa: 'essa versão JÁ é a que está na página. Se a pessoa ouve outra, é fechar a página e abrir de novo.',
+  audio_perdido: 'não achei o áudio dessa versão. Use chamar_equipe.',
   sem_musica: 'a música deste pedido ainda não ficou pronta. Dá para ajustar depois que ela sair.',
   faltam_nomes: 'faltou saber o nome errado e o certo. Pergunte.',
   letra_ja_certa: 'a letra JÁ está com o nome certo. Pergunte se a pronúncia é que saiu estranha ou se é outra música; se for pronúncia, use chamar_equipe.',
@@ -166,12 +177,16 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
   const resultados = [];
   let proposta = propostaAnterior && Date.now() - Date.parse(propostaAnterior.em) < VALIDADE_PROPOSTA_MS ? propostaAnterior : null;
   let nova = false; // proposta feita neste turno: o cliente ainda não viu
+  let voltou = null; // versão antiga posta de volta neste turno
   let gravou = null; // pedido mandado para o estúdio neste turno
   const textoCliente = [...historico.filter((m) => m.de === 'cliente').map((m) => m.texto), ...mensagens].join('\n');
   // Já mandou gravar e a IA caiu antes de contar: o cliente precisa saber mesmo assim.
   const desistir = (motivo) => (gravou ? {
     resposta: `Prontinho, já mandei gravar a versão nova! Leva uns 5 minutinhos e ela aparece aqui:\n${montarLinksDaMusica(gravou).linkEntrega}${pago(gravou) ? '' : '\n\nÉ nessa mesma página que você ouve a prévia e finaliza o pagamento.'}`,
     acao: '', pedido: gravou, nota, duvida: '', proposta: null, gravou: true,
+  } : voltou ? {
+    resposta: `Prontinho, voltei para a versão que você queria, sem custo nenhum! Ela já está aqui:\n${montarLinksDaMusica(voltou).linkEntrega}`,
+    acao: '', pedido: voltou, nota, duvida: '', proposta: null, gravou: true,
   } : { falhou: true, motivo });
 
   const agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' });
@@ -233,7 +248,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
         const g = await comPrazo(trabalho, fim - Date.now() - FOLGA_MS).catch((e) => (e?.message === 'prazo' ? { ok: true } : { ok: false, motivo: 'falha' }));
         if (g.ok) {
           gravou = lista.find((p) => p.id === proposta.pedidoId) || atual;
-          gravou = { ...gravou, productionStatus: 'GERANDO_AUDIO' };
+          gravou = { ...gravou, productionStatus: 'GERANDO_AUDIO', gerandoNovaVersao: true };
           atual = gravou;
           lista = lista.map((p) => (p.id === gravou.id ? gravou : p));
           resultados.push(`gravar_ajuste: FEITO (${proposta.resumo}). Está gravando, uns 5 minutos, e aparece na página do pedido.`);
@@ -243,11 +258,26 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
         proposta = null;
         continue;
       }
-      const alvo = atual || (lista.length === 1 || nome !== 'propor_ajuste' ? lista[0] : null);
+      const alvo = atual || (lista.length === 1 || !['propor_ajuste', 'voltar_versao'].includes(nome) ? lista[0] : null);
       if (!alvo) { resultados.push(`${nome}: não há pedido aberto; descubra qual é primeiro.`); continue; }
-      if (nome === 'propor_ajuste') {
+      if (nome === 'propor_ajuste' || nome === 'voltar_versao') {
         if (!podeMexer(alvo, { telefone, textoCliente })) {
-          resultados.push('propor_ajuste: este pedido é de outro número. Peça o código do pedido (NS-...) para confirmar que é dele.');
+          resultados.push(`${nome}: este pedido é de outro número. Peça o código do pedido (NS-...) para confirmar que é dele.`);
+          continue;
+        }
+        if (nome === 'voltar_versao') {
+          // eslint-disable-next-line no-await-in-loop
+          const v = await (deps.voltarVersao || voltarVersao)(alvo.id, args.qual, env)
+            .catch((e) => { console.warn('[persona] voltar_versao:', e?.message); return { ok: false, motivo: 'falha' }; });
+          if (v.ok) {
+            atual = v.pedido;
+            voltou = atual;
+            proposta = null;
+            lista = lista.map((p) => (p.id === atual.id ? atual : p));
+            resultados.push(`voltar_versao: FEITO, sem custo. A versão ${v.versao} de ${v.total} já está na página do pedido${pago(atual) ? '; se a pessoa quiser os áudios aqui, use mandar_musicas' : ''}. Se ouvir a outra, é fechar a página e abrir de novo.`);
+          } else {
+            resultados.push(`voltar_versao: ${POR_QUE_NAO[v.motivo] || POR_QUE_NAO.falha}`);
+          }
           continue;
         }
         // eslint-disable-next-line no-await-in-loop
@@ -285,7 +315,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
 
     const acao = FINAIS.has(nome) ? nome : '';
     const alvo = atual || (acao === 'mandar_musicas' ? lista.find(pago) : lista[0]) || null;
-    if (acao === 'silencio') return { resposta: '', acao, pedido: alvo, nota: String(saida?.nota || nota).slice(0, 300), duvida: '', proposta, gravou: Boolean(gravou) };
+    if (acao === 'silencio') return { resposta: '', acao, pedido: alvo, nota: String(saida?.nota || nota).slice(0, 300), duvida: '', proposta, gravou: Boolean(gravou || voltou) };
     if (acao === 'mandar_musicas' && !(alvo && pago(alvo) && montarLinksDaMusica(alvo).temMusica)) {
       resultados.push('mandar_musicas: não dá, o pedido não está pago ou a música ainda não ficou pronta. Explique isso.');
       continue;
@@ -296,7 +326,8 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
     }
     if (!resposta) { resultados.push('Sua resposta veio vazia. Escreva a mensagem para o cliente.'); continue; }
     const dizQueGravou = /\b(mandei|coloquei|pus)\b[^.!?\n]{0,25}\b(re)?grava(r|ndo)?\b|\bj[áa] (regravei|alterei a m[úu]sica|fiz a altera[çc][ãa]o)/i.test(resposta);
-    const problema = dizQueGravou && !gravou && !lista.some(estaGravando)
+    const dizQueVoltou = /\b(restaurei|j[áa] voltei|voltei (para|pra|com) a (vers|orig|prim|ant)|coloquei a (original|primeira|anterior) de volta)/i.test(resposta);
+    const problema = dizQueVoltou && !voltou ? 'disse que voltou a versão, e nada foi trocado' : dizQueGravou && !gravou && !lista.some(estaGravando)
       ? 'disse que mandou gravar, e nada foi gravado'
       : problemaNaResposta(resposta, dados, lista.some(pago));
     if (problema) { resultados.push(`Sua resposta foi barrada: ${problema}. Escreva de novo só com o que está nos dados.`); continue; }
@@ -308,7 +339,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       nota: String(saida?.nota || nota).slice(0, 300),
       duvida: String(saida?.duvida || '').trim().slice(0, 300),
       proposta,
-      gravou: Boolean(gravou),
+      gravou: Boolean(gravou || voltou),
       letraNova: nova && proposta?.tipo === 'letra' ? letraSemMarcas(proposta.letra) : '',
     };
   }

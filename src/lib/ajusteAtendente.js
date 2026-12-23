@@ -30,8 +30,9 @@ export function trocarNome(texto, errado, certo) {
 
 export const letraSemMarcas = (letra) => String(letra || '').replace(/^\[[^\]]+\]\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 
+/** Com música antiga no pedido, a gravação nova aparece em `gerandoNovaVersao`, não no status (supabaseSync.js). */
 export function estaGravando(p) {
-  return p?.productionStatus === 'GERANDO_AUDIO';
+  return p?.productionStatus === 'GERANDO_AUDIO' || Boolean(p?.gerandoNovaVersao);
 }
 
 /** O pedido é mesmo de quem está na conversa: mesmo WhatsApp, ou a pessoa escreveu o código dele. */

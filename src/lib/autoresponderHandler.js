@@ -105,7 +105,7 @@ const AJUSTE_EM_PALAVRAS = {
   gravando: 'o ajuste está pago e a versão nova está sendo gravada (uns 5 minutos); aparece na página do pedido.',
   pronto: 'a versão nova JÁ FICOU PRONTA, na página do pedido. Se aparecer a antiga, é fechar e abrir de novo.',
   parado: 'o ajuste foi pago e a versão nova NÃO saiu: problema nosso. Peça desculpa e use chamar_equipe.',
-  sem_pagamento: 'o ajuste foi pedido, mas o Pix dele não aparece no banco. Se a pessoa diz que pagou, peça o comprovante.',
+  sem_pagamento: 'o Pix do ÚLTIMO ajuste pedido não aparece no banco. Pode ser um segundo ajuste, com outro anterior já entregue: se o pedido tem mais de uma versão gravada, confie nisso. Só peça comprovante se a pessoa diz que pagou e a versão nova não veio.',
   nenhum: 'não há nenhum ajuste pago neste pedido.',
 };
 
@@ -386,7 +386,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       verAjuste: async (lista) => AJUSTE_EM_PALAVRAS[(await situacaoDoAjuste(lista, env)).situacao],
     });
     if (r.falhou) return undefined;
-    // Já mandou gravar: esta resposta sai de qualquer jeito, senão o próximo turno não saberia.
+    // Já mandou gravar ou trocou a versão: esta resposta sai de qualquer jeito, senão o próximo turno não saberia.
     if (!r.gravou && await chegouOutra()) return null;
     if (r.duvida) await anotarDuvida(supabase, { duvida: r.duvida, mensagem: mensagens.join(' / ') });
 
