@@ -13,6 +13,7 @@ data class LogEntry(
     val incoming: String,
     val reply: String,
     val ok: Boolean,
+    val phoneDigits: String = "",
 )
 
 data class AudioQueueItem(
@@ -60,13 +61,21 @@ object ResponderStore {
     }
 
     @Synchronized
-    fun addLog(context: Context, sender: String, incoming: String, reply: String, ok: Boolean) {
+    fun addLog(
+        context: Context,
+        sender: String,
+        incoming: String,
+        reply: String,
+        ok: Boolean,
+        phoneOverride: String = "",
+    ) {
         val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
         val arr = try {
             JSONArray(prefs.getString(KEY_LOGS, "[]") ?: "[]")
         } catch (_: Exception) {
             JSONArray()
         }
+        val phone = phoneOverride.filter { it.isDigit() }.ifBlank { extractPhoneDigits(sender) }
         val next = JSONArray()
         next.put(
             JSONObject()
@@ -75,6 +84,7 @@ object ResponderStore {
                 .put("incoming", incoming.take(180))
                 .put("reply", reply.take(220))
                 .put("ok", ok)
+                .put("phoneDigits", phone)
         )
         for (i in 0 until minOf(arr.length(), MAX_LOGS - 1)) {
             next.put(arr.getJSONObject(i))
@@ -100,6 +110,7 @@ object ResponderStore {
                     incoming = o.optString("incoming"),
                     reply = o.optString("reply"),
                     ok = o.optBoolean("ok", true),
+                    phoneDigits = o.optString("phoneDigits", ""),
                 )
             )
         }

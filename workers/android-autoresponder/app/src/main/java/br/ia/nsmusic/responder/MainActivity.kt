@@ -89,13 +89,13 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.2"
+            text = "NS Responder v1.3"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
         })
         root.addView(TextView(this).apply {
-            text = "Auto-resposta oficial + download de MP3 + silenciar contatos"
+            text = "Auto-resposta paralela + MP3 automático + abrir chat + silenciar"
             textSize = 13f
             setTextColor(textMuted)
             setPadding(0, dp(2), 0, dp(16))
@@ -552,13 +552,15 @@ class MainActivity : AppCompatActivity() {
                 }
             ))
             box.addView(spacer(6))
-            box.addView(smallButton("Silenciar este contato (24h)") {
-                quickMute(item.phoneDigits.ifBlank { item.sender }, 24)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(smallButton("Abrir chat") {
+                    openWhatsAppChat(item.sender, item.phoneDigits)
+                })
+                addView(spacerH(6))
+                addView(smallButton("Silenciar (24h)") {
+                    quickMute(item.phoneDigits.ifBlank { item.sender }, 24)
+                })
             })
             queueContainer.addView(box)
         }
@@ -633,6 +635,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openWhatsAppChat(sender: String, phoneDigits: String = "") {
+        val preferBusiness = onlyBusinessCheck.isChecked
+        val digits = phoneDigits.filter { it.isDigit() }.ifBlank { ResponderStore.extractPhoneDigits(sender) }
+        val targetPkg = pickInstalledWhatsApp(preferBusiness)
+
+        if (digits.length in 10..15) {
+            val brDigits = if (digits.length in 10..11) "55$digits" else digits
+            val uri = Uri.parse("https://api.whatsapp.com/send?phone=$brDigits")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                if (targetPkg != null) setPackage(targetPkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return
+                } catch (_: Exception) {
+                    // segue para fallback abaixo
+                }
+            }
+        }
+
+        val chatIntent = WhatsAppNotificationListener.getChatIntent(sender)
+        if (chatIntent != null) {
+            try {
+                chatIntent.send()
+                return
+            } catch (_: Exception) {
+                // PendingIntent expirado
+            }
+        }
+
+        copyToClipboard("Contato", sender)
+        toast("Copiado: $sender — cole na busca do WhatsApp")
+        if (targetPkg != null) {
+            packageManager.getLaunchIntentForPackage(targetPkg)?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(it)
+            }
+        }
+    }
+
+    private fun pickInstalledWhatsApp(preferBusiness: Boolean): String? {
+        val order = if (preferBusiness) {
+            listOf(AppConfig.PKG_WHATSAPP_BUSINESS, AppConfig.PKG_WHATSAPP_PERSONAL)
+        } else {
+            listOf(AppConfig.PKG_WHATSAPP_PERSONAL, AppConfig.PKG_WHATSAPP_BUSINESS)
+        }
+        for (pkg in order) {
+            try {
+                packageManager.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
+                return pkg
+            } catch (_: Exception) {
+                // não instalado
+            }
+        }
+        return null
+    }
+
     private fun renderLogs() {
         logsContainer.removeAllViews()
         val logs = ResponderStore.getLogs(this)
@@ -650,13 +714,16 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 background = roundedBox(bgColor, borderColor, 10)
                 setPadding(dp(10), dp(8), dp(10), dp(8))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { openWhatsAppChat(entry.sender, entry.phoneDigits) }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(6) }
             }
             row.addView(TextView(this).apply {
-                text = "${entry.time} · ${entry.sender}"
+                text = "${entry.time} · ${entry.sender}  ↗"
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (entry.ok) green else red)
@@ -674,6 +741,8 @@ class MainActivity : AppCompatActivity() {
             row.addView(spacer(6))
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                addView(smallButton("Abrir chat") { openWhatsAppChat(entry.sender, entry.phoneDigits) })
+                addView(spacerH(6))
                 addView(smallButton("Silenciar 24h") { quickMute(entry.sender, 24) })
                 addView(spacerH(6))
                 addView(smallButton("Silenciar sempre") { quickMute(entry.sender, 0) })

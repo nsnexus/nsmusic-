@@ -38,9 +38,15 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 
+      - name: Read app version
+        id: ver
+        run: |
+          VERSION=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
+          echo "name=${VERSION:-dev}" >> "$GITHUB_OUTPUT"
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ns-responder-debug-apk
+          name: ns-responder-v${{ steps.ver.outputs.name }}-debug-apk
           path: workers/android-autoresponder/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30

@@ -12,12 +12,13 @@ import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class WhatsAppNotificationListener : NotificationListenerService() {
 
-    private val executor = Executors.newSingleThreadExecutor()
-    private val downloadExecutor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(4)
+    private val downloadExecutor = Executors.newFixedThreadPool(2)
     private val recentKeys = object : LinkedHashMap<String, Long>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
             return size > 200
@@ -27,6 +28,24 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     companion object {
         const val CHANNEL_ID = "ns_responder_audio"
         const val EXTRA_AUTO_SHARE_ID = "auto_share_id"
+
+        private val chatIntents = object : LinkedHashMap<String, PendingIntent>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PendingIntent>?): Boolean {
+                return size > 100
+            }
+        }
+
+        fun getChatIntent(sender: String): PendingIntent? {
+            val key = sender.trim().lowercase(Locale.ROOT)
+            if (key.isEmpty()) return null
+            return synchronized(chatIntents) { chatIntents[key] }
+        }
+
+        private fun putChatIntent(sender: String, pi: PendingIntent?) {
+            val key = sender.trim().lowercase(Locale.ROOT)
+            if (key.isEmpty() || pi == null) return
+            synchronized(chatIntents) { chatIntents[key] = pi }
+        }
     }
 
     override fun onDestroy() {
@@ -55,6 +74,9 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         val extracted = extractSenderAndMessage(notification, extras) ?: return
         val (sender, message) = extracted
         if (sender.isBlank() || message.isBlank()) return
+
+        // Guarda o atalho original da conversa para abrir com 1 toque na Atividade recente
+        putChatIntent(sender, notification.contentIntent)
 
         // Contato silenciado manualmente pelo dono: bloqueia antes de chamar o servidor
         if (ResponderStore.isSenderMuted(this, sender)) return
@@ -107,6 +129,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                         message,
                         if (sent) replyText else "Falha ao enviar via RemoteInput",
                         sent,
+                        phoneOverride = result.audioJob?.phone ?: "",
                     )
                     if (sent && result.audioJob != null && !queuedByAudioJob) {
                         queuedByAudioJob = true

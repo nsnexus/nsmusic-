@@ -25,8 +25,8 @@ data class WebhookResult(
 )
 
 object WebhookClient {
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val READ_TIMEOUT_MS = 15_000
+    private const val CONNECT_TIMEOUT_MS = 12_000
+    private const val READ_TIMEOUT_MS = 35_000
 
     fun postMessage(
         webhookUrl: String,
@@ -60,46 +60,68 @@ object WebhookClient {
                     .put("ruleId", 0)
                     .put("isTestMessage", isTestMessage)
             )
+            .toString()
+            .toByteArray(Charsets.UTF_8)
 
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-            }
-
-            val bytes = payload.toString().toByteArray(Charsets.UTF_8)
-            conn.outputStream.use { it.write(bytes) }
-
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-
-            if (code !in 200..299) {
-                return WebhookResult(false, emptyList(), "Servidor respondeu HTTP $code")
-            }
-
-            val json = JSONObject(body)
-            val arr = json.optJSONArray("replies")
-            val replies = mutableListOf<String>()
-            if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    val msg = arr.optJSONObject(i)?.optString("message")?.trim() ?: ""
-                    if (msg.isNotEmpty()) replies.add(msg)
+        var lastError = "Erro de conexão"
+        for (attempt in 1..2) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Accept", "application/json")
                 }
-            }
 
-            val audioJob = parseAudioJob(json.optJSONObject("audioJob"))
-            WebhookResult(true, replies, "", audioJob)
-        } catch (e: Exception) {
-            WebhookResult(false, emptyList(), e.message ?: "Erro de conexão")
-        } finally {
-            conn?.disconnect()
+                conn.outputStream.use { it.write(payload) }
+
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+
+                if (code !in 200..299) {
+                    lastError = "Servidor respondeu HTTP $code"
+                    if (attempt == 1 && (code == 502 || code == 503 || code == 504)) {
+                        Thread.sleep(1_200L)
+                        continue
+                    }
+                    return WebhookResult(false, emptyList(), lastError)
+                }
+
+                val json = JSONObject(body)
+                val arr = json.optJSONArray("replies")
+                val replies = mutableListOf<String>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val msg = arr.optJSONObject(i)?.optString("message")?.trim() ?: ""
+                        if (msg.isNotEmpty()) replies.add(msg)
+                    }
+                }
+
+                val audioJob = parseAudioJob(json.optJSONObject("audioJob"))
+                return WebhookResult(true, replies, "", audioJob)
+            } catch (e: java.net.SocketTimeoutException) {
+                lastError = "Tempo esgotado (${READ_TIMEOUT_MS / 1000}s)"
+                // Não repete após esperar 35s inteiro para não travar o atendimento por 70s
+                return WebhookResult(false, emptyList(), lastError)
+            } catch (e: Exception) {
+                lastError = e.message ?: "Erro de conexão"
+                if (attempt == 1) {
+                    try {
+                        Thread.sleep(1_000L)
+                    } catch (_: InterruptedException) {
+                        return WebhookResult(false, emptyList(), lastError)
+                    }
+                    continue
+                }
+            } finally {
+                conn?.disconnect()
+            }
         }
+        return WebhookResult(false, emptyList(), lastError)
     }
 
     private fun parseAudioJob(obj: JSONObject?): WebhookAudioJob? {

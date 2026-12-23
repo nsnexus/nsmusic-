@@ -8,6 +8,7 @@ App Android **100% próprio** (Kotlin, APIs oficiais do Android) para substituir
 - **Ignora grupos e notificações duplicadas.**
 - **Fila de músicas pendentes (v1.1 — download automático):** quando o pedido está pago e pronto e o cliente pede as músicas, o servidor devolve `audioJob`, o app **baixa todas as faixas MP3 automaticamente em segundo plano**, dispara uma notificação *"Música pronta p/ enviar"* e exibe o botão **Enviar X MP3(s) no WhatsApp** (já abre o WhatsApp Business direto na conversa do cliente com os arquivos anexados).
 - **Contatos silenciados (v1.2):** pause o bot para contatos específicos por **24h** ou **permanente** (por número ou nome, ou direto com 1 toque na Fila/Atividade) — bloqueia localmente antes mesmo de chamar o servidor.
+- **Atendimento paralelo e abrir conversa (v1.3):** timeout ampliado para `35s` com retry em `502`/`503`/`504`/rede, até `4` clientes atendidos em paralelo (um lento não trava os outros) e toque em qualquer item da **Atividade recente** ou botão **Abrir chat** para ir direto à conversa no WhatsApp Business.
 - **Envio rápido de MP3 manual:** também aceita colar qualquer link `.mp3` e tocar em **Baixar e enviar MP3**.
 
 > **Limitação técnica do Android:** a notificação do WhatsApp (`RemoteInput`) aceita apenas texto. Por isso este app automatiza 100% do texto e deixa o envio do MP3 em 1 toque, estável e sem risco de quebrar quando o WhatsApp atualiza.
