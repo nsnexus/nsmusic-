@@ -338,14 +338,46 @@ export function ehSoConfirmacao(texto) {
   return Boolean(t) && t.length <= 40 && SO_CONFIRMACAO.test(t);
 }
 
-export function respostaAgradecimento(nome = '', homenageado = '') {
+const INSTAGRAM_NSMUSIC = 'instagram.com/_nsmusic';
+const SITE_CONVITES = 'convites.nsnexus.com.br';
+const SITE_LIVROS = 'corujalulu.com.br';
+
+function classificarOcasiaoAgradecimento(pedido) {
+  if (!pedido || typeof pedido !== 'object') return { aniversario: false, crianca: false };
+  const texto = [
+    pedido.occasion,
+    pedido.relationship,
+    pedido.story,
+    pedido.details,
+    pedido.lyrics,
+    pedido.honoreeName,
+  ].filter(Boolean).join(' ').toLowerCase();
+
+  const aniversario = /\b(anivers[aá]ri\w*|niver|parab[eé]ns|festa|mesvers[aá]ri\w*|casamento|formatura|ch[aá] revel\w*|ch[aá] de beb[eê]|bodas|noivado)\b/i.test(texto);
+  const crianca = /\b([1-9]|10|11)\s*aninhos?\b|\b([1-9]|10|11)\s*anos\b|\b(crian[cç]\w*|beb[eê]|nen[eê]m?|infantil|menininha|menininho|mesvers[aá]ri\w*|batizad\w*|escolinha|creche|dia das crian[cç]as|netinh[oa]|sobrinh[oa]|meu pequeno|minha pequena)\b/i.test(texto);
+  return { aniversario, crianca };
+}
+
+export function respostaAgradecimento(nome = '', homenageado = '', pedido = null) {
   const n = nome ? `, ${nome}` : '';
   const quem = homenageado ? ` de ${homenageado}` : '';
-  return variar([
+  const base = variar([
     `Imagina${n}! 💜 Fico muito feliz que você gostou da música${quem}. Foi um prazer fazer parte desse presente.`,
     `Eu que agradeço${n}! 🥰 Que bom que a música${quem} te emocionou. Qualquer coisa, é só me chamar aqui.`,
     `Que alegria ler isso${n}! 💜 Espero que ela emocione muito quem vai receber. Tô por aqui se precisar.`,
   ]);
+  const segue = `Se ainda não segue a gente no Instagram, chega lá: ${INSTAGRAM_NSMUSIC}`;
+  const { aniversario, crianca } = classificarOcasiaoAgradecimento(pedido);
+  if (aniversario && crianca) {
+    return `${base}\n\n${segue}\n\nAh, e como é aniversário de criança, temos também convites interativos (${SITE_CONVITES}) e livros infantis personalizados (${SITE_LIVROS}) 🦉🎉`;
+  }
+  if (crianca) {
+    return `${base}\n\n${segue}\n\nAh, e como é homenagem pra criança, dá uma olhada nos nossos livros personalizados onde ela vira personagem da história: ${SITE_LIVROS} 🦉💜`;
+  }
+  if (aniversario) {
+    return `${base}\n\n${segue}\n\nAh, e se for ter festa, a gente também faz convites interativos bem legais: ${SITE_CONVITES} 🎉`;
+  }
+  return `${base}\n\n${segue}`;
 }
 
 // ---------- Comprovante do Pix: o único caso que chega ao dono ----------
@@ -698,7 +730,7 @@ export async function atenderMensagemNoChip({ telefone, texto }, env = {}) {
     if (conversa.agradeceuEm && Date.now() - Date.parse(conversa.agradeceuEm) < INTERVALO_SEM_CONTEXTO_MS) return 'silencio_agradeceu';
     const pedido = await pedidoDaConversa(conversa, telefone, env);
     const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
-    await responder(telefone, respostaAgradecimento(nome, pedido?.honoreeName || ''), env);
+    await responder(telefone, respostaAgradecimento(nome, pedido?.honoreeName || '', pedido), env);
     await gravarConversa(supabase, telefone, { ...conversa, aguardando: undefined, agradeceuEm: new Date().toISOString() });
     return 'agradeceu';
   }

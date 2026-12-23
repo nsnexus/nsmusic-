@@ -182,4 +182,12 @@ describe('AutoResponder for WA handler', () => {
     expect(t).toContain('Verso 1');
     expect(t).not.toContain('https://');
   });
+
+  it('agradecimento envia Instagram e oferece convites/livros conforme o tema (mesmo pausado, 1x a cada 6h)', async () => {
+    pausado = true;
+    const t1 = await dizer('muito obrigado!');
+    expect(t1).toContain('instagram.com/_nsmusic');
+    expect(pausado).toBe(true); // continua pausado!
+    expect((await q('obg')).replies).toEqual([]); // não repete em menos de 6h
+  });
 });

@@ -169,11 +169,29 @@ export async function processarAutoResponder(body, env = {}) {
   ]);
   const recente = (iso, prazo) => Boolean(iso) && Date.now() - Date.parse(iso) < prazo;
   const pausado = pausadoNoChip || recente(conversa.pausadoEm, PAUSA_MS);
-  // Passou para o dono: o robô fica quieto por 12 h. Só "menu" chama ele de volta.
+  // Passou para o dono: o robô fica quieto por 12 h.
+  // Exceção: agradecimento ("obg/obrigado") recebe 1 despedida com Instagram/dica a cada 6 h,
+  // mantendo a pausa ativa para todo o resto. Só "menu" religa o robô.
   if (pausado) {
-    if (!/^menu[.!\s]*$/i.test(message)) return { replies: [] };
-    if (telefone) await resumeAgentForPhone(telefone, env);
-    delete conversa.pausadoEm;
+    if (/^menu[.!\s]*$/i.test(message)) {
+      if (telefone) await resumeAgentForPhone(telefone, env);
+      delete conversa.pausadoEm;
+    } else if (ehAgradecimento(message) && !recente(conversa.agradeceuEm, INTERVALO_AGRADECIMENTO_MS)) {
+      const informado = conversa.pedidoId ? await findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null) : null;
+      const doTel = !informado && telefone ? await findOrdersByPhone(telefone, env, 5).catch(() => []) : [];
+      const pedido = informado || doTel.find(pedidoPago) || doTel[0] || null;
+      const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
+      const msgDespedida = respostaAgradecimento(nome, pedido?.honoreeName || '', pedido);
+      const historicoAtual = acrescentarAoHistorico(conversa.historico, 'cliente', message);
+      await gravarConversa(supabase, chave, {
+        ...conversa,
+        agradeceuEm: new Date().toISOString(),
+        historico: acrescentarAoHistorico(historicoAtual, 'atendente', msgDespedida),
+      });
+      return { replies: [{ message: msgDespedida }] };
+    } else {
+      return { replies: [] };
+    }
   }
 
   const historicoComCliente = acrescentarAoHistorico(conversa.historico, 'cliente', message);
@@ -345,7 +363,7 @@ export async function processarAutoResponder(body, env = {}) {
     if (recente(conversa.agradeceuEm, INTERVALO_AGRADECIMENTO_MS)) return { replies: [] };
     const [pedido] = await pedidosDoCliente();
     const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
-    return responder(respostaAgradecimento(nome, pedido?.honoreeName || ''), { agradeceuEm: new Date().toISOString() });
+    return responder(respostaAgradecimento(nome, pedido?.honoreeName || '', pedido), { agradeceuEm: new Date().toISOString() });
   }
 
   // Disse qual é o pedido: pelo código em qualquer mensagem, ou pelo telefone quando foi perguntado.
