@@ -62,8 +62,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var muteInput: EditText
     private lateinit var testResultText: TextView
     private lateinit var queueContainer: LinearLayout
+    private lateinit var mutedTitleText: TextView
+    private lateinit var mutedToggleBtn: Button
+    private lateinit var mutedBodyLayout: LinearLayout
     private lateinit var mutedContainer: LinearLayout
     private lateinit var logsContainer: LinearLayout
+    private var mutedExpanded = false
+    private val expandedThreads = mutableSetOf<String>()
 
     private val queueReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -89,13 +94,13 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.3"
+            text = "NS Responder v1.4"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
         })
         root.addView(TextView(this).apply {
-            text = "Auto-resposta paralela + MP3 automático + abrir chat + silenciar"
+            text = "Conversas por contato + MP3 automático + abrir chat"
             textSize = 13f
             setTextColor(textMuted)
             setPadding(0, dp(2), 0, dp(16))
@@ -124,22 +129,61 @@ class MainActivity : AppCompatActivity() {
         root.addView(queueCard)
         root.addView(spacer(14))
 
-        // Card: Contatos silenciados (bot não responde)
-        val mutedCard = card()
-        mutedCard.addView(sectionTitle("Contatos silenciados (bot pausado)"))
-        mutedCard.addView(TextView(this).apply {
-            text = "O bot ignora esses contatos antes mesmo de chamar o servidor (por 24h ou até você reativar)."
-            textSize = 12.5f
-            setTextColor(textMuted)
-            setPadding(0, 0, 0, dp(8))
+        // Card: Conversas (1 cartão por número/contato — toque para abrir histórico)
+        val logsCard = card()
+        val logsHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        logsHeader.addView(sectionTitle("Conversas").apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(0, 0, 0, 0)
         })
+        logsHeader.addView(smallButton("Atualizar") { renderLogs() })
+        logsHeader.addView(spacerH(6))
+        logsHeader.addView(smallButton("Limpar") {
+            expandedThreads.clear()
+            ResponderStore.clearLogs(this)
+            renderLogs()
+        })
+        logsCard.addView(logsHeader)
+        logsCard.addView(spacer(8))
+        logsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        logsCard.addView(logsContainer)
+        root.addView(logsCard)
+        root.addView(spacer(14))
+
+        // Card: Contatos silenciados (recolhido por padrão para não ocupar espaço)
+        val mutedCard = card()
+        val mutedHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        mutedTitleText = sectionTitle("Silenciados (0)").apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(0, 0, 0, 0)
+        }
+        mutedToggleBtn = smallButton("Gerenciar") {
+            mutedExpanded = !mutedExpanded
+            mutedBodyLayout.visibility = if (mutedExpanded) View.VISIBLE else View.GONE
+            mutedToggleBtn.text = if (mutedExpanded) "Ocultar" else "Gerenciar"
+        }
+        mutedHeader.addView(mutedTitleText)
+        mutedHeader.addView(mutedToggleBtn)
+        mutedCard.addView(mutedHeader)
+
+        mutedBodyLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(10), 0, 0)
+        }
         muteInput = inputField(
-            hint = "Número ou nome exatamente como aparece no WhatsApp",
+            hint = "Número ou nome do contato",
             value = "",
             type = InputType.TYPE_CLASS_TEXT
         )
-        mutedCard.addView(muteInput)
-        mutedCard.addView(rowButtons(
+        mutedBodyLayout.addView(muteInput)
+        mutedBodyLayout.addView(rowButtons(
             actionButton("Silenciar 24h", amber, greenDark) {
                 addMutedFromInput(24)
             },
@@ -147,9 +191,10 @@ class MainActivity : AppCompatActivity() {
                 addMutedFromInput(0)
             }
         ))
-        mutedCard.addView(spacer(10))
+        mutedBodyLayout.addView(spacer(10))
         mutedContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mutedCard.addView(mutedContainer)
+        mutedBodyLayout.addView(mutedContainer)
+        mutedCard.addView(mutedBodyLayout)
         root.addView(mutedCard)
         root.addView(spacer(14))
 
@@ -255,27 +300,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(audioCard)
         root.addView(spacer(14))
 
-        // Card: Atividade recente
-        val logsCard = card()
-        val logsHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        logsHeader.addView(sectionTitle("Atividade recente").apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(0, 0, 0, 0)
-        })
-        logsHeader.addView(smallButton("Atualizar") { renderLogs() })
-        logsHeader.addView(spacerH(6))
-        logsHeader.addView(smallButton("Limpar") {
-            ResponderStore.clearLogs(this)
-            renderLogs()
-        })
-        logsCard.addView(logsHeader)
-        logsCard.addView(spacer(8))
-        logsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        logsCard.addView(logsContainer)
-        root.addView(logsCard)
+        // (card Conversas foi movido para cima na v1.4)
 
         setContentView(scroll)
         handleAutoShareIntent(intent)
@@ -575,19 +600,22 @@ class MainActivity : AppCompatActivity() {
         ResponderStore.addMutedContact(this, raw, durationHours)
         muteInput.setText("")
         renderMuted()
+        renderLogs()
         toast(if (durationHours > 0) "Bot pausado por ${durationHours}h para $raw" else "Bot silenciado para $raw")
     }
 
     private fun quickMute(raw: String, durationHours: Int) {
         if (ResponderStore.addMutedContact(this, raw, durationHours)) {
             renderMuted()
+            renderLogs()
             toast(if (durationHours > 0) "Silenciado por ${durationHours}h: $raw" else "Silenciado: $raw")
         }
     }
 
     private fun renderMuted() {
-        mutedContainer.removeAllViews()
         val items = ResponderStore.getMutedContacts(this)
+        mutedTitleText.text = "Silenciados (${items.size})"
+        mutedContainer.removeAllViews()
         if (items.isEmpty()) {
             mutedContainer.addView(TextView(this).apply {
                 text = "Nenhum contato silenciado."
@@ -629,6 +657,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(smallButton("Reativar") {
                 ResponderStore.removeMutedContact(this, item.id)
                 renderMuted()
+                renderLogs()
                 toast("Bot reativado para ${item.label}")
             })
             mutedContainer.addView(row)
@@ -699,55 +728,131 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderLogs() {
         logsContainer.removeAllViews()
-        val logs = ResponderStore.getLogs(this)
-        if (logs.isEmpty()) {
+        val threads = ResponderStore.getConversations(this)
+        if (threads.isEmpty()) {
             logsContainer.addView(TextView(this).apply {
-                text = "Nenhuma resposta registrada ainda."
+                text = "Nenhuma conversa registrada ainda."
                 textSize = 13f
                 setTextColor(textMuted)
                 setPadding(0, dp(4), 0, dp(4))
             })
             return
         }
-        for (entry in logs.take(25)) {
-            val row = LinearLayout(this).apply {
+        val mutedList = ResponderStore.getMutedContacts(this)
+        for (thread in threads) {
+            val isMuted = ResponderStore.isSenderMuted(this, thread.phoneDigits.ifBlank { thread.sender })
+            val expanded = expandedThreads.contains(thread.key)
+
+            val cardBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedBox(bgColor, borderColor, 10)
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = roundedBox(bgColor, if (expanded) green else borderColor, 12)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { openWhatsAppChat(entry.sender, entry.phoneDigits) }
+                setOnClickListener {
+                    if (expanded) expandedThreads.remove(thread.key) else expandedThreads.add(thread.key)
+                    renderLogs()
+                }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
+                ).apply { bottomMargin = dp(8) }
             }
-            row.addView(TextView(this).apply {
-                text = "${entry.time} · ${entry.sender}  ↗"
-                textSize = 12f
+
+            // Linha principal (1 cartão por contato)
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleText = buildString {
+                append(thread.sender)
+                if (isMuted) append(" · SILENCIADO")
+            }
+            topRow.addView(TextView(this).apply {
+                text = titleText
+                textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (entry.ok) green else red)
+                setTextColor(if (isMuted) amber else if (thread.lastOk) green else red)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            row.addView(TextView(this).apply {
-                text = "Cliente: ${entry.incoming}"
-                textSize = 12f
-                setTextColor(textPrimary)
-            })
-            row.addView(TextView(this).apply {
-                text = "Resposta: ${entry.reply}"
-                textSize = 12f
+            topRow.addView(TextView(this).apply {
+                text = "${thread.lastTime} · ${thread.messages.size} ${if (expanded) "▲" else "▼"}"
+                textSize = 11.5f
                 setTextColor(textMuted)
             })
-            row.addView(spacer(6))
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(smallButton("Abrir chat") { openWhatsAppChat(entry.sender, entry.phoneDigits) })
-                addView(spacerH(6))
-                addView(smallButton("Silenciar 24h") { quickMute(entry.sender, 24) })
-                addView(spacerH(6))
-                addView(smallButton("Silenciar sempre") { quickMute(entry.sender, 0) })
-            })
-            logsContainer.addView(row)
+            cardBox.addView(topRow)
+
+            if (!expanded) {
+                cardBox.addView(TextView(this).apply {
+                    text = thread.lastIncoming
+                    textSize = 12.5f
+                    maxLines = 1
+                    setTextColor(textPrimary)
+                    setPadding(0, dp(3), 0, 0)
+                })
+                cardBox.addView(TextView(this).apply {
+                    text = thread.lastReply
+                    textSize = 12f
+                    maxLines = 1
+                    setTextColor(textMuted)
+                    setPadding(0, dp(1), 0, 0)
+                })
+            } else {
+                // Histórico completo da conversa (ordem cronológica)
+                val historyBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, dp(8), 0, dp(6))
+                }
+                for (msg in thread.messages) {
+                    historyBox.addView(TextView(this).apply {
+                        text = "${msg.time} · Cliente: ${msg.incoming}"
+                        textSize = 12f
+                        setTextColor(textPrimary)
+                        setPadding(0, dp(3), 0, dp(1))
+                    })
+                    historyBox.addView(TextView(this).apply {
+                        text = "Bot: ${msg.reply}"
+                        textSize = 12f
+                        setTextColor(if (msg.ok) textMuted else red)
+                        setPadding(dp(8), 0, 0, dp(4))
+                    })
+                }
+                cardBox.addView(historyBox)
+
+                // Ações só quando a conversa está aberta (tela limpa!)
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(4), 0, 0)
+                }
+                actions.addView(smallButton("Abrir chat") {
+                    openWhatsAppChat(thread.sender, thread.phoneDigits)
+                })
+                actions.addView(spacerH(6))
+                if (isMuted) {
+                    val matchId = mutedList.firstOrNull { m ->
+                        val tail = thread.phoneDigits.filter { it.isDigit() }.takeLast(8)
+                        (tail.length == 8 && m.digits == tail) || m.lowerName == thread.sender.trim().lowercase(Locale.ROOT)
+                    }?.id
+                    actions.addView(smallButton("Reativar bot") {
+                        if (matchId != null) {
+                            ResponderStore.removeMutedContact(this, matchId)
+                            renderMuted()
+                            renderLogs()
+                            toast("Bot reativado para ${thread.sender}")
+                        }
+                    })
+                } else {
+                    actions.addView(smallButton("Silenciar 24h") {
+                        quickMute(thread.phoneDigits.ifBlank { thread.sender }, 24)
+                    })
+                    actions.addView(spacerH(6))
+                    actions.addView(smallButton("Sempre") {
+                        quickMute(thread.phoneDigits.ifBlank { thread.sender }, 0)
+                    })
+                }
+                cardBox.addView(actions)
+            }
+            logsContainer.addView(cardBox)
         }
     }
 

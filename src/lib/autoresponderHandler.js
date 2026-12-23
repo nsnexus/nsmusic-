@@ -25,7 +25,7 @@ import { telefoneCanonico } from './frotaWhatsapp.js';
 import { conferirAjustesPendentes } from './ajustePago.js';
 import { assinaturaAudio } from './assinaturaAudio.js';
 import { getSupabaseEdge } from './supabase-edge.js';
-import { acrescentarAoHistorico } from './humanizarResposta.js';
+import { acrescentarAoHistorico, humanizarResposta } from './humanizarResposta.js';
 import { resolveCriarUrl } from './whatsapp.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
@@ -192,6 +192,26 @@ export async function processarAutoResponder(body, env = {}) {
     return responder(texto, { ...extra, pausadoEm: new Date().toISOString() }, respostaExtra);
   };
 
+  const responderHumano = async (objetivo, fallback, fatos = '', extra = {}, respostaExtra = null) => {
+    const textoNatural = await humanizarResposta({
+      mensagemCliente: message,
+      objetivo,
+      fatos,
+      historico: historicoComCliente,
+      fallback,
+      env,
+    });
+    return responder(textoNatural, extra, respostaExtra);
+  };
+
+  const saudacaoDoPedido = (pedido) => {
+    const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];
+    const oi = nome && !/^\d/.test(nome) && nome !== 'Cliente' ? `Oi, ${nome}!` : 'Oi!';
+    if (!pedido) return `${oi} Tudo bem? Me conta como posso te ajudar com a sua música.`;
+    const ref = pedido.honoreeName ? ` da música de ${String(pedido.honoreeName).trim()}` : ` do seu pedido ${pedido.orderNumber || ''}`.trimEnd();
+    return `${oi} Achei seu pedido${ref ? ref : ''}. Me conta como posso te ajudar!`;
+  };
+
   let lista = null;
   const pedidosDoCliente = async () => {
     if (lista) return lista;
@@ -284,6 +304,7 @@ export async function processarAutoResponder(body, env = {}) {
     return responder('Recebi seu arquivo, mas por aqui eu não consigo abrir. 😕 Se for foto pro vídeo, é só colocar na página do seu pedido. Se for comprovante, me escreve *já paguei* que eu confiro.');
   }
 
+  // Só mostra o menu numerado se o cliente pedir literalmente "menu".
   const numero = opcaoDoMenu(message);
   let texto = message;
   if (numero) {
@@ -295,11 +316,28 @@ export async function processarAutoResponder(body, env = {}) {
   // "ok", "👍", "kkk": fica em silêncio como gente de verdade.
   if (!esperando && ehSoConfirmacao(texto)) return { replies: [] };
 
-  if (ehSaudacaoOuMenu(texto)) {
-    // "Oi" + "boa tarde" em seguida: um menu só.
-    if (!/menu/i.test(texto) && recente(conversa.menuEm, MENU_REPETIDO_MS)) return { replies: [] };
+  if (/^menu[.!\s]*$/i.test(texto.trim())) {
     const [pedido] = await pedidosDoCliente();
     return responder(textoDoMenu(pedido), { menuEm: new Date().toISOString() });
+  }
+
+  if (ehSaudacaoOuMenu(texto)) {
+    // "Oi" + "boa tarde" em seguida: responde uma vez só.
+    if (recente(conversa.menuEm, MENU_REPETIDO_MS)) return { replies: [] };
+    const [pedido] = await pedidosDoCliente();
+    const fallback = saudacaoDoPedido(pedido);
+    const fatos = pedido ? [
+      `Cliente: ${pedido.customerName || 'não informado'}`,
+      `Homenageado: ${pedido.honoreeName || 'não informado'}`,
+      `Pedido: ${pedido.orderNumber || pedido.id}`,
+      `Pago: ${pedidoPago(pedido) ? 'sim' : 'não'}`,
+    ].join('\n') : 'Ainda não há pedido encontrado para este contato.';
+    return responderHumano(
+      'Cumprimente de forma calorosa, curta e humana (1 a 2 frases) e pergunte no que pode ajudar. NUNCA mande menu numerado.',
+      fallback,
+      fatos,
+      { menuEm: new Date().toISOString(), ...(pedido ? { pedidoId: pedido.id } : {}) },
+    );
   }
 
   // Agradecimento (uma vez só a cada 6 h).
@@ -321,7 +359,20 @@ export async function processarAutoResponder(body, env = {}) {
         if (conversa.pendente !== 'paguei' && Object.values(OPCOES).includes(conversa.pendente)) return executar(conversa.pendente);
         texto = 'já paguei e não liberou';
       } else if (soInformaPedido(texto, ref) || (!ref && !telefone)) {
-        return responder(textoDoMenu(achado), { pedidoId: achado.id, menuEm: new Date().toISOString() });
+        const fallback = saudacaoDoPedido(achado);
+        const fatos = [
+          `Cliente: ${achado.customerName || 'não informado'}`,
+          `Homenageado: ${achado.honoreeName || 'não informado'}`,
+          `Pedido: ${achado.orderNumber || achado.id}`,
+          `Pago: ${pedidoPago(achado) ? 'sim' : 'não'}`,
+          `Tem música pronta: ${Boolean(achado.audioUrl || achado.audioFiles?.length) ? 'sim' : 'não'}`,
+        ].join('\n');
+        return responderHumano(
+          'Confirme que encontrou o pedido (cite o homenageado se houver) e pergunte como pode ajudar. Curto e natural, sem menu numerado.',
+          fallback,
+          fatos,
+          { pedidoId: achado.id, menuEm: new Date().toISOString() },
+        );
       }
     } else if (esperando === 'pedido') {
       return executar(Object.values(OPCOES).includes(conversa.pendente) ? conversa.pendente : 'musicas');
@@ -349,7 +400,7 @@ export async function processarAutoResponder(body, env = {}) {
       }
       if (suporte.generico) {
         if (recente(conversa.genericoEm, VALIDADE_ESPERA_MS)) return { replies: [] };
-        return responder(textoDoMenu(null), { genericoEm: new Date().toISOString(), menuEm: new Date().toISOString() });
+        return responder(suporte.resposta || saudacaoDoPedido(null), { genericoEm: new Date().toISOString(), menuEm: new Date().toISOString() });
       }
       return responder(suporte.resposta, {
         pedidoId: suporte.pedidoId || alvo,
@@ -370,5 +421,10 @@ export async function processarAutoResponder(body, env = {}) {
   if (recente(conversa.menuEm, VALIDADE_ESPERA_MS)) {
     return passarParaGente('Vou deixar uma pessoa da nossa equipe te responder por aqui, tá? 🙏');
   }
-  return responder(textoDoMenu(null), { menuEm: new Date().toISOString() });
+  return responderHumano(
+    'Cumprimente de forma natural e diga que não achou o pedido por este contato ainda; peça o código do pedido (NS-) ou o WhatsApp usado na compra para ajudar. Sem menu numerado.',
+    'Oi! Ainda não achei seu pedido por este contato. Me manda o código do pedido (NS-) ou o número que você usou no site que eu já vejo pra você.',
+    'Sem pedido localizado ainda.',
+    { aguardando: 'pedido', pendente: 'musicas', menuEm: new Date().toISOString() },
+  );
 }

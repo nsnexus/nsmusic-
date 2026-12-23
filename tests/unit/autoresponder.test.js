@@ -85,10 +85,10 @@ describe('AutoResponder for WA handler', () => {
   const q = (message, sender = '+5511999990000') => processarAutoResponder({ query: { sender, message } });
   const dizer = async (...a) => (await q(...a)).replies[0]?.message;
 
-  it('oi mostra o menu uma vez; "menu" mostra de novo', async () => {
+  it('oi responde de forma natural sem menu; "menu" mostra o menu', async () => {
     const t = await dizer('Oi');
     expect(t).toContain('Oi, Ana!');
-    expect(t).toMatch(/\*2\* - Já pedi o ajuste/);
+    expect(t).not.toMatch(/\*2\*/);
     expect((await q('boa tarde')).replies).toEqual([]);
     expect(await dizer('menu')).toContain('*6*');
   });
@@ -122,8 +122,10 @@ describe('AutoResponder for WA handler', () => {
     expect(pausado).toBe(false);
   });
 
-  it('código do pedido sozinho mostra o menu daquele pedido', async () => {
-    expect(await dizer('meu pedido é NS-AUTO1')).toContain('*3*');
+  it('código do pedido sozinho confirma que achou o pedido sem jogar menu', async () => {
+    const t = await dizer('meu pedido é NS-AUTO1');
+    expect(t).toContain('Carlos');
+    expect(t).not.toMatch(/\*3\*/);
     expect(estado.pedidoId).toBe('ord1');
   });
 
@@ -172,5 +174,12 @@ describe('AutoResponder for WA handler', () => {
     const r = await processarAutoResponder({ query: { sender: '+5511999990000', message: 'preciso de ajuda' } });
     expect(r.replies).toEqual([{ message: 'Já achei seu pedido, Ana! 💜' }]);
     expect(estado.historico).toHaveLength(2);
+  });
+
+  it('repassa letra por escrito quando o suporte devolve a letra', async () => {
+    suporteResposta = { atendido: true, resposta: 'Claro! Aqui está a letra:\n\nVerso 1\nRefrão', pedidoId: 'ord1' };
+    const t = await dizer('me manda a letra por escrito');
+    expect(t).toContain('Verso 1');
+    expect(t).not.toContain('https://');
   });
 });

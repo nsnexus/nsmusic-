@@ -27,6 +27,7 @@ import {
 const INTENCOES = [
   'CADE_MINHA_MUSICA',   // pagou (ou acha que pagou) e quer o arquivo
   'NAO_CONSIGO_BAIXAR',  // tem a música mas o download não funciona
+  'VER_LETRA',           // quer ver/ler/copiar a letra da música por escrito
   'VIDEO',               // quer fazer o vídeo ou não consegue mandar as fotos
   'PAGUEI_NAO_LIBEROU',  // diz que pagou e o site não liberou
   'AJUSTAR_LETRA',       // quer mudar algo na letra
@@ -51,8 +52,9 @@ const PROMPT_CLASSIFICADOR = `Você classifica a intenção de UMA mensagem de W
 Responda APENAS com JSON: {"intencao": "...", "detalhe": "..."}
 
 Intenções possíveis:
-- CADE_MINHA_MUSICA: quer receber/ouvir a música que já encomendou.
+- CADE_MINHA_MUSICA: quer receber/ouvir o áudio da música que já encomendou.
 - NAO_CONSIGO_BAIXAR: diz que não consegue baixar, salvar ou que o download/arquivo não funciona.
+- VER_LETRA: quer ver, ler, copiar ou receber A LETRA da música por escrito (sem pedir alteração).
 - VIDEO: fala do vídeo/retrospectiva/slideshow: quer fazer, não consegue mandar as fotos, o vídeo não gerou.
 - PAGUEI_NAO_LIBEROU: afirma ter pago e diz que não liberou / continua pedindo pagamento.
 - AJUSTAR_LETRA: quer mudar, corrigir ou acrescentar algo NA LETRA.
@@ -101,6 +103,13 @@ export function falouQuePagou(texto) {
   return /(j[áa] )?paguei|fiz o (pix|pagamento)|(efetuei|realizei|mandei|enviei) o (pix|pagamento)|pagamento (feito|realizado|efetuado)|(j[áa] )?(est[áa]|t[áa]) pago|comprovante|transferi/.test(t);
 }
 
+/** O cliente está pedindo a letra por escrito ("manda a letra", "quero ler a letra", "copiar a letra"). */
+export function pediuLetra(texto) {
+  const t = String(texto || '').toLowerCase();
+  if (/(mud|alter|troc|corrig|ajust|reescrev|acrescent|tir|remov|errad|refaz|refazer)/.test(t)) return false;
+  return /(manda|mandar|envia|enviar|passa|passar|mostra|mostrar|quero|queria|pode|consegue|ver|copiar|escreve|qual [ée]|cad[êe]).{0,30}\bletra\b|\bletra (por escrito|escrita|completa|da m[úu]sica)\b/.test(t);
+}
+
 export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedidoId = '', canal = '', historico = [], ajusteNoSite = false } = {}) {
   const contexto = await carregarContextoDoCliente(phone, envVars, { pedidoId });
 
@@ -108,12 +117,12 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
   if (!contexto.ok || !contexto.temPedido) return { atendido: false };
 
   const { pedido, resumo } = contexto;
-  // "Já fiz o pagamento por pix" é claro demais para depender da IA: confere direto no banco. A IA
-  // chegou a classificar isso como conversa à toa e o cliente recebeu "Tudo bem? Como posso te
-  // ajudar?" (21/12/2026) — e ainda economiza a chamada.
-  const { intencao, detalhe } = falouQuePagou(mensagem)
-    ? { intencao: 'PAGUEI_NAO_LIBEROU', detalhe: '' }
-    : await classificarIntencao(mensagem, resumo, envVars);
+  // Atalhos determinísticos economizam IA e evitam classificar errado pedidos claros.
+  const { intencao, detalhe } = pediuLetra(mensagem)
+    ? { intencao: 'VER_LETRA', detalhe: '' }
+    : (falouQuePagou(mensagem)
+      ? { intencao: 'PAGUEI_NAO_LIBEROU', detalhe: '' }
+      : await classificarIntencao(mensagem, resumo, envVars));
 
   if (intencao === 'NOVO_PEDIDO') return { atendido: false };
 
@@ -122,6 +131,23 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
   if (ajusteNoSite) {
     if (intencao === 'AJUSTAR_LETRA' || intencao === 'TROCAR_ESTILO') return { atendido: true, opcao: 'ajuste', pedidoId: pedido.id };
     if (intencao === 'CADE_MINHA_MUSICA' || intencao === 'NAO_CONSIGO_BAIXAR') return { atendido: true, opcao: 'musicas', pedidoId: pedido.id };
+  }
+
+  if (intencao === 'VER_LETRA') {
+    const letra = String(pedido.lyrics || '').trim().slice(0, 3500);
+    if (!letra) {
+      return {
+        atendido: true,
+        pedidoId: pedido.id,
+        resposta: `Olhei seu pedido${resumo.numero ? ` (${resumo.numero})` : ''}, mas a letra ainda não está salva por aqui. Assim que finalizar, ela aparece nesta página:\n${resumo.linkEntrega}`,
+      };
+    }
+    const titulo = resumo.homenageado ? ` da música de ${String(resumo.homenageado).trim()}` : '';
+    return {
+      atendido: true,
+      pedidoId: pedido.id,
+      resposta: `Claro! Aqui está a letra${titulo}:\n\n${letra}`,
+    };
   }
 
   // Cliente que JÁ tem pedido só cumprimentou, ou disse algo que não classificamos.
@@ -134,24 +160,30 @@ export async function tentarAtenderSuporte(phone, mensagem, envVars = {}, { pedi
     const emProducao = !resumo.temMusica;
     const respostaPadrao = emProducao
       ? `Oi${nome ? `, ${nome}` : ''}! Tudo bem? A música de ${resumo.homenageado || 'vocês'} ainda tá sendo finalizada aqui. Posso te ajudar em alguma coisa?`
-      : `Oi${nome ? `, ${nome}` : ''}! Tudo bem? Como posso te ajudar?`;
+      : `Oi${nome ? `, ${nome}` : ''}! Tudo bem? Como posso te ajudar${resumo.homenageado ? ` com a música de ${String(resumo.homenageado).trim()}` : ''}?`;
 
-    // No canal de chip, OUTRO conversa naturalmente usando o histórico e os fatos reais do pedido
-    // (em vez de repetir sempre "Oi, Maria! Tudo bem? Como posso te ajudar?").
-    if (canal === 'chip' && intencao === 'OUTRO') {
+    // No canal de chip, responde naturalmente usando o histórico e os fatos reais do pedido
+    // (sem menu numerado e sem repetir sempre a mesma frase pronta).
+    if (canal === 'chip') {
+      const temLetra = Boolean(String(pedido.lyrics || '').trim());
       const fatos = [
         `Cliente: ${resumo.cliente || 'não informado'}`,
         `Homenageado: ${resumo.homenageado || 'não informado'}`,
         `Pedido: ${resumo.numero || resumo.orderId}`,
         `Pago: ${resumo.pago ? 'sim' : 'não (ainda aguardando Pix)'}`,
         `Música pronta: ${resumo.temMusica ? 'sim' : 'não (ainda em produção)'}`,
+        `Letra disponível no pedido: ${temLetra ? 'sim' : 'não'}`,
+        `Vídeo liberado: ${videoLiberado(pedido) ? 'sim' : 'não'}`,
+        `Carta liberada: ${pedido.hasCartaAccess || pedido.cartaAddonPaid ? 'sim' : 'não'}`,
         resumo.estilo ? `Estilo: ${resumo.estilo}` : '',
         `Link do pedido: ${resumo.linkEntrega}`,
       ].filter(Boolean).join('\n');
 
       const respostaNatural = await humanizarResposta({
         mensagemCliente: mensagem,
-        objetivo: 'Responda de forma natural, acolhedora e objetiva à mensagem do cliente usando os fatos acima. Não ofereça menu numerado. Se ele tiver alguma dúvida simples sobre o pedido, já responda direto.',
+        objetivo: intencao === 'SAUDACAO'
+          ? 'Cumprimente o cliente pelo nome de forma calorosa e natural (1 frase curta) e pergunte como pode ajudar com o pedido dele. Não mande menu numerado.'
+          : 'Responda de forma natural, acolhedora e objetiva à mensagem do cliente usando os fatos acima. Não ofereça menu numerado. Se ele tiver alguma dúvida simples sobre o pedido, já responda direto.',
         fatos,
         historico,
         fallback: respostaPadrao,

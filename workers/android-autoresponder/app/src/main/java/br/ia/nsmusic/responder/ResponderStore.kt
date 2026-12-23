@@ -16,6 +16,17 @@ data class LogEntry(
     val phoneDigits: String = "",
 )
 
+data class ConversationThread(
+    val key: String,
+    val sender: String,
+    val phoneDigits: String,
+    val lastTime: String,
+    val lastIncoming: String,
+    val lastReply: String,
+    val lastOk: Boolean,
+    val messages: List<LogEntry>, // mais antiga -> mais recente
+)
+
 data class AudioQueueItem(
     val id: String,
     val time: String,
@@ -115,6 +126,31 @@ object ResponderStore {
             )
         }
         return list
+    }
+
+    @Synchronized
+    fun getConversations(context: Context): List<ConversationThread> {
+        val logs = getLogs(context) // mais recente primeiro
+        val grouped = LinkedHashMap<String, MutableList<LogEntry>>()
+        for (entry in logs) {
+            val tail = normalizePhoneTail(entry.phoneDigits.ifBlank { entry.sender })
+            val key = if (tail.isNotEmpty()) "tel:$tail" else "nome:${entry.sender.trim().lowercase(Locale.ROOT)}"
+            grouped.getOrPut(key) { mutableListOf() }.add(entry)
+        }
+        return grouped.entries.map { (key, list) ->
+            val latest = list.first()
+            val phone = list.firstOrNull { it.phoneDigits.isNotBlank() }?.phoneDigits ?: ""
+            ConversationThread(
+                key = key,
+                sender = latest.sender,
+                phoneDigits = phone,
+                lastTime = latest.time,
+                lastIncoming = latest.incoming,
+                lastReply = latest.reply,
+                lastOk = latest.ok,
+                messages = list.reversed(),
+            )
+        }
     }
 
     @Synchronized
