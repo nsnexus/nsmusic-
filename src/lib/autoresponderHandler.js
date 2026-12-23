@@ -25,11 +25,17 @@ import { telefoneCanonico } from './frotaWhatsapp.js';
 import { conferirAjustesPendentes } from './ajustePago.js';
 import { assinaturaAudio } from './assinaturaAudio.js';
 import { getSupabaseEdge } from './supabase-edge.js';
-import { acrescentarAoHistorico, humanizarResposta } from './humanizarResposta.js';
+import { acrescentarAoHistorico as acrescentar, humanizarResposta } from './humanizarResposta.js';
+import { conversar, temIA } from './personaWhatsapp.js';
+import { anotarDuvida } from './personaConfig.js';
+import { abrirLeva } from './rajadaMensagens.js';
 import { resolveCriarUrl } from './whatsapp.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
 const INTERVALO_AGRADECIMENTO_MS = 6 * 60 * 60 * 1000;
+
+// A atendente lê a conversa inteira: aqui o histórico é maior que o dos outros canais.
+const acrescentarAoHistorico = (historico, de, texto) => acrescentar(historico, de, texto, undefined, { max: 24, letras: 700 });
 
 function pedidoPago(p) {
   return ['PAGAMENTO_APROVADO', 'PAGO'].includes(String(p?.paymentStatus || ''));
@@ -87,6 +93,20 @@ export function tipoDeMidia(texto) {
   if (/^💟/u.test(t) || /^(figurinha|sticker|gif)$/i.test(t)) return 'figurinha';
   return '';
 }
+
+const MIDIA_EM_PALAVRAS = {
+  audio: '[o cliente mandou um ÁUDIO, que você não consegue ouvir: peça para escrever]',
+  arquivo: '[o cliente mandou uma FOTO ou ARQUIVO, que você não consegue abrir. Com pedido NÃO PAGO, costuma ser o comprovante do Pix]',
+  figurinha: '[o cliente mandou uma figurinha]',
+};
+
+const AJUSTE_EM_PALAVRAS = {
+  gravando: 'o ajuste está pago e a versão nova está sendo gravada (uns 5 minutos); aparece na página do pedido.',
+  pronto: 'a versão nova JÁ FICOU PRONTA, na página do pedido. Se aparecer a antiga, é fechar e abrir de novo.',
+  parado: 'o ajuste foi pago e a versão nova NÃO saiu: problema nosso. Peça desculpa e use chamar_equipe.',
+  sem_pagamento: 'o ajuste foi pedido, mas o Pix dele não aparece no banco. Se a pessoa diz que pagou, peça o comprovante.',
+  nenhum: 'não há nenhum ajuste pago neste pedido.',
+};
 
 const PEDE_TEXTO = 'Por aqui eu não consigo ouvir áudio. 🙏 Me escreve o que você precisa, que eu já te ajudo?';
 
@@ -163,6 +183,33 @@ export async function processarAutoResponder(body, env = {}) {
 
   const supabase = getSupabaseEdge(env);
   const chave = chaveConversa(telefone, sender);
+
+  // Pedaços de um mesmo recado viram uma resposta só. "menu" e "1".."6" respondem na hora.
+  // Conversa que está com o dono: sai logo, sem segurar o app esperando (só agradecimento e "menu" seguem).
+  const imediata = opcaoDoMenu(message) || /^menu[.!\s]*$/i.test(message);
+  if (!imediata && !ehAgradecimento(message)) {
+    const [antes, pausadoAntes] = await Promise.all([
+      lerConversa(supabase, chave),
+      telefone ? isAgentPausedForPhone(telefone, env) : false,
+    ]);
+    if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return { replies: [] };
+  }
+  const leva = imediata ? await abrirLeva(null, chave, message) : await abrirLeva(supabase, chave, message);
+  if (!leva) return { replies: [] };
+  let resposta;
+  try {
+    resposta = await atender({ telefone, message: leva.textos.join('\n'), textos: leva.textos, chegouOutra: leva.chegouOutra, supabase, chave }, env);
+  } catch (err) {
+    await leva.concluir();
+    throw err;
+  }
+  // null: chegou mensagem mais nova no meio; as linhas ficam para ela responder por todas.
+  if (!resposta) return { replies: [] };
+  await leva.concluir();
+  return resposta;
+}
+
+async function atender({ telefone, message, textos, chegouOutra, supabase, chave }, env) {
   const [conversa, pausadoNoChip] = await Promise.all([
     lerConversa(supabase, chave),
     telefone ? isAgentPausedForPhone(telefone, env) : false,
@@ -230,6 +277,21 @@ export async function processarAutoResponder(body, env = {}) {
     return `${oi} Achei seu pedido${ref ? ref : ''}. Me conta como posso te ajudar!`;
   };
 
+  const montarAudioJob = (pedido) => {
+    const nome = String(pedido.honoreeName || '').trim();
+    const faixas = (Array.isArray(pedido.audioFiles) && pedido.audioFiles.length ? pedido.audioFiles : [pedido.audioUrl])
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+      .slice(0, 4);
+    if (!faixas.length) return null;
+    return {
+      orderId: pedido.id,
+      orderNumber: pedido.orderNumber || '',
+      honoreeName: nome,
+      phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
+      tracks: faixas.map((url, idx) => ({ url: url.trim(), label: nome ? `${nome} - Versão ${idx + 1}` : `Versão ${idx + 1}` })),
+    };
+  };
+
   let lista = null;
   const pedidosDoCliente = async () => {
     if (lista) return lista;
@@ -291,19 +353,7 @@ export async function processarAutoResponder(body, env = {}) {
     if (!links.temMusica) return responder(`Achei seu pedido! A música ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta ela aparece aqui:\n${links.linkEntrega}`, base);
     if (!pedidoPago(pedido)) return responder(`Sua música está pronta! 🎧 Ouve a prévia aqui:\n${links.linkEntrega}\n\nO download completo libera assim que o pagamento cair. Se você já pagou, me responde *4*.`, base);
     const nomeHomenageado = String(pedido.honoreeName || '').trim();
-    const faixas = (Array.isArray(pedido.audioFiles) && pedido.audioFiles.length ? pedido.audioFiles : [pedido.audioUrl])
-      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
-      .slice(0, 4);
-    const audioJob = faixas.length > 0 ? {
-      orderId: pedido.id,
-      orderNumber: pedido.orderNumber || '',
-      honoreeName: nomeHomenageado,
-      phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
-      tracks: faixas.map((url, idx) => ({
-        url: url.trim(),
-        label: nomeHomenageado ? `${nomeHomenageado} - Versão ${idx + 1}` : `Versão ${idx + 1}`,
-      })),
-    } : null;
+    const audioJob = montarAudioJob(pedido);
     return passarParaGente(
       `Achei seu pedido${nomeHomenageado ? `, a música de ${nomeHomenageado}` : ''}! 🎶 Já vou te mandar suas músicas por aqui, só um instantinho.`,
       base,
@@ -311,19 +361,62 @@ export async function processarAutoResponder(body, env = {}) {
     );
   };
 
-  const midia = tipoDeMidia(message);
-  if (midia === 'figurinha') return { replies: [] };
+  /** A atendente responde (src/lib/personaWhatsapp.js). undefined = não deu, segue o caminho antigo. */
+  const personaResponde = async (mensagens) => {
+    const pedidos = await pedidosDoCliente();
+    const r = await conversar({
+      mensagens,
+      historico: conversa.historico || [],
+      nota: conversa.nota || '',
+      pedidos,
+      pedidoId: conversa.pedidoId || '',
+      esperandoComprovante: String(conversa.aguardando || '').startsWith('comprovante'),
+    }, env, {
+      procurarPedido: async (ref) => preferirPedidoPago(await acharPedidoInformado(ref, env), env),
+      verAjuste: async (lista) => AJUSTE_EM_PALAVRAS[(await situacaoDoAjuste(lista, env)).situacao],
+    });
+    if (r.falhou) return undefined;
+    if (await chegouOutra()) return null;
+    if (r.duvida) await anotarDuvida(supabase, { duvida: r.duvida, mensagem: mensagens.join(' / ') });
+
+    const extra = {
+      nota: r.nota,
+      ...(r.pedido ? { pedidoId: r.pedido.id } : {}),
+      ...(/comprovante/i.test(r.resposta) || String(conversa.aguardando || '').startsWith('comprovante') ? { aguardando: 'comprovante' } : {}),
+    };
+    if (r.acao === 'silencio') {
+      await gravarConversa(supabase, chave, { ...conversa, nota: r.nota, historico: historicoComCliente });
+      return { replies: [] };
+    }
+    if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra);
+    if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: montarAudioJob(r.pedido) });
+    const saida = await responder(r.resposta, extra);
+    if (r.acao === 'mandar_letra') saida.replies.push({ message: String(r.pedido.lyrics).trim().slice(0, 3500) });
+    return saida;
+  };
+
+  const tipos = textos.map(tipoDeMidia);
+  if (tipos.every((t) => t === 'figurinha')) return { replies: [] };
+  const temArquivo = tipos.includes('arquivo');
+  if (temArquivo && String(conversa.aguardando || '').startsWith('comprovante')) {
+    // O arquivo não chega ao servidor: só quem está com o celular consegue ver. Nada é liberado aqui.
+    return passarParaGente('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.');
+  }
+  if (tipos.some(Boolean)) {
+    const r = await personaResponde(textos.map((t, i) => MIDIA_EM_PALAVRAS[tipos[i]] || t));
+    if (r !== undefined) return r;
+  }
+  const midia = tipos.every(Boolean) ? tipos.find((t) => t !== 'figurinha') : '';
   if (midia === 'audio') return responder(PEDE_TEXTO, conversa.aguardando ? { aguardando: conversa.aguardando, ...(conversa.pendente ? { pendente: conversa.pendente } : {}) } : {});
   if (midia === 'arquivo') {
-    if (String(conversa.aguardando || '').startsWith('comprovante')) {
-      // O arquivo não chega ao servidor: só quem está com o celular consegue ver. Nada é liberado aqui.
-      return passarParaGente('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.');
-    }
     return responder('Recebi seu arquivo, mas por aqui eu não consigo abrir. 😕 Se for foto pro vídeo, é só colocar na página do seu pedido. Se for comprovante, me escreve *já paguei* que eu confiro.');
   }
 
   // Só mostra o menu numerado se o cliente pedir literalmente "menu".
-  const numero = opcaoDoMenu(message);
+  // Número solto só é opção do menu se o menu foi a última coisa enviada; senão é resposta da conversa.
+  const ultima = (conversa.historico || []).at(-1);
+  const menuNaTela = ultima?.de === 'atendente' && String(ultima.texto).includes('*1* -');
+  const numero = menuNaTela || !temIA(env) ? opcaoDoMenu(message) : null;
   let texto = message;
   if (numero) {
     if (OPCOES[numero] !== 'paguei') return executar(OPCOES[numero]);
@@ -332,12 +425,22 @@ export async function processarAutoResponder(body, env = {}) {
 
   const esperando = recente(conversa.em, VALIDADE_ESPERA_MS) ? conversa.aguardando : '';
   // "ok", "👍", "kkk": fica em silêncio como gente de verdade.
-  if (!esperando && ehSoConfirmacao(texto)) return { replies: [] };
+  // Mas "sim" ou "ok" logo depois de uma pergunta é resposta, não fim de conversa.
+  const perguntou = ultima?.de === 'atendente' && String(ultima.texto).includes('?');
+  if (!esperando && !perguntou && ehSoConfirmacao(texto)) return { replies: [] };
 
   if (/^menu[.!\s]*$/i.test(texto.trim())) {
     const [pedido] = await pedidosDoCliente();
     return responder(textoDoMenu(pedido), { menuEm: new Date().toISOString() });
   }
+
+  if (!ehAgradecimento(texto)) {
+    const r = await personaResponde(numero ? [texto] : textos);
+    if (r !== undefined) return r;
+  }
+
+  // ---------- Daqui para baixo: reserva, quando a IA está fora do ar ou a atendente está desligada ----------
+  if (!esperando && ehSoConfirmacao(texto)) return { replies: [] };
 
   if (ehSaudacaoOuMenu(texto)) {
     // "Oi" + "boa tarde" em seguida: responde uma vez só.

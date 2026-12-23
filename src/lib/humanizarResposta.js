@@ -20,12 +20,12 @@ Regras rígidas (nunca quebre):
 - Se houver um LINK nos FATOS, inclua esse LINK exatamente como está (caractere por caractere).
 - Retorne APENAS a mensagem pronta para enviar ao cliente (sem aspas, sem explicações).`;
 
-export function acrescentarAoHistorico(historico, de, texto, agora = new Date().toISOString()) {
-  const limpo = String(texto || '').trim().slice(0, 400);
-  if (!limpo) return Array.isArray(historico) ? historico.slice(-MAX_HISTORICO) : [];
+export function acrescentarAoHistorico(historico, de, texto, agora = new Date().toISOString(), { max = MAX_HISTORICO, letras = 400 } = {}) {
+  const limpo = String(texto || '').trim().slice(0, letras);
+  if (!limpo) return Array.isArray(historico) ? historico.slice(-max) : [];
   const lista = Array.isArray(historico) ? [...historico] : [];
   lista.push({ de, texto: limpo, em: agora });
-  return lista.slice(-MAX_HISTORICO);
+  return lista.slice(-max);
 }
 
 function formatarHistorico(historico = []) {

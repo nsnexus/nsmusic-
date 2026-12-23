@@ -42,7 +42,7 @@ const INTENCOES = [
 // quem escreve para o suporte.
 export const DICA_NAVEGADOR = 'Se a página abrir dentro do WhatsApp e não deixar baixar ou mandar foto, toca nos *3 pontinhos* lá em cima (no iPhone, no ícone da bússola 🧭) e escolhe *Abrir no navegador*.';
 
-function videoLiberado(p = {}) {
+export function videoLiberado(p = {}) {
   return Boolean(p.hasVideoAccess || p.videoAddonPaid || p.paymentIntentSku === 'combo'
     || p.paymentIntentSku === 'video_addon' || p.addons?.wantsVideo || p.selectedPackage === 'combo' || p.includeVideo);
 }
