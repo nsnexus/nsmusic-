@@ -145,6 +145,13 @@ export async function proporAjuste(pedido, args = {}, env = {}, { anterior = nul
   } else {
     return { ok: false, motivo: 'tipo_invalido' };
   }
+  // Letra (ou nome) e ritmo juntos: uma gravação só.
+  if (tipo !== 'ritmo') {
+    const estilo = limparEstilo(args.estilo);
+    const clima = limparEstilo(args.clima);
+    if (estilo.length >= 3) { proposta.estilo = estilo; proposta.resumo += `, em ritmo ${estilo}`; }
+    if (clima.length >= 3) { proposta.clima = clima; proposta.resumo += `, clima ${clima}`; }
+  }
 
   if (pedidoFoiPago(pedido)) {
     if (!erroNosso) return { ok: false, motivo: 'ajuste_pago' };

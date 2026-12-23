@@ -163,6 +163,14 @@ describe('ligação com o app', () => {
     expect((await rapido('Perfeita'))?.replies[0]?.message || '').not.toContain('instagram');
   });
 
+  it('se enrolou: pede de novo; na segunda vez chama gente, nunca fica muda', async () => {
+    ia.mockResolvedValue(falar('Já mandei gravar!')); // sempre barrada: nada foi gravado
+    expect((await rapido('Isso')).replies[0].message).toContain('Me conta de novo');
+    expect(pausado).toBe(false);
+    expect((await rapido('quero mais lenta')).replies[0].message).toContain('pessoa da equipe');
+    expect(pausado).toBe(true);
+  });
+
   it('despedida: fala dela com o Instagram, uma vez a cada 6 h', async () => {
     ia.mockResolvedValue(falar('Que bom que você gostou!', { acao: { nome: 'despedida' } }));
     const r = await rapido('muito obrigada, ficou linda!');

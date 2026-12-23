@@ -39,6 +39,12 @@ describe('quem tem direito', () => {
     expect(proposta).toMatchObject({ estilo: null, clima: 'Emocionante' });
     expect((await proporAjuste(naoPago, { tipo: 'ritmo' })).motivo).toBe('falta_estilo');
   });
+  it('letra e ritmo juntos viram uma gravação só', async () => {
+    const nova = `${letra}\n[Ponte]\nMais um verso para você`;
+    const { proposta } = await proporAjuste(naoPago, { tipo: 'letra', instrucao: 'aumenta a letra', estilo: 'MPB' }, {}, { reescrever: async () => nova });
+    expect(proposta).toMatchObject({ tipo: 'letra', estilo: 'MPB', letra: nova });
+    expect(proposta.resumo).toContain('em ritmo MPB');
+  });
   it('conta cada regravação, mesmo num pedido só', async () => {
     daPessoa.pedidos = [gerou(5)];
     expect(await cotaDeGravacoes(naoPago)).toMatchObject({ usados: 5, cota: 5, bloqueado: true });
@@ -191,6 +197,10 @@ describe('na conversa', () => {
     expect(descreverPedido(ha(2))).toContain('VERSÃO NOVA GRAVANDO há 2 min (leva uns 5)');
     expect(descreverPedido(ha(20))).toContain('DEMORANDO DEMAIS');
     expect(descreverPedido(pago)).toContain('PRONTA');
+  });
+  it('não pago: ela vê que o cliente só ouve a prévia', () => {
+    expect(descreverPedido(naoPago)).toContain('NÃO PAGO (só ouve a PRÉVIA de 60 segundos)');
+    expect(descreverPedido(pago)).not.toContain('PRÉVIA');
   });
   it('mostra qual pedido é o bônus de qual, e o bônus que falta criar', () => {
     const pai = { ...pago, id: 'pai', honoreeName: 'Rosa', secondGenerationOrderId: 'filho', segundaGeracaoOrderId: 'filho' };
