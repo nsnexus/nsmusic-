@@ -114,10 +114,15 @@ export async function atualizarPainel(env, supabase, agora = new Date(), opcoes 
  * sem nada guardado recente, a conta feita agora.
  * @param {(p: Promise) => void} [emSegundoPlano] ctx.waitUntil da Cloudflare
  */
-export async function obterPainel(env, supabase, { agora = new Date(), emSegundoPlano, forcar = false } = {}) {
+export async function obterPainel(env, supabase, { agora = new Date(), emSegundoPlano, forcar = false, somenteGuardado = false } = {}) {
   const guardado = await lerPainelGuardado(supabase);
   const idade = guardado ? agora.getTime() - Date.parse(guardado.atualizadoEm) : Infinity;
   const mesmoDia = guardado?.hoje?.dia === diaSp(agora);
+
+  // Modo manual: mostra o último painel salvo de hoje sem disparar recálculo automático.
+  if (!forcar && somenteGuardado && guardado && mesmoDia) {
+    return { ...guardado, atualizando: false };
+  }
 
   // Guardado de hoje, de qualquer hora: volta já (a tela mostra o horário) e atualiza por trás.
   if (!forcar && guardado && mesmoDia && (idade < IDADE_PARA_ATUALIZAR_MS || emSegundoPlano)) {

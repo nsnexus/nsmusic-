@@ -4,12 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAdminAuthToken } from '@/lib/authClient';
 
 // Vendas do dia e acumulado do mês (src/lib/painelVendas.js, rota /api/admin/vendas).
-// A rota devolve o último resultado guardado na hora e recalcula em segundo plano; quando ela avisa
-// que está atualizando, a tela busca de novo em 15 s para pegar os números novos.
+// Abre com o último resultado salvo (`?cache=1`) e só recalcula quando o usuário clica em Atualizar.
 
-const ATUALIZAR_MS = 60 * 1000;
-const REBUSCAR_MS = 15 * 1000;
-const ESPERAS_ERRO_MS = [3000, 6000, 12000, 20000]; // falhou: tenta de novo sozinho
 const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const ajustesTexto = (a) => `${a.qtd} · ${brl(a.valor)}`;
 const dataCurta = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
@@ -17,7 +13,8 @@ const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit
 
 async function buscar(renovar = false, forcar = false) {
   const token = await getAdminAuthToken(renovar);
-  return fetch(`/api/admin/vendas${forcar ? '?forcar=1' : ''}`, {
+  const query = forcar ? '?forcar=1' : '?cache=1';
+  return fetch(`/api/admin/vendas${query}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     cache: 'no-store',
     signal: AbortSignal.timeout(40000),
@@ -38,36 +35,29 @@ export default function VendasPainel() {
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(true);
 
-  const rebuscar = useRef(null);
-  const falhas = useRef(0);
-  const carregar = useCallback(async (forcar = false, ehRebusca = false) => {
+  const carregandoRef = useRef(false);
+  const carregar = useCallback(async (forcar = false) => {
+    if (carregandoRef.current) return;
+    carregandoRef.current = true;
     setCarregando(true);
-    clearTimeout(rebuscar.current);
     try {
       let res = await buscar(false, forcar);
       if (res.status === 401) res = await buscar(true, forcar);
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error((json?.error || 'Não foi possível carregar as vendas.') + (json?.codigo ? ` (${json.codigo})` : ''));
-      falhas.current = 0;
       setDados(json);
       setErro(json.desatualizado ? 'O banco está lento; mostrando a última conta guardada.' : '');
-      // Uma rebusca só: cada busca com o guardado velho dispara outra conta no servidor.
-      if (json.atualizando && !ehRebusca) rebuscar.current = setTimeout(() => carregar(false, true), REBUSCAR_MS);
     } catch (e) {
-      const proxima = ESPERAS_ERRO_MS[falhas.current];
-      falhas.current += 1;
       const motivo = e?.name === 'TimeoutError' ? 'As vendas demoraram para responder.' : e.message;
-      setErro(proxima ? `${motivo} Tentando de novo…` : motivo);
-      if (proxima) rebuscar.current = setTimeout(() => carregar(false, true), proxima);
+      setErro(motivo);
     } finally {
+      carregandoRef.current = false;
       setCarregando(false);
     }
   }, []);
 
   useEffect(() => {
-    carregar();
-    const id = setInterval(() => carregar(), ATUALIZAR_MS);
-    return () => { clearInterval(id); clearTimeout(rebuscar.current); };
+    carregar(false);
   }, [carregar]);
 
   if (!dados) {
@@ -92,7 +82,7 @@ export default function VendasPainel() {
         <div style={s.topo}>
           <h2 style={s.titulo}>Hoje</h2>
           <button type="button" onClick={() => carregar(true)} disabled={carregando} style={s.botao}>
-            {carregando || dados.atualizando ? `Atualizando… (${hora(dados.atualizadoEm)})` : `Atualizado às ${hora(dados.atualizadoEm)} · Atualizar`}
+            {carregando ? `Atualizando… (${hora(dados.atualizadoEm)})` : `Atualizado às ${hora(dados.atualizadoEm)} · Atualizar`}
           </button>
         </div>
         {erro ? <p role="alert" style={s.erroPequeno}>{erro}{dados.desatualizado ? '' : ' Mostrando os últimos números carregados.'}</p> : null}

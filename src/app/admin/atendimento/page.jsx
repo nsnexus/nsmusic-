@@ -7,7 +7,7 @@ import CartaoPedido from '@/components/atendimento/CartaoPedido';
 import PedidosDoNumero from '@/components/atendimento/PedidosDoNumero';
 
 // App de atendimento (instalável no celular): achar o pedido do cliente e mandar as músicas rápido.
-const ESPERA_DIGITACAO_MS = 350;
+// Só consulta o banco quando o usuário preenche a busca e clica em "Buscar" (ou aperta Enter).
 
 const fundo = '#0b1120';
 const texto = '#f1f5f9';
@@ -15,8 +15,10 @@ const fraco = '#94a3b8';
 
 export default function AtendimentoPage() {
   const [termo, setTermo] = useState('');
+  const [termoBuscado, setTermoBuscado] = useState('');
+  const [buscou, setBuscou] = useState(false);
   const [resultados, setResultados] = useState([]);
-  const [carregando, setCarregando] = useState(true);
+  const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [curto, setCurto] = useState(false);
   const [pix, setPix] = useState(null);
@@ -30,6 +32,7 @@ export default function AtendimentoPage() {
   const audioRef = useRef(null);
   const buscaRef = useRef(null);
   const avisoTimer = useRef(null);
+  const controleRef = useRef(null);
 
   const avisar = useCallback((msg) => {
     setAviso(msg);
@@ -37,7 +40,10 @@ export default function AtendimentoPage() {
     avisoTimer.current = setTimeout(() => setAviso(''), 3500);
   }, []);
 
-  useEffect(() => () => clearTimeout(avisoTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(avisoTimer.current);
+    controleRef.current?.abort();
+  }, []);
 
   const chamarApi = useCallback(async (url, init = {}) => {
     const token = await getAdminAuthToken();
@@ -49,53 +55,60 @@ export default function AtendimentoPage() {
     return json;
   }, []);
 
-  // Busca com espera curta depois da digitação; a resposta antiga nunca sobrescreve a nova.
-  const [recarga, setRecarga] = useState(0);
-  useEffect(() => {
-    const controle = new AbortController();
-    const timer = setTimeout(async () => {
-      setCarregando(true);
-      setErro('');
-      try {
-        const url = `/api/admin/atendimento/buscar?q=${encodeURIComponent(termo.trim())}`;
-        let json;
-        try {
-          json = await chamarApi(url, { signal: controle.signal });
-        } catch (primeiro) {
-          if (primeiro?.name === 'AbortError') throw primeiro;
-          json = await chamarApi(url, { signal: controle.signal }); // banco lento: uma segunda tentativa
-        }
-        if (!json || controle.signal.aborted) return;
-        setResultados(json.resultados || []);
-        setCurto(json.tipo === 'curto');
-        setPix(json.pix || null);
-        setAviso2(json.aviso || '');
-        setDoMesmoNumero(json.doMesmoNumero || null);
-        const lista = json.resultados || [];
-        setAberto((atual) => (lista.length === 1 ? lista[0].id : lista.some((p) => p.id === atual) ? atual : ''));
-      } catch (err) {
-        if (err?.name !== 'AbortError') setErro(err.message || 'A busca falhou.');
-      } finally {
-        if (!controle.signal.aborted) setCarregando(false);
-      }
-    }, termo ? ESPERA_DIGITACAO_MS : 0);
-    return () => { clearTimeout(timer); controle.abort(); };
-  }, [termo, recarga, chamarApi]);
+  const limparBusca = useCallback(() => {
+    controleRef.current?.abort();
+    setTermo('');
+    setTermoBuscado('');
+    setBuscou(false);
+    setResultados([]);
+    setErro('');
+    setCurto(false);
+    setPix(null);
+    setAviso2('');
+    setDoMesmoNumero(null);
+    setAberto('');
+    setCarregando(false);
+    buscaRef.current?.focus();
+  }, []);
 
-  // Sem nada digitado, a lista de últimos pagos se atualiza sozinha: ao voltar para o app e a cada
-  // 1 minuto com a tela aberta. Antes ela só mudava quando se digitava algo na busca.
-  useEffect(() => {
-    if (termo.trim()) return undefined;
-    const atualizar = () => { if (document.visibilityState === 'visible') setRecarga((n) => n + 1); };
-    const intervalo = setInterval(atualizar, 60000);
-    document.addEventListener('visibilitychange', atualizar);
-    window.addEventListener('focus', atualizar);
-    return () => {
-      clearInterval(intervalo);
-      document.removeEventListener('visibilitychange', atualizar);
-      window.removeEventListener('focus', atualizar);
-    };
-  }, [termo]);
+  const executarBusca = useCallback(async (textoParaBuscar) => {
+    const q = String(textoParaBuscar ?? termo).trim();
+    if (!q) {
+      avisar('Digite ou cole o pedido, telefone, nome ou ID do Pix.');
+      buscaRef.current?.focus();
+      return;
+    }
+    controleRef.current?.abort();
+    const controle = new AbortController();
+    controleRef.current = controle;
+
+    setTermoBuscado(q);
+    setBuscou(true);
+    setCarregando(true);
+    setErro('');
+    try {
+      const url = `/api/admin/atendimento/buscar?q=${encodeURIComponent(q)}`;
+      let json;
+      try {
+        json = await chamarApi(url, { signal: controle.signal });
+      } catch (primeiro) {
+        if (primeiro?.name === 'AbortError') throw primeiro;
+        json = await chamarApi(url, { signal: controle.signal }); // banco lento: uma segunda tentativa
+      }
+      if (!json || controle.signal.aborted) return;
+      setResultados(json.resultados || []);
+      setCurto(json.tipo === 'curto');
+      setPix(json.pix || null);
+      setAviso2(json.aviso || '');
+      setDoMesmoNumero(json.doMesmoNumero || null);
+      const lista = json.resultados || [];
+      setAberto((atual) => (lista.length === 1 ? lista[0].id : lista.some((p) => p.id === atual) ? atual : ''));
+    } catch (err) {
+      if (err?.name !== 'AbortError') setErro(err.message || 'A busca falhou.');
+    } finally {
+      if (!controle.signal.aborted) setCarregando(false);
+    }
+  }, [termo, chamarApi, avisar]);
 
   // "Instalar app" do Android + service worker (exigido para a instalação).
   useEffect(() => {
@@ -140,34 +153,47 @@ export default function AtendimentoPage() {
                 <Download size={16} /> Instalar app
               </button>
             )}
-            <button type="button" aria-label="Atualizar" onClick={() => setRecarga((n) => n + 1)}
-              style={{ display: 'inline-flex', alignItems: 'center', padding: '8px', borderRadius: '10px', border: '1px solid #1e2a47', background: 'transparent', color: texto }}>
+            <button type="button" aria-label="Atualizar" disabled={!termoBuscado || carregando} onClick={() => executarBusca(termoBuscado)}
+              style={{ display: 'inline-flex', alignItems: 'center', padding: '8px', borderRadius: '10px', border: '1px solid #1e2a47', background: 'transparent', color: termoBuscado ? texto : fraco, opacity: (!termoBuscado || carregando) ? 0.5 : 1 }}>
               <RefreshCw size={18} />
             </button>
           </div>
         </div>
-        <label htmlFor="busca-atendimento" style={{ position: 'absolute', left: '-9999px' }}>Buscar pedido</label>
-        <div style={{ position: 'relative' }}>
-          <Search size={18} color={fraco} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-          <input id="busca-atendimento" ref={buscaRef} type="search" enterKeyHint="search" autoComplete="off" autoFocus
-            value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Pedido, telefone, nome ou ID do Pix"
-            style={{ width: '100%', boxSizing: 'border-box', height: '50px', padding: '0 44px', borderRadius: '14px', border: '1px solid #334155', background: '#111c33', color: texto, fontSize: '16px', outline: 'none' }} />
-          {termo && (
-            <button type="button" aria-label="Limpar busca" onClick={() => { setTermo(''); buscaRef.current?.focus(); }}
-              style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', padding: '8px', border: 'none', background: 'transparent', color: fraco }}>
-              <X size={18} />
-            </button>
-          )}
-        </div>
+        <form onSubmit={(e) => { e.preventDefault(); executarBusca(termo); }} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <label htmlFor="busca-atendimento" style={{ position: 'absolute', left: '-9999px' }}>Buscar pedido</label>
+          <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+            <Search size={18} color={fraco} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+            <input id="busca-atendimento" ref={buscaRef} type="search" enterKeyHint="search" autoComplete="off" autoFocus
+              value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Pedido, telefone, nome ou ID do Pix"
+              style={{ width: '100%', boxSizing: 'border-box', height: '50px', padding: '0 40px 0 42px', borderRadius: '14px', border: '1px solid #334155', background: '#111c33', color: texto, fontSize: '16px', outline: 'none' }} />
+            {termo && (
+              <button type="button" aria-label="Limpar busca" onClick={limparBusca}
+                style={{ position: 'absolute', right: '4px', top: '50%', transform: 'translateY(-50%)', padding: '8px', border: 'none', background: 'transparent', color: fraco, cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            )}
+          </div>
+          <button type="submit" disabled={carregando}
+            style={{ height: '50px', padding: '0 18px', borderRadius: '14px', border: 'none', background: '#22c55e', color: '#04130a', fontWeight: 800, fontSize: '0.95rem', cursor: 'pointer', flexShrink: 0, opacity: carregando ? 0.7 : 1 }}>
+            {carregando ? 'Buscando…' : 'Buscar'}
+          </button>
+        </form>
       </header>
 
       <section style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <div style={{ fontSize: '0.78rem', color: fraco, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          {carregando ? 'Buscando…' : termo.trim() ? `${resultados.length} resultado(s)` : 'Últimos pedidos pagos'}
-        </div>
+        {buscou && (
+          <div style={{ fontSize: '0.78rem', color: fraco, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            {carregando ? 'Buscando…' : `${resultados.length} resultado(s)`}
+          </div>
+        )}
+        {!buscou && !carregando && (
+          <p style={{ color: fraco, textAlign: 'center', padding: '44px 16px', margin: 0, lineHeight: 1.5 }}>
+            Digite ou cole o número do pedido, telefone, nome ou ID do Pix e toque em <strong style={{ color: texto }}>Buscar</strong>.
+          </p>
+        )}
         {erro && (
           <div role="alert" style={{ padding: '12px', borderRadius: '12px', background: '#3f1d1d', color: '#fecaca', fontSize: '0.9rem' }}>
-            {erro} <button type="button" onClick={() => setRecarga((n) => n + 1)} style={{ marginLeft: '6px', background: 'transparent', border: 'none', color: '#fff', fontWeight: 800, textDecoration: 'underline' }}>Tentar de novo</button>
+            {erro} <button type="button" onClick={() => executarBusca(termoBuscado || termo)} style={{ marginLeft: '6px', background: 'transparent', border: 'none', color: '#fff', fontWeight: 800, textDecoration: 'underline' }}>Tentar de novo</button>
           </div>
         )}
         {!carregando && pix && (
@@ -181,12 +207,14 @@ export default function AtendimentoPage() {
         {!carregando && aviso2 && (
           <div role="status" style={{ padding: '12px', borderRadius: '12px', background: '#3b2f0b', color: '#fde68a', fontSize: '0.88rem' }}>{aviso2}</div>
         )}
-        {!carregando && !erro && !aviso2 && resultados.length === 0 && (
+        {buscou && !carregando && !erro && !aviso2 && resultados.length === 0 && (
           <p style={{ color: fraco, textAlign: 'center', padding: '30px 0' }}>
             {curto ? 'Digite pelo menos 2 letras ou 4 números.' : 'Nenhum pedido encontrado.'}
           </p>
         )}
-        {!carregando && termo.trim() && <PedidosDoNumero resumo={doMesmoNumero} onBuscar={(numero) => setTermo(numero)} />}
+        {buscou && !carregando && termoBuscado && (
+          <PedidosDoNumero resumo={doMesmoNumero} onBuscar={(numero) => { setTermo(numero); executarBusca(numero); }} />
+        )}
         {resultados.map((p) => (
           <CartaoPedido key={p.id} pedido={p} aberto={aberto === p.id} onAbrir={() => setAberto(aberto === p.id ? '' : p.id)}
             tocando={tocando} onTocar={tocar} avisar={avisar} chamarApi={chamarApi} />

@@ -25,10 +25,13 @@ export async function GET(req) {
   if (!supabase) return NextResponse.json({ error: 'Banco de dados não configurado (SUPABASE_URL).' }, { status: 500 });
 
   try {
-    const forcar = new URL(req.url).searchParams.get('forcar') === '1';
+    const params = new URL(req.url).searchParams;
+    const forcar = params.get('forcar') === '1';
+    const somenteGuardado = params.get('cache') === '1';
     const painel = await obterPainel(env, supabase, {
       forcar,
-      emSegundoPlano: cfCtx?.waitUntil ? (p) => cfCtx.waitUntil(p) : undefined,
+      somenteGuardado,
+      emSegundoPlano: (!somenteGuardado && cfCtx?.waitUntil) ? (p) => cfCtx.waitUntil(p) : undefined,
     });
     return NextResponse.json(painel, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {

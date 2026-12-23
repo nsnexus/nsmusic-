@@ -91,6 +91,15 @@ describe('obterPainel', () => {
     expect(r.hoje.faturamento).toBe(130);
   });
 
+  it('somenteGuardado=true devolve o painel salvo de hoje sem recalcular em segundo plano', async () => {
+    config = painel(new Date(agora.getTime() - 20 * 60000).toISOString(), 95);
+    const emSegundoPlano = vi.fn();
+    const r = await obterPainel({}, banco(), { agora, somenteGuardado: true, emSegundoPlano });
+    expect(r).toMatchObject({ atualizando: false, hoje: { faturamento: 95 } });
+    expect(montar).not.toHaveBeenCalled();
+    expect(emSegundoPlano).not.toHaveBeenCalled();
+  });
+
   it('quando a API de anúncios falha, preserva os últimos gastos e recalcula o lucro com as vendas novas', async () => {
     const salvoEm = new Date(agora.getTime() - 10 * 60000).toISOString();
     config = {

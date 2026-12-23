@@ -7,7 +7,6 @@ import { getAdminAuthToken } from '@/lib/authClient';
 // Dados de /api/admin/roas. ROAS = faturamento ÷ gasto com anúncios (Meta c/ imposto + TikTok + Google).
 
 const COR = '#7c3aed';
-const ATUALIZAR_MS = 5 * 60 * 1000;
 const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const x = (n) => (n === null || n === undefined ? '—' : `${Number(n).toFixed(2).replace('.', ',')}x`);
 
@@ -126,8 +125,7 @@ export default function RoasCard({ mes }) {
       }
     };
     carregar();
-    const intervalo = setInterval(carregar, ATUALIZAR_MS);
-    return () => { ativo = false; clearInterval(intervalo); };
+    return () => { ativo = false; };
   }, [mes]);
 
   const resumo = useMemo(() => {

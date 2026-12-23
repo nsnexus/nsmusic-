@@ -61,9 +61,6 @@ function WhatsAppUsageBadgeInner({ style = {} }) {
 
   useEffect(() => {
     fetchUsage();
-    // Atualiza a cada 3 minutos automaticamente
-    const interval = setInterval(fetchUsage, 3 * 60 * 1000);
-    return () => clearInterval(interval);
   }, [fetchUsage]);
 
   const isOver = Boolean(data?.isOverLimit);
