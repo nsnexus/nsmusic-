@@ -18,7 +18,7 @@ let bloqueado = false;
 vi.mock('@/lib/blocklist.js', () => ({ isContactBlocked: async () => ({ blocked: bloqueado }) }));
 
 const { proporAjuste, gravarAjuste, podeMexer, trocarNome, trocarTitulo, cotaDeGravacoes } = await import('@/lib/ajusteAtendente.js');
-const { conversar, descreverPedido } = await import('@/lib/personaWhatsapp.js');
+const { conversar, descreverPedido, jaAprovouNome } = await import('@/lib/personaWhatsapp.js');
 const { PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
 
 const letra = '[Verso]\nTatiane, minha rainha\nLuz da casa\n[Refrão]\nOh Tatiane, eu te amo demais';
@@ -142,6 +142,29 @@ describe('na conversa', () => {
     const b = await chamar([ag('gravar_ajuste'), fala('Já mandei gravar!')], { mensagens: ['Sim'], proposta: a.r.proposta }, { gravarAjuste: gravar });
     expect(gravar).toHaveBeenCalledOnce();
     expect(b.r.gravou).toBe(true);
+  });
+  const pergunta = [{ de: 'atendente', texto: 'Troquei o título para Tereza. Na música ainda está “Tatiane”; quer que eu corrija na gravação também?' }];
+  it('"Sim por favor" para "corrijo na gravação?" grava direto, sem perguntar de novo', async () => {
+    const gravar = vi.fn(async () => ({ ok: true }));
+    const { r } = await chamar([ag('propor_ajuste', nome), ag('gravar_ajuste'), fala('Já mandei gravar!')], { historico: pergunta, mensagens: ['Sim por favor', 'E já vou efetuar o pagamento'] }, { gravarAjuste: gravar });
+    expect(gravar).toHaveBeenCalledOnce();
+    expect(r.gravou).toBe(true);
+  });
+  it('só vale como aprovação para o mesmo nome e sem ressalva', () => {
+    expect(jaAprovouNome(nome, pergunta, ['sim'])).toBe(true);
+    expect(jaAprovouNome({ ...nome, certo: 'Teresa' }, pergunta, ['sim'])).toBe(false);
+    expect(jaAprovouNome(nome, pergunta, ['sim, mas muda o ritmo'])).toBe(false);
+    expect(jaAprovouNome(nome, pergunta, ['não'])).toBe(false);
+    expect(jaAprovouNome(nome, [{ de: 'atendente', texto: 'Tudo bem?' }], ['sim'])).toBe(false);
+  });
+  it('nunca fica calada quando o cliente respondeu à pergunta dela', async () => {
+    const { r } = await chamar([ag('silencio'), fala('Combinado!')], { historico: pergunta, mensagens: ['Sim por favor'] });
+    expect(r.resposta).toBe('Combinado!');
+  });
+  it('se enrolou com a proposta pronta: pergunta ao cliente em vez de sumir', async () => {
+    const { r } = await chamar([ag('propor_ajuste', nome), new Error('fora')]);
+    expect(r).toMatchObject({ gravou: false, proposta: { tipo: 'nome' } });
+    expect(r.resposta).toContain('Posso mandar gravar?');
   });
   it('barra "já mandei gravar" quando nada foi gravado', async () => {
     const { r, ia } = await chamar([fala('Já mandei gravar a nova versão!'), fala('Qual ritmo você prefere?')]);

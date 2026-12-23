@@ -68,8 +68,10 @@ GRAVAÇÃO EM ANDAMENTO
 AJUSTE DE LETRA OU RITMO
 - Você mesma faz, aqui na conversa: propor_ajuste prepara e diz se é de graça; gravar_ajuste manda para o estúdio.
 - Antes de propor, tenha certeza de QUAL música é e do que mudar. Falou um nome solto ("em nome de Tereza")? Veja nos PEDIDOS se existe um da Tereza. Se não der para saber se é outro pedido ou nome errado, pergunte isso em vez de concluir.
-- Nome ou letra: mostre a mudança e pergunte se pode gravar. Só use gravar_ajuste quando a pessoa aprovar, numa mensagem DEPOIS da proposta.
+- Se você perguntou se corrige o nome na música e a pessoa disse sim, isso JÁ é a aprovação: propor_ajuste e gravar_ajuste em seguida.
+- Fora esse caso, nome ou letra: mostre a mudança e pergunte se pode gravar. Só use gravar_ajuste quando a pessoa aprovar, numa mensagem DEPOIS da proposta.
 - Ritmo: se ela já disse qual quer, propor_ajuste e em seguida gravar_ajuste, sem perguntar de novo. Se só disse que não gostou, pergunte que ritmo combina mais.
+- Perguntou se paga antes: na música não paga, o ajuste sai primeiro e sem custo; ela ouve e paga depois, na página do pedido.
 - Música ainda não paga e regravada: avise que já mandou gravar, que leva uns 5 minutinhos, e que é na página do pedido que ela ouve a prévia e finaliza o pagamento.
 - Se vier que estourou o LIMITE: diga com gentileza que as gravações de graça acabaram e que, pagando esta música na página do pedido, dá para fazer o ajuste depois pagando a taxa.
 - Se vier que o ajuste é PAGO: diga o valor e mande o link de ajuste UMA vez, dizendo o que escrever lá.
@@ -168,6 +170,25 @@ export function problemaNaResposta(resposta, contexto, algumPago) {
   return '';
 }
 
+const SIM = /^\s*(sim|s|isso|pode|claro|quero|por favor|com certeza|bora|manda|ok|t[áa] bom|👍)(?![\p{L}])/iu;
+const RESSALVA = /(n[ãa]o|\bmas\b|espera|calma|outr[oa]|depois)/i;
+
+/**
+ * O cliente já aprovou a troca do nome: a última fala dela perguntou se corrige ESTE nome na música e
+ * ele disse sim. Perguntar de novo é chato (caso Yasha/Aysha, 23/12/2026).
+ */
+export function jaAprovouNome(proposta, historico, mensagens) {
+  if (proposta?.tipo !== 'nome' || !proposta.errado || !proposta.certo) return false;
+  const ultima = historico.at(-1);
+  const pergunta = ultima?.de === 'atendente' ? String(ultima.texto).toLowerCase() : '';
+  return pergunta.includes('?')
+    && /(corrij|corrig|troc|grav)/.test(pergunta)
+    && /(m[úu]sica|grava|letra|cant)/.test(pergunta)
+    && pergunta.includes(proposta.errado.toLowerCase())
+    && pergunta.includes(proposta.certo.toLowerCase())
+    && mensagens.some((m) => SIM.test(m)) && !mensagens.some((m) => RESSALVA.test(m));
+}
+
 function comPrazo(promessa, ms) {
   let t;
   return Promise.race([
@@ -211,6 +232,9 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
   } : titulo ? {
     resposta: `Prontinho, troquei! Agora está "Uma canção para ${titulo.honoreeName}", de ${titulo.customerName}. É só abrir a página de novo:\n${montarLinksDaMusica(titulo).linkEntrega}`,
     acao: '', pedido: titulo, nota, duvida: '', proposta: null, gravou: true,
+  } : nova && proposta?.resumo && proposta.tipo === 'nome' ? {
+    resposta: `Deixa eu confirmar pra não errar: na música fica ${proposta.resumo}, sem custo. Posso mandar gravar?`,
+    acao: '', pedido: atual, nota, duvida: '', proposta, gravou: false,
   } : { falhou: true, motivo });
 
   const agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' });
@@ -265,7 +289,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       if (nome === 'gravar_ajuste') {
         if (gravou) { resultados.push('gravar_ajuste: já mandei gravar. Agora só conte ao cliente.'); continue; }
         if (!proposta) { resultados.push('gravar_ajuste: não há proposta. Use propor_ajuste antes.'); continue; }
-        if (nova && proposta.tipo !== 'ritmo') { resultados.push('gravar_ajuste: o cliente ainda não viu esta mudança. Mostre e pergunte se pode gravar.'); continue; }
+        if (nova && proposta.tipo !== 'ritmo' && !jaAprovouNome(proposta, historico, mensagens)) { resultados.push('gravar_ajuste: o cliente ainda não viu esta mudança. Mostre e pergunte se pode gravar.'); continue; }
         const trabalho = (deps.gravarAjuste || gravarAjuste)(proposta, env);
         deps.emSegundoPlano?.(trabalho.catch(() => {}));
         // eslint-disable-next-line no-await-in-loop
@@ -325,7 +349,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
           proposta = a.proposta;
           nova = true;
           atual = alvo;
-          resultados.push(`propor_ajuste: pronto, SEM CUSTO${proposta.modo === 'erro_nosso' ? ' (o erro foi nosso: peça desculpa)' : ''}. ${proposta.resumo}.${proposta.trecho ? ` Como fica na letra: "${proposta.trecho}".` : ''}${proposta.tipo === 'letra' ? ' A letra nova inteira vai logo abaixo da sua mensagem.' : ''}${proposta.tipo === 'ritmo' ? ' Pode usar gravar_ajuste agora.' : ' Mostre e pergunte se pode gravar.'}`);
+          resultados.push(`propor_ajuste: pronto, SEM CUSTO${proposta.modo === 'erro_nosso' ? ' (o erro foi nosso: peça desculpa)' : ''}. ${proposta.resumo}.${proposta.trecho ? ` Como fica na letra: "${proposta.trecho}".` : ''}${proposta.tipo === 'letra' ? ' A letra nova inteira vai logo abaixo da sua mensagem.' : ''}${proposta.tipo === 'ritmo' ? ' Pode usar gravar_ajuste agora.' : jaAprovouNome(proposta, historico, mensagens) ? ' O cliente JÁ disse sim para esta troca: use gravar_ajuste agora, sem perguntar de novo.' : ' Mostre e pergunte se pode gravar.'}`);
         } else {
           resultados.push(`propor_ajuste: ${POR_QUE_NAO[a.motivo] || POR_QUE_NAO.falha}`);
         }
@@ -353,6 +377,12 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
 
     const acao = FINAIS.has(nome) ? nome : '';
     const alvo = atual || (acao === 'mandar_musicas' ? lista.find(pago) : lista[0]) || null;
+    // Pergunta dela respondida nunca fica no vácuo.
+    const perguntou = historico.at(-1)?.de === 'atendente' && String(historico.at(-1).texto).includes('?');
+    if (acao === 'silencio' && perguntou) {
+      resultados.push('silencio: não pode, o cliente está respondendo à sua pergunta. Faça o que ele aprovou ou responda.');
+      continue;
+    }
     if (acao === 'silencio') return { resposta: '', acao, pedido: alvo, nota: String(saida?.nota || nota).slice(0, 300), duvida: '', proposta, gravou: Boolean(gravou || voltou || titulo) };
     if (acao === 'mandar_musicas' && !(alvo && pago(alvo) && montarLinksDaMusica(alvo).temMusica)) {
       resultados.push('mandar_musicas: não dá, o pedido não está pago ou a música ainda não ficou pronta. Explique isso.');
