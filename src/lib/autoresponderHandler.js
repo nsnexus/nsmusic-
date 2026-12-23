@@ -404,6 +404,11 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       await gravarConversa(supabase, chave, { ...conversa, nota: r.nota, proposta: r.proposta || null, historico: historicoComCliente });
       return { replies: [] };
     }
+    // Despedida: a fala é dela; o Instagram e a dica do tema entram 1 vez a cada 6 h.
+    if (r.acao === 'despedida' && !recente(conversa.agradeceuEm, INTERVALO_AGRADECIMENTO_MS)) {
+      const convite = respostaAgradecimento('', '', r.pedido).split('\n\n').slice(1).join('\n\n');
+      return responder(`${r.resposta}\n\n${convite}`, { ...extra, agradeceuEm: new Date().toISOString() });
+    }
     if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra);
     if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: montarAudioJob(r.pedido) });
     const saida = await responder(r.resposta, extra);
@@ -452,10 +457,9 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     return responder(textoDoMenu(pedido), { menuEm: new Date().toISOString() });
   }
 
-  if (!ehAgradecimento(texto)) {
-    const r = await personaResponde(numero ? [texto] : textos);
-    if (r !== undefined) return r;
-  }
+  // Agradecimento também é com ela: "Emocionante" respondendo "que ritmo você quer?" não é elogio (23/12/2026).
+  const r = await personaResponde(numero ? [texto] : textos);
+  if (r !== undefined) return r;
 
   // ---------- Daqui para baixo: reserva, quando a IA está fora do ar ou a atendente está desligada ----------
   if (!esperando && ehSoConfirmacao(texto)) return { replies: [] };
@@ -480,7 +484,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   }
 
   // Agradecimento (uma vez só a cada 6 h).
-  if (ehAgradecimento(texto)) {
+  if (ehAgradecimento(texto) && !perguntou) {
     if (recente(conversa.agradeceuEm, INTERVALO_AGRADECIMENTO_MS)) return { replies: [] };
     const [pedido] = await pedidosDoCliente();
     const nome = String(pedido?.customerName || '').trim().split(/\s+/)[0];

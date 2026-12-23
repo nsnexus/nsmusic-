@@ -324,7 +324,7 @@ async function mostrarMenu(telefone, pedido, supabase, env) {
 // música" recebia de novo a mesma frase. Agradecimento ganha uma resposta calorosa (uma vez só) e
 // "ok", "👍", "kkk" não ganham resposta nenhuma — como uma pessoa faria.
 
-const AGRADECIMENTO = /(obrigad[oa]|obg|brigad[oa]|valeu|vlw|gratid[ãa]o|grat[oa]|agrade[cç]|amei|adorei|ficou (linda|lindo|perfeita|top|show|maravilhosa|incr[ií]vel)|que (linda|lindo|perfeita|maravilha)|chorei|emocion|deus (te|vos) aben[cç]o|perfeit[oa]|maravilhos[oa]|sensacional)/i;
+const AGRADECIMENTO = /(obrigad[oa]|obg|brigad[oa]|valeu|vlw|gratid[ãa]o|grat[oa]|agrade[cç]|amei|adorei|ficou (linda|lindo|perfeita|top|show|maravilhosa|incr[ií]vel)|que (linda|lindo|perfeita|maravilha)|chorei|emocionei|emocionad[oa]|(me|nos) emocion|deus (te|vos) aben[cç]o|perfeit[oa]|maravilhos[oa]|sensacional)/i;
 const SO_CONFIRMACAO = /^(ok+|okay|blz|beleza|t[áa] bom|show|top|joia|j[oó]ia|entendi|kk+|haha+|rs+|ah sim|ata|aham|uhum|👍|👏|🙏|❤️|♥️|😍|🥰|😊|🙂|💜|👌|✅|[\s!.]+)+[\s!.]*$/iu;
 const PEDE_ALGO = /(\?|n[ãa]o (consigo|chegou|abre|toca|baixa|recebi)|quero|preciso|como|onde|cad[êe]|ajust|mudar|trocar|errad|problema|ajuda)/i;
 
