@@ -93,10 +93,15 @@ export async function updateOrder(orderId, updates = {}, env = {}) {
         const extraFields = sbUpdates._extraFields;
         delete sbUpdates._extraFields;
 
-        const { data: currentOrder } = await (isOrderNumber
+        const lerExtras = () => (isOrderNumber
           ? supabase.from('orders').select('extras').eq('order_number', orderId).maybeSingle()
           : supabase.from('orders').select('extras').eq('id', orderId).maybeSingle()
         );
+        let { data: currentOrder, error: erroLeitura } = await lerExtras();
+        if (erroLeitura) ({ data: currentOrder, error: erroLeitura } = await lerExtras());
+        // Sem ler os extras atuais não dá para gravar: o merge partiria de {} e apagaria do pedido
+        // tudo o que está ali (cobranças, letra, ajustes).
+        if (erroLeitura) throw new Error(`Falha ao ler o pedido antes de atualizar: ${erroLeitura.message}`);
 
         const currentExtras = (currentOrder?.extras && typeof currentOrder.extras === 'object')
           ? currentOrder.extras
