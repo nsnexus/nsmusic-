@@ -56,6 +56,9 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         val (sender, message) = extracted
         if (sender.isBlank() || message.isBlank()) return
 
+        // Contato silenciado manualmente pelo dono: bloqueia antes de chamar o servidor
+        if (ResponderStore.isSenderMuted(this, sender)) return
+
         // Evita responder duplicado quando o WhatsApp reatualiza a mesma notificação
         val bucket = sbn.postTime / 6_000L
         val dedupKey = "$pkg|$sender|$message|$bucket"

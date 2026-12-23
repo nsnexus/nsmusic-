@@ -31,6 +31,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -56,8 +59,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var delayInput: EditText
     private lateinit var mp3UrlInput: EditText
     private lateinit var mp3PhoneInput: EditText
+    private lateinit var muteInput: EditText
     private lateinit var testResultText: TextView
     private lateinit var queueContainer: LinearLayout
+    private lateinit var mutedContainer: LinearLayout
     private lateinit var logsContainer: LinearLayout
 
     private val queueReceiver = object : BroadcastReceiver() {
@@ -84,13 +89,13 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.1"
+            text = "NS Responder v1.2"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
         })
         root.addView(TextView(this).apply {
-            text = "Auto-resposta oficial + download automático de MP3"
+            text = "Auto-resposta oficial + download de MP3 + silenciar contatos"
             textSize = 13f
             setTextColor(textMuted)
             setPadding(0, dp(2), 0, dp(16))
@@ -117,6 +122,35 @@ class MainActivity : AppCompatActivity() {
         queueContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         queueCard.addView(queueContainer)
         root.addView(queueCard)
+        root.addView(spacer(14))
+
+        // Card: Contatos silenciados (bot não responde)
+        val mutedCard = card()
+        mutedCard.addView(sectionTitle("Contatos silenciados (bot pausado)"))
+        mutedCard.addView(TextView(this).apply {
+            text = "O bot ignora esses contatos antes mesmo de chamar o servidor (por 24h ou até você reativar)."
+            textSize = 12.5f
+            setTextColor(textMuted)
+            setPadding(0, 0, 0, dp(8))
+        })
+        muteInput = inputField(
+            hint = "Número ou nome exatamente como aparece no WhatsApp",
+            value = "",
+            type = InputType.TYPE_CLASS_TEXT
+        )
+        mutedCard.addView(muteInput)
+        mutedCard.addView(rowButtons(
+            actionButton("Silenciar 24h", amber, greenDark) {
+                addMutedFromInput(24)
+            },
+            actionButton("Silenciar sempre", red, textPrimary) {
+                addMutedFromInput(0)
+            }
+        ))
+        mutedCard.addView(spacer(10))
+        mutedContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mutedCard.addView(mutedContainer)
+        root.addView(mutedCard)
         root.addView(spacer(14))
 
         // Card: Status & Permissões
@@ -257,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         updatePermissionStatus()
         renderQueue()
+        renderMuted()
         renderLogs()
         ContextCompat.registerReceiver(
             this,
@@ -516,7 +551,85 @@ class MainActivity : AppCompatActivity() {
                     renderQueue()
                 }
             ))
+            box.addView(spacer(6))
+            box.addView(smallButton("Silenciar este contato (24h)") {
+                quickMute(item.phoneDigits.ifBlank { item.sender }, 24)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            })
             queueContainer.addView(box)
+        }
+    }
+
+    private fun addMutedFromInput(durationHours: Int) {
+        val raw = muteInput.text.toString().trim()
+        if (raw.isEmpty()) {
+            toast("Digite o número ou nome do contato.")
+            return
+        }
+        ResponderStore.addMutedContact(this, raw, durationHours)
+        muteInput.setText("")
+        renderMuted()
+        toast(if (durationHours > 0) "Bot pausado por ${durationHours}h para $raw" else "Bot silenciado para $raw")
+    }
+
+    private fun quickMute(raw: String, durationHours: Int) {
+        if (ResponderStore.addMutedContact(this, raw, durationHours)) {
+            renderMuted()
+            toast(if (durationHours > 0) "Silenciado por ${durationHours}h: $raw" else "Silenciado: $raw")
+        }
+    }
+
+    private fun renderMuted() {
+        mutedContainer.removeAllViews()
+        val items = ResponderStore.getMutedContacts(this)
+        if (items.isEmpty()) {
+            mutedContainer.addView(TextView(this).apply {
+                text = "Nenhum contato silenciado."
+                textSize = 13f
+                setTextColor(textMuted)
+                setPadding(0, dp(2), 0, dp(2))
+            })
+            return
+        }
+        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR"))
+        for (item in items) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedBox(bgColor, borderColor, 10)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            info.addView(TextView(this).apply {
+                text = item.label
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(textPrimary)
+            })
+            info.addView(TextView(this).apply {
+                text = if (item.expiresAtMs > 0L) "Até ${fmt.format(Date(item.expiresAtMs))}" else "Permanente"
+                textSize = 11.5f
+                setTextColor(if (item.expiresAtMs > 0L) amber else red)
+            })
+            row.addView(info)
+            row.addView(spacerH(8))
+            row.addView(smallButton("Reativar") {
+                ResponderStore.removeMutedContact(this, item.id)
+                renderMuted()
+                toast("Bot reativado para ${item.label}")
+            })
+            mutedContainer.addView(row)
         }
     }
 
@@ -557,6 +670,13 @@ class MainActivity : AppCompatActivity() {
                 text = "Resposta: ${entry.reply}"
                 textSize = 12f
                 setTextColor(textMuted)
+            })
+            row.addView(spacer(6))
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(smallButton("Silenciar 24h") { quickMute(entry.sender, 24) })
+                addView(spacerH(6))
+                addView(smallButton("Silenciar sempre") { quickMute(entry.sender, 0) })
             })
             logsContainer.addView(row)
         }

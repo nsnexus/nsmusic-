@@ -28,12 +28,22 @@ data class AudioQueueItem(
     val trackUrls: List<String>,
 )
 
+data class MutedContact(
+    val id: String,
+    val label: String,
+    val digits: String,
+    val lowerName: String,
+    val expiresAtMs: Long, // 0L = permanente
+)
+
 object ResponderStore {
     const val ACTION_QUEUE_UPDATED = "br.ia.nsmusic.responder.QUEUE_UPDATED"
     private const val KEY_LOGS = "activity_logs"
     private const val KEY_AUDIO_QUEUE = "audio_queue"
+    private const val KEY_MUTED_CONTACTS = "muted_contacts"
     private const val MAX_LOGS = 40
     private const val MAX_QUEUE = 50
+    private const val MAX_MUTED = 200
     private val ORDER_CODE_REGEX = Regex("\\b(?:NS|US)-[A-Z0-9]{4,}(?:-[A-Z0-9]+)*", RegexOption.IGNORE_CASE)
 
     fun nowLabel(): String {
@@ -255,5 +265,123 @@ object ResponderStore {
             .edit()
             .putString(KEY_AUDIO_QUEUE, "[]")
             .apply()
+    }
+
+    private fun normalizePhoneTail(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length >= 8) digits.takeLast(8) else ""
+    }
+
+    @Synchronized
+    fun addMutedContact(context: Context, rawValue: String, durationHours: Int = 0): Boolean {
+        val label = rawValue.trim()
+        if (label.isEmpty()) return false
+        val digits = normalizePhoneTail(label)
+        val lowerName = label.lowercase(Locale.ROOT)
+        val expiresAtMs = if (durationHours > 0) {
+            System.currentTimeMillis() + durationHours * 3_600_000L
+        } else {
+            0L
+        }
+
+        val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = getMutedContacts(context)
+        val next = JSONArray()
+        next.put(
+            JSONObject()
+                .put("id", "${System.currentTimeMillis()}_${label.hashCode()}")
+                .put("label", label.take(80))
+                .put("digits", digits)
+                .put("lowerName", lowerName.take(80))
+                .put("expiresAtMs", expiresAtMs)
+        )
+        for (item in existing) {
+            if (next.length() >= MAX_MUTED) break
+            val sameDigits = digits.isNotEmpty() && item.digits == digits
+            val sameName = item.lowerName == lowerName
+            if (!sameDigits && !sameName) {
+                next.put(
+                    JSONObject()
+                        .put("id", item.id)
+                        .put("label", item.label)
+                        .put("digits", item.digits)
+                        .put("lowerName", item.lowerName)
+                        .put("expiresAtMs", item.expiresAtMs)
+                )
+            }
+        }
+        prefs.edit().putString(KEY_MUTED_CONTACTS, next.toString()).apply()
+        return true
+    }
+
+    @Synchronized
+    fun getMutedContacts(context: Context): List<MutedContact> {
+        val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(prefs.getString(KEY_MUTED_CONTACTS, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val now = System.currentTimeMillis()
+        val list = mutableListOf<MutedContact>()
+        val kept = JSONArray()
+        var pruned = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val expires = o.optLong("expiresAtMs", 0L)
+            if (expires > 0L && now >= expires) {
+                pruned = true
+                continue
+            }
+            kept.put(o)
+            list.add(
+                MutedContact(
+                    id = o.optString("id"),
+                    label = o.optString("label"),
+                    digits = o.optString("digits"),
+                    lowerName = o.optString("lowerName"),
+                    expiresAtMs = expires,
+                )
+            )
+        }
+        if (pruned) {
+            prefs.edit().putString(KEY_MUTED_CONTACTS, kept.toString()).apply()
+        }
+        return list
+    }
+
+    @Synchronized
+    fun isSenderMuted(context: Context, sender: String): Boolean {
+        val clean = sender.trim()
+        if (clean.isEmpty()) return false
+        val senderDigits = normalizePhoneTail(clean)
+        val senderLower = clean.lowercase(Locale.ROOT)
+        for (item in getMutedContacts(context)) {
+            if (senderDigits.isNotEmpty() && item.digits.isNotEmpty() && item.digits == senderDigits) {
+                return true
+            }
+            if (item.lowerName.isNotEmpty() && senderLower == item.lowerName) {
+                return true
+            }
+        }
+        return false
+    }
+
+    @Synchronized
+    fun removeMutedContact(context: Context, id: String) {
+        val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        val next = JSONArray()
+        for (item in getMutedContacts(context)) {
+            if (item.id == id) continue
+            next.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("label", item.label)
+                    .put("digits", item.digits)
+                    .put("lowerName", item.lowerName)
+                    .put("expiresAtMs", item.expiresAtMs)
+            )
+        }
+        prefs.edit().putString(KEY_MUTED_CONTACTS, next.toString()).apply()
     }
 }
