@@ -132,8 +132,11 @@ export async function proporAjuste(pedido, args = {}, env = {}, { anterior = nul
   } else if (tipo === 'ritmo') {
     proposta.estilo = limparEstilo(args.estilo);
     proposta.clima = limparEstilo(args.clima) || null;
-    if (proposta.estilo.length < 3) return { ok: false, motivo: 'falta_estilo' };
-    proposta.resumo = `ritmo ${proposta.estilo}${proposta.clima ? `, clima ${proposta.clima}` : ''}`;
+    if (proposta.estilo.length < 3 && !proposta.clima) return { ok: false, motivo: 'falta_estilo' };
+    if (proposta.estilo.length < 3) proposta.estilo = null; // só o clima muda; o ritmo fica
+    proposta.resumo = proposta.estilo
+      ? `ritmo ${proposta.estilo}${proposta.clima ? `, clima ${proposta.clima}` : ''}`
+      : `clima ${proposta.clima}, no mesmo ritmo (${pedido.musicStyle || 'atual'})`;
   } else if (tipo === 'letra') {
     proposta.instrucao = String(args.instrucao || '').trim().slice(0, 800);
     if (proposta.instrucao.length < 3) return { ok: false, motivo: 'falta_instrucao' };

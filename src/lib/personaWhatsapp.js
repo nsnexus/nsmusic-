@@ -25,7 +25,7 @@ const PRAZO_MS = 25000;
 // Tempo guardado para ela ainda escrever a resposta depois de uma ferramenta demorada.
 const FOLGA_MS = 7000;
 const CONSULTAS = new Set(['procurar_pedido', 'conferir_pagamento', 'ver_ajuste', 'propor_ajuste', 'gravar_ajuste', 'voltar_versao', 'trocar_titulo']);
-const FINAIS = new Set(['mandar_musicas', 'mandar_letra', 'chamar_equipe', 'silencio']);
+const FINAIS = new Set(['mandar_musicas', 'mandar_letra', 'chamar_equipe', 'silencio', 'despedida']);
 
 const pago = (p) => ['PAGAMENTO_APROVADO', 'PAGO'].includes(String(p?.paymentStatus || ''));
 const dinheiro = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
@@ -77,6 +77,8 @@ AJUSTE DE LETRA OU RITMO
 - Antes de propor, tenha certeza de QUAL música é e do que mudar. Falou um nome solto ("em nome de Tereza")? Veja nos PEDIDOS se existe um da Tereza. Se não der para saber se é outro pedido ou nome errado, pergunte isso em vez de concluir.
 - Se você perguntou se corrige o nome na música e a pessoa disse sim, isso JÁ é a aprovação: propor_ajuste e gravar_ajuste em seguida.
 - Fora esse caso, nome ou letra: mostre a mudança e pergunte se pode gravar. Só use gravar_ajuste quando a pessoa aprovar, numa mensagem DEPOIS da proposta.
+- Resposta de uma palavra se lê junto com a SUA última pergunta: "Emocionante" depois de "que ritmo combina?" é o que ela quer na música, não um elogio.
+- Ritmo é o estilo (sertanejo, gospel, piseiro...); clima é o sentimento (emocionante, alegre, romântica...). Se não gostou do ritmo e só disse o clima, sugira 2 ou 3 ritmos que combinem com ele, diferentes do atual, e pergunte qual. Se quer manter o ritmo e mudar só o clima, propor_ajuste de ritmo só com "clima".
 - Ritmo: se ela já disse qual quer, propor_ajuste e em seguida gravar_ajuste, sem perguntar de novo. Se só disse que não gostou, pergunte que ritmo combina mais.
 - Perguntou se paga antes: na música não paga, o ajuste sai primeiro e sem custo; ela ouve e paga depois, na página do pedido.
 - Música ainda não paga e regravada: avise que já mandou gravar, que leva uns 5 minutinhos, e que é na página do pedido que ela ouve a prévia e finaliza o pagamento.
@@ -102,6 +104,7 @@ Finais (vão junto com a sua "resposta"):
 - mandar_musicas {} : só pedido PAGO e pronto; os áudios vão nesta conversa em instantes. Prefira isto a mandar link de download.
 - mandar_letra {} : a letra completa vai logo abaixo da sua mensagem.
 - chamar_equipe {} : uma pessoa assume esta conversa. Reembolso, cobrança em dobro, reclamação séria, pedido de falar com gente, ou algo que você não resolve.
+- despedida {} : a pessoa agradeceu ou elogiou e está TUDO resolvido. Escreva só um agradecimento curto e pessoal; o sistema junta o convite do Instagram. Nunca com pergunta sua em aberto, ajuste pendente ou reclamação.
 - silencio {} : não precisa de resposta (um "ok" ou "kkk" que encerra o assunto).
 
 Com vários pedidos, diga em "pedido" o id daquele de que se está falando; se não der para saber, pergunte pelo nome do homenageado.

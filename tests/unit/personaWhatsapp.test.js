@@ -152,6 +152,24 @@ describe('ligação com o app', () => {
     expect((await rapido('sim')).replies).toEqual([{ message: 'Combinado.' }]);
   });
 
+  it('"Emocionante" respondendo "que ritmo?" vai para a atendente, não vira agradecimento', async () => {
+    ia.mockResolvedValue(falar('Entendi. Que ritmo você acha que combina melhor?'));
+    await rapido('Não gostei do ritmo');
+    ia.mockResolvedValue(falar('Pra ficar emocionante, combina gospel ou sertanejo romântico. Qual prefere?'));
+    const r = await rapido('Emocionante');
+    expect(r.replies[0].message).toContain('Qual prefere?');
+    expect(r.replies[0].message).not.toContain('instagram');
+    ia.mockRejectedValue(new Error('fora'));
+    expect((await rapido('Perfeita'))?.replies[0]?.message || '').not.toContain('instagram');
+  });
+
+  it('despedida: fala dela com o Instagram, uma vez a cada 6 h', async () => {
+    ia.mockResolvedValue(falar('Que bom que você gostou!', { acao: { nome: 'despedida' } }));
+    const r = await rapido('muito obrigada, ficou linda!');
+    expect(r.replies[0].message).toMatch(/^Que bom que você gostou!\n\n[\s\S]*instagram\.com\/_nsmusic/);
+    expect((await rapido('obrigada mesmo')).replies).toEqual([{ message: 'Que bom que você gostou!' }]);
+  });
+
   it('IA fora do ar: o caminho antigo responde', async () => {
     ia.mockRejectedValue(new Error('fora'));
     expect((await rapido('oi')).replies[0].message).toContain('Ana');

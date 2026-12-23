@@ -34,6 +34,11 @@ describe('quem tem direito', () => {
   it('não pago, com geração sobrando: de graça', async () => {
     expect((await proporAjuste(naoPago, ritmo)).proposta.modo).toBe('cota');
   });
+  it('só o clima: mantém o ritmo', async () => {
+    const { proposta } = await proporAjuste(naoPago, { tipo: 'ritmo', clima: 'Emocionante' });
+    expect(proposta).toMatchObject({ estilo: null, clima: 'Emocionante' });
+    expect((await proporAjuste(naoPago, { tipo: 'ritmo' })).motivo).toBe('falta_estilo');
+  });
   it('conta cada regravação, mesmo num pedido só', async () => {
     daPessoa.pedidos = [gerou(5)];
     expect(await cotaDeGravacoes(naoPago)).toMatchObject({ usados: 5, cota: 5, bloqueado: true });
