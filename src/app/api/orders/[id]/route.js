@@ -24,7 +24,16 @@ export async function GET(req, { params }) {
       return NextResponse.json({ error: 'ID do pedido é obrigatório' }, { status: 400 });
     }
 
-    const order = await findOrderByIdOrNumber(orderId, env);
+    let order = null;
+    try {
+      order = await findOrderByIdOrNumber(orderId, env, { throwOnError: true });
+    } catch (lookupErr) {
+      console.warn('[api/orders/[id]] Banco indisponível ao buscar pedido:', lookupErr?.message);
+      return NextResponse.json(
+        { error: 'Não foi possível consultar seu pedido agora. Tente novamente em instantes.', codigo: 'banco_indisponivel' },
+        { status: 503, headers: { 'Retry-After': '2' } }
+      );
+    }
     if (!order) {
       return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
     }

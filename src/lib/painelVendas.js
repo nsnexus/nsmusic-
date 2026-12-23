@@ -15,7 +15,7 @@ import { buscarAjustesPorDia, somarAjustesNoPainel } from './ajustesVendidos';
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const CHAVE = 'painel_vendas';
 export const IDADE_PARA_ATUALIZAR_MS = 2 * 60 * 1000;
-const ANUNCIOS_TIMEOUT_MS = 8000;
+const ANUNCIOS_TIMEOUT_MS = 15000;
 
 async function anunciosPorDia(env, supabase, since, until) {
   const ads = await Promise.race([
@@ -30,7 +30,8 @@ async function anunciosPorDia(env, supabase, since, until) {
 
 /** Conta tudo de novo (vendas + anúncios + lucro). Lança se as vendas falharem. */
 export async function montarPainel(env, supabase, agora = new Date(), opcoes = {}) {
-  const semAjustes = await calcularVendas(supabase, agora, opcoes);
+  const { anterior = null, ...opcoesVendas } = opcoes;
+  const semAjustes = await calcularVendas(supabase, agora, opcoesVendas);
   const inicio = [`${semAjustes.mes.mes}-01`, semAjustes.ontem.dia].sort()[0];
   const vendas = somarAjustesNoPainel(semAjustes, await buscarAjustesPorDia(supabase, inicio, semAjustes.hoje.dia));
   let anuncios = null;
@@ -38,10 +39,38 @@ export async function montarPainel(env, supabase, agora = new Date(), opcoes = {
     const porDia = await anunciosPorDia(env, supabase, `${vendas.mes.mes}-01`, vendas.hoje.dia);
     const hoje = porDia(vendas.hoje.dia);
     const mes = r2(vendas.mes.dias.reduce((a, d) => a + porDia(d.dia), 0));
-    anuncios = { hoje, mes, lucroHoje: r2(vendas.hoje.faturamento - hoje), lucroMes: r2(vendas.mes.faturamento - mes) };
+    anuncios = {
+      hoje,
+      mes,
+      lucroHoje: r2(vendas.hoje.faturamento - hoje),
+      lucroMes: r2(vendas.mes.faturamento - mes),
+      atualizadoEm: agora.toISOString(),
+      desatualizado: false,
+    };
     vendas.mes.dias = vendas.mes.dias.map((d) => ({ ...d, anuncios: porDia(d.dia) }));
   } catch (e) {
     console.warn('[painelVendas] Anúncios indisponíveis:', e?.message);
+    if (anterior?.anuncios && anterior?.mes?.mes === vendas.mes.mes && Array.isArray(anterior.mes.dias)) {
+      const guardadoPorDia = new Map(
+        anterior.mes.dias
+          .filter((d) => d?.dia && Number.isFinite(Number(d.anuncios)))
+          .map((d) => [d.dia, Number(d.anuncios)])
+      );
+      if (guardadoPorDia.size > 0) {
+        const porDiaGuardado = (d) => r2(guardadoPorDia.get(d) || 0);
+        const hoje = porDiaGuardado(vendas.hoje.dia);
+        const mes = r2(vendas.mes.dias.reduce((a, d) => a + porDiaGuardado(d.dia), 0));
+        anuncios = {
+          hoje,
+          mes,
+          lucroHoje: r2(vendas.hoje.faturamento - hoje),
+          lucroMes: r2(vendas.mes.faturamento - mes),
+          atualizadoEm: anterior.anuncios.atualizadoEm || anterior.atualizadoEm,
+          desatualizado: true,
+        };
+        vendas.mes.dias = vendas.mes.dias.map((d) => ({ ...d, anuncios: porDiaGuardado(d.dia) }));
+      }
+    }
   }
   return { ...vendas, anuncios };
 }
@@ -93,14 +122,14 @@ export async function obterPainel(env, supabase, { agora = new Date(), emSegundo
   // Guardado de hoje, de qualquer hora: volta já (a tela mostra o horário) e atualiza por trás.
   if (!forcar && guardado && mesmoDia && (idade < IDADE_PARA_ATUALIZAR_MS || emSegundoPlano)) {
     if (idade >= IDADE_PARA_ATUALIZAR_MS && emSegundoPlano) {
-      emSegundoPlano(atualizarPainel(env, supabase, agora).catch((e) => console.warn('[painelVendas] Atualização em segundo plano falhou:', e?.message)));
+      emSegundoPlano(atualizarPainel(env, supabase, agora, { anterior: guardado }).catch((e) => console.warn('[painelVendas] Atualização em segundo plano falhou:', e?.message)));
       return { ...guardado, atualizando: true };
     }
     return { ...guardado, atualizando: false };
   }
   try {
     // Botão Atualizar: aproveita para contar mais dias fechados de uma vez.
-    const opcoes = forcar ? { maxDiasFechados: 5 } : {};
+    const opcoes = forcar ? { maxDiasFechados: 5, anterior: guardado } : { anterior: guardado };
     return { ...(await atualizarPainel(env, supabase, agora, opcoes)), atualizando: false };
   } catch (e) {
     // Banco lento: melhor mostrar o último guardado (com o horário) do que só um erro.

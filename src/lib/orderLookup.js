@@ -180,13 +180,20 @@ export function isShortAckMessage(text) {
 /**
  * Busca pedido por ID do documento direto ou pelo orderNumber (ex: NS-...)
  */
-export async function findOrderByIdOrNumber(candidate, env = {}) {
+export async function findOrderByIdOrNumber(candidate, env = {}, { throwOnError = false } = {}) {
   if (!candidate) return null;
   const trimmed = String(candidate).trim();
   if (!trimmed) return null;
 
   const supabase = getSupabaseEdge(env);
-  if (!supabase) return null;
+  if (!supabase) {
+    if (throwOnError) {
+      const err = new Error('Banco de dados não configurado.');
+      err.code = 'ORDER_LOOKUP_DB_ERROR';
+      throw err;
+    }
+    return null;
+  }
 
   // "num:8337" — busca por bloco de 4 dígitos
   if (trimmed.startsWith('num:')) {
@@ -202,10 +209,22 @@ export async function findOrderByIdOrNumber(candidate, env = {}) {
         .order('created_at', { ascending: false })
         .limit(2);
 
-      if (error || !Array.isArray(data) || data.length !== 1) return null;
+      if (error) {
+        if (throwOnError) {
+          const err = new Error(error.message || 'Falha ao consultar pedido no banco.');
+          err.code = 'ORDER_LOOKUP_DB_ERROR';
+          throw err;
+        }
+        return null;
+      }
+      if (!Array.isArray(data) || data.length !== 1) return null;
       return mapSupabaseOrderToFirestore(data[0]);
     } catch (err) {
       console.warn('[OrderLookup] Falha na busca por bloco do número do pedido:', err.message);
+      if (throwOnError) {
+        if (!err.code) err.code = 'ORDER_LOOKUP_DB_ERROR';
+        throw err;
+      }
       return null;
     }
   }
@@ -225,6 +244,11 @@ export async function findOrderByIdOrNumber(candidate, env = {}) {
 
     if (directErr) {
       console.warn('[OrderLookup] Falha na busca principal Supabase:', directErr.message);
+      if (throwOnError) {
+        const err = new Error(directErr.message || 'Falha ao consultar pedido no banco.');
+        err.code = 'ORDER_LOOKUP_DB_ERROR';
+        throw err;
+      }
       return null;
     }
 
@@ -243,11 +267,25 @@ export async function findOrderByIdOrNumber(candidate, env = {}) {
       .eq('order_number', trimmed)
       .limit(1);
 
-    if (!error && Array.isArray(data) && data.length > 0) {
+    if (error) {
+      console.warn('[OrderLookup] Falha no fallback Supabase:', error.message);
+      if (throwOnError) {
+        const err = new Error(error.message || 'Falha ao consultar pedido no banco.');
+        err.code = 'ORDER_LOOKUP_DB_ERROR';
+        throw err;
+      }
+      return null;
+    }
+
+    if (Array.isArray(data) && data.length > 0) {
       return mapSupabaseOrderToFirestore(data[0]);
     }
   } catch (sbErr) {
     console.warn('[OrderLookup] Falha na busca Supabase por ID/número:', sbErr.message);
+    if (throwOnError) {
+      if (!sbErr.code) sbErr.code = 'ORDER_LOOKUP_DB_ERROR';
+      throw sbErr;
+    }
   }
 
   return null;

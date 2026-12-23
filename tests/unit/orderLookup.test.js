@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { generatePhoneVariants, isNewSongIntent, isShortAckMessage } from '@/lib/orderLookup';
 
 let store;
+let mockError = null;
 
 vi.mock('@/lib/supabase-edge', () => ({
   getSupabaseEdge: vi.fn(() => ({
@@ -36,6 +37,7 @@ vi.mock('@/lib/supabase-edge', () => ({
           return this;
         },
         limit: async function () {
+          if (mockError) return { data: null, error: mockError };
           let rows = Object.entries(store).map(([id, d]) => ({
             id,
             order_number: d.orderNumber || id,
@@ -73,6 +75,7 @@ const { findRecentOrderByPhone, findOrderByIdOrNumber } = await import('@/lib/or
 
 beforeEach(() => {
   store = {};
+  mockError = null;
 });
 
 describe('orderLookup — generatePhoneVariants', () => {
@@ -161,6 +164,18 @@ describe('orderLookup — findOrderByIdOrNumber', () => {
     expect(found).not.toBeNull();
     expect(found.id).toBe('firestoreRandomKey');
     expect(found.customerName).toBe('João');
+  });
+
+  it('lança ORDER_LOOKUP_DB_ERROR quando throwOnError=true e o banco falha', async () => {
+    mockError = { message: 'timeout' };
+    await expect(findOrderByIdOrNumber('AbCdEfGhIjKlMnOpQrSt', {}, { throwOnError: true }))
+      .rejects.toMatchObject({ code: 'ORDER_LOOKUP_DB_ERROR' });
+  });
+
+  it('mantém retorno null em erro quando throwOnError não é informado', async () => {
+    mockError = { message: 'timeout' };
+    const found = await findOrderByIdOrNumber('AbCdEfGhIjKlMnOpQrSt');
+    expect(found).toBeNull();
   });
 });
 

@@ -13,70 +13,109 @@ function AcompanharContent() {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [falhaTemporaria, setFalhaTemporaria] = useState(false);
 
-  useEffect(() => {
-    async function fetchOrder() {
-      if (!orderId) {
-        setError('Nenhum pedido especificado na URL.');
-        setLoading(false);
-        return;
-      }
-      try {
-        let data = null;
+  const carregarPedido = React.useCallback(async () => {
+    if (!orderId) {
+      setError('Nenhum pedido especificado na URL.');
+      setFalhaTemporaria(false);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    setFalhaTemporaria(false);
+    try {
+      let data = null;
+      let naoExiste = false;
+      const MAX_TENTATIVAS = 3;
+      for (let tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa += 1) {
         try {
-          const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, { cache: 'no-store' });
+          const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(20000),
+          });
           if (res.ok) {
             const json = await res.json();
-            if (json?.order) data = json.order;
+            if (json?.order) {
+              data = json.order;
+              break;
+            }
+          } else if (res.status === 404) {
+            naoExiste = true;
+            break;
           }
         } catch (apiErr) {
-          console.warn('[acompanhar] Falha na consulta de pedido:', apiErr.message);
+          console.warn('[acompanhar] Falha na consulta de pedido:', apiErr?.message);
         }
-
-        if (data) {
-          const addons = [];
-          if (data.hasVideoAccess) addons.push('Vídeo Homenagem Animado (+R$6,90)');
-          
-          const isPaid = data.paymentStatus === 'PAGO' || data.paymentStatus === 'PAGAMENTO_APROVADO';
-          const isProd = data.productionStatus === 'EM_PRODUCAO';
-          const isRev = data.productionStatus === 'AGUARDANDO_REVISAO_INTERNA';
-          const isDone = data.productionStatus === 'CONCLUIDO';
-          
-          setOrder({
-            id: data.id || orderId,
-            orderNumber: data.orderNumber || 'NS-XXXXX-2026',
-            customerName: data.customerName || 'Cliente',
-            honoreeName: data.honoreeName || '',
-            musicStyle: data.musicStyle || '',
-            voiceType: data.voiceType || '',
-            total: (data.videoAddonPaid || data.hasVideoAccess) ? 'R$ 16,89' : 'R$ 9,99',
-            addons,
-            timeline: [
-              { status: 'LETRA_APROVADA', label: 'Letra Aprovada', date: data.createdAt ? new Date(data.createdAt).toLocaleString('pt-BR') : '', done: true },
-              { status: 'PAGAMENTO_APROVADO', label: 'Pagamento Confirmado', date: data.paidAt ? new Date(data.paidAt).toLocaleString('pt-BR') : (isPaid ? 'Confirmado' : 'Pendente'), done: isPaid },
-              { status: 'EM_PRODUCAO', label: 'Em Produção (Suno)', date: isPaid && !isDone ? 'Em andamento...' : (isDone ? 'Finalizado' : 'Aguardando'), active: isPaid && !isDone && !isRev, done: isDone || isRev },
-              { status: 'AGUARDANDO_REVISAO_INTERNA', label: 'Revisão de Qualidade', date: isDone ? 'Revisado' : (isRev ? 'Em andamento...' : 'Pendente'), active: isRev, done: isDone },
-              { status: 'ENTREGUE', label: 'Música Entregue', date: isDone ? 'Liberado na Entrega Privada' : 'Pendente', active: isDone, done: isDone }
-            ]
-          });
-        } else {
-          setError('Pedido não encontrado.');
+        if (tentativa < MAX_TENTATIVAS) {
+          await new Promise((r) => setTimeout(r, 1500 * tentativa));
         }
-      } catch (err) {
-        console.error("Erro ao buscar pedido:", err);
-        setError('Erro ao carregar os dados do pedido.');
-      } finally {
-        setLoading(false);
       }
+
+      if (data) {
+        const addons = [];
+        if (data.hasVideoAccess) addons.push('Vídeo Homenagem Animado (+R$6,90)');
+
+        const isPaid = data.paymentStatus === 'PAGO' || data.paymentStatus === 'PAGAMENTO_APROVADO';
+        const isRev = data.productionStatus === 'AGUARDANDO_REVISAO_INTERNA';
+        const isDone = data.productionStatus === 'CONCLUIDO';
+
+        setOrder({
+          id: data.id || orderId,
+          orderNumber: data.orderNumber || 'NS-XXXXX-2026',
+          customerName: data.customerName || 'Cliente',
+          honoreeName: data.honoreeName || '',
+          musicStyle: data.musicStyle || '',
+          voiceType: data.voiceType || '',
+          total: (data.videoAddonPaid || data.hasVideoAccess) ? 'R$ 16,89' : 'R$ 9,99',
+          addons,
+          timeline: [
+            { status: 'LETRA_APROVADA', label: 'Letra Aprovada', date: data.createdAt ? new Date(data.createdAt).toLocaleString('pt-BR') : '', done: true },
+            { status: 'PAGAMENTO_APROVADO', label: 'Pagamento Confirmado', date: data.paidAt ? new Date(data.paidAt).toLocaleString('pt-BR') : (isPaid ? 'Confirmado' : 'Pendente'), done: isPaid },
+            { status: 'EM_PRODUCAO', label: 'Em Produção (Suno)', date: isPaid && !isDone ? 'Em andamento...' : (isDone ? 'Finalizado' : 'Aguardando'), active: isPaid && !isDone && !isRev, done: isDone || isRev },
+            { status: 'AGUARDANDO_REVISAO_INTERNA', label: 'Revisão de Qualidade', date: isDone ? 'Revisado' : (isRev ? 'Em andamento...' : 'Pendente'), active: isRev, done: isDone },
+            { status: 'ENTREGUE', label: 'Música Entregue', date: isDone ? 'Liberado na Entrega Privada' : 'Pendente', active: isDone, done: isDone }
+          ]
+        });
+      } else if (naoExiste) {
+        setError('Pedido não encontrado.');
+      } else {
+        setFalhaTemporaria(true);
+        setError('Não foi possível consultar seu pedido agora.');
+      }
+    } catch (err) {
+      console.error("Erro ao buscar pedido:", err);
+      setFalhaTemporaria(true);
+      setError('Erro ao carregar os dados do pedido.');
+    } finally {
+      setLoading(false);
     }
-    fetchOrder();
   }, [orderId]);
+
+  useEffect(() => {
+    carregarPedido();
+  }, [carregarPedido]);
 
   if (loading) {
     return (
       <div style={styles.loadingWrapper}>
         <div style={styles.spinner} />
         <h3 style={{ marginTop: '16px', fontFamily: 'var(--font-family-title)' }}>Carregando status do seu pedido...</h3>
+      </div>
+    );
+  }
+
+  if (falhaTemporaria) {
+    return (
+      <div style={styles.loadingWrapper}>
+        <h3 style={{ fontFamily: 'var(--font-family-title)', marginBottom: '8px' }}>Nosso sistema está um pouco lento agora</h3>
+        <p style={{ color: 'var(--text-secondary)', maxWidth: '420px', textAlign: 'center', marginBottom: '16px' }}>
+          Seu pedido continua salvo. Clique abaixo para carregar novamente.
+        </p>
+        <button type="button" onClick={carregarPedido} className="btn btn-primary" style={{ minHeight: '44px', padding: '0 22px' }}>
+          Tentar novamente
+        </button>
       </div>
     );
   }

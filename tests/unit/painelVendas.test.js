@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const montar = vi.fn();
+const gastoAds = vi.fn(async () => ({ meta: { byDate: {} } }));
 vi.mock('../../src/lib/vendasPeriodo', () => ({ calcularVendas: (...a) => montar(...a) }));
-vi.mock('../../src/lib/resumoDia', () => ({ gastoAnunciosComManual: async () => ({ meta: { byDate: {} } }) }));
+vi.mock('../../src/lib/resumoDia', () => ({ gastoAnunciosComManual: (...a) => gastoAds(...a) }));
 
 const { obterPainel } = await import('../../src/lib/painelVendas.js');
 
@@ -38,6 +39,8 @@ beforeEach(() => {
   config = null;
   metricas = [];
   montar.mockReset();
+  gastoAds.mockReset();
+  gastoAds.mockResolvedValue({ meta: { byDate: {} } });
 });
 
 describe('obterPainel', () => {
@@ -86,5 +89,50 @@ describe('obterPainel', () => {
     montar.mockResolvedValue(painel(agora.toISOString(), 130));
     const r = await obterPainel({}, banco(), { agora, forcar: true });
     expect(r.hoje.faturamento).toBe(130);
+  });
+
+  it('quando a API de anúncios falha, preserva os últimos gastos e recalcula o lucro com as vendas novas', async () => {
+    const salvoEm = new Date(agora.getTime() - 10 * 60000).toISOString();
+    config = {
+      ...painel(salvoEm, 100),
+      anuncios: { hoje: 40, mes: 60, lucroHoje: 60, lucroMes: 90, atualizadoEm: salvoEm, desatualizado: false },
+      mes: {
+        mes: '2026-12',
+        faturamento: 150,
+        vendas: 8,
+        dias: [
+          { dia: '2026-12-03', faturamento: 100, vendas: 5, anuncios: 40 },
+          { dia: '2026-12-02', faturamento: 50, vendas: 3, anuncios: 20 },
+        ],
+      },
+    };
+    montar.mockResolvedValue({
+      ok: true,
+      atualizadoEm: agora.toISOString(),
+      hoje: { dia: '2026-12-03', faturamento: 120, vendas: 6 },
+      ontem: { dia: '2026-12-02', faturamento: 50, vendas: 3 },
+      mes: {
+        mes: '2026-12',
+        faturamento: 170,
+        vendas: 9,
+        dias: [
+          { dia: '2026-12-03', faturamento: 120, vendas: 6 },
+          { dia: '2026-12-02', faturamento: 50, vendas: 3 },
+        ],
+      },
+    });
+    gastoAds.mockRejectedValue(new Error('tempo esgotado'));
+
+    const r = await obterPainel({}, banco(), { agora, forcar: true });
+    expect(r.anuncios).toMatchObject({
+      hoje: 40,
+      mes: 60,
+      lucroHoje: 80,
+      lucroMes: 110,
+      desatualizado: true,
+      atualizadoEm: salvoEm,
+    });
+    expect(r.mes.dias[0].anuncios).toBe(40);
+    expect(r.mes.dias[1].anuncios).toBe(20);
   });
 });

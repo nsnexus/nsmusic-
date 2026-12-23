@@ -106,7 +106,7 @@ export default function VendasPainel() {
         </div>
         <p style={s.nota}>
           Ontem: {brl(ontem.faturamento)} em {ontem.vendas} vendas.
-          {anuncios ? '' : ' Gasto com anúncios indisponível agora.'}
+          {!anuncios ? ' Gasto com anúncios indisponível agora.' : (anuncios.desatualizado && anuncios.atualizadoEm ? ` Anúncios da última leitura (${hora(anuncios.atualizadoEm)}).` : '')}
         </p>
       </section>
 

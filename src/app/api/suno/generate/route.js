@@ -37,7 +37,7 @@ export async function POST(req) {
         const { findOrderByIdOrNumber } = await import('@/lib/orderLookup');
         const { isContactBlocked } = await import('@/lib/blocklist');
         const { isBlockedByFreeLimit } = await import('@/app/api/orders/create/route');
-        const order = await findOrderByIdOrNumber(orderId, env);
+        const order = await findOrderByIdOrNumber(orderId, env, { throwOnError: true });
         if (familiaRef && !order) {
           return NextResponse.json({ error: ERRO_PACOTE_FAMILIA }, { status: 409 });
         }
@@ -107,6 +107,12 @@ export async function POST(req) {
         }
       } catch (checkErr) {
         console.warn('[suno/generate] Falha ao conferir bloqueio do pedido:', checkErr.message);
+        if (checkErr?.code === 'ORDER_LOOKUP_DB_ERROR') {
+          return NextResponse.json(
+            { error: 'O sistema está instável no momento. Tente novamente em alguns segundos.', codigo: 'banco_indisponivel' },
+            { status: 503 }
+          );
+        }
         if (familiaRef) {
           return NextResponse.json({ error: 'O saldo do Pacote Família está indisponível no momento. Tente novamente em instantes.' }, { status: 503 });
         }

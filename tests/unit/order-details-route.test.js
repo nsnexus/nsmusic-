@@ -120,4 +120,15 @@ describe('GET /api/orders/[id] - Sanitização de Pedido Não Pago', () => {
     expect(order.audioUrl).toBe('https://r2.nsmusic.com.br/audios/ord-child/v1.mp3');
     expect(order.audioFiles[1]).toBe('https://r2.nsmusic.com.br/audios/ord-child/v2.mp3');
   });
+
+  it('retorna 503 (e não 404) quando o banco falha na consulta do pedido', async () => {
+    const err = new Error('timeout');
+    err.code = 'ORDER_LOOKUP_DB_ERROR';
+    findOrderByIdOrNumber.mockRejectedValue(err);
+
+    const res = await GET(createRequest(), { params: { id: 'ord-123' } });
+    expect(res.status).toBe(503);
+    const data = await res.json();
+    expect(data.codigo).toBe('banco_indisponivel');
+  });
 });
