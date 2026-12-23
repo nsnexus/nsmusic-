@@ -351,9 +351,12 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
 
   try {
     const { buildSunoPayload, estiloDoCatalogo, climaDoCatalogo } = await import('./sunoPayload.js');
+    const { montarTagsSuno } = await import('./sunoStylePrompt.js');
     const { requestSunoGeneration, requestSunoCover } = await import('./suno.js');
 
     // "reggae" digitado no chat vira "Reggae" do catálogo (com a instrumentação certa).
+    // Descrições livres ("gospel mais emocionante", "bachata lenta") ficam preservadas aqui e
+    // são traduzidas para tags ricas em inglês via GPT em montarTagsSuno().
     const estilo = novoEstilo ? (estiloDoCatalogo(novoEstilo) || novoEstilo) : null;
     // Clima escolhido junto com o ritmo novo (o chat pergunta se mantém o atual ou troca).
     const clima = novoClima ? (climaDoCatalogo(novoClima) || novoClima) : null;
@@ -369,7 +372,11 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
     const lido = (await getOrder(pedido.id, env)) || pedido;
     const atual = { ...lido, ...(estilo ? { musicStyle: estilo } : {}), ...(clima ? { musicMood: clima } : {}) };
 
-    const payload = buildSunoPayload(atual);
+    // Mudança de estilo/clima com texto livre passa pelo GPT para gerar as melhores tags em inglês
+    // pra Suno; ajuste só de letra mantém as tags atuais para não mudar o arranjo nem gastar latência.
+    const payload = (estilo || clima)
+      ? await montarTagsSuno(atual, env)
+      : buildSunoPayload(atual);
 
     // O robô local (local-worker/suno-payload.js) usa o `sunoPrompt` guardado no pedido ANTES do
     // estilo — e ele fica gravado quando o pedido já foi regerado pelo painel. Sem trocar aqui, a

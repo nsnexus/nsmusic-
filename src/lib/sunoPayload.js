@@ -103,6 +103,24 @@ export function climaDoCatalogo(clima) {
   return CLIMAS.find((k) => semAcento(k) === alvo) || String(clima).trim();
 }
 
+/**
+ * True quando `estilo` casa exatamente com uma chave do catálogo STYLE_TAGS (sem acento/maiúscula).
+ */
+export function estiloEstaNoCatalogo(estilo) {
+  const alvo = semAcento(estilo);
+  if (!alvo) return false;
+  return Object.keys(STYLE_TAGS).some((k) => semAcento(k) === alvo);
+}
+
+/**
+ * True quando `clima` casa exatamente com uma chave do catálogo MOOD_TAGS (sem acento/maiúscula).
+ */
+export function climaEstaNoCatalogo(clima) {
+  const alvo = semAcento(clima);
+  if (!alvo) return false;
+  return CLIMAS.some((k) => semAcento(k) === alvo);
+}
+
 export function buildSunoPayload(formData = {}) {
   const style = formData.musicStyle || '';
   const mood = formData.musicMood || '';

@@ -18,6 +18,11 @@ vi.mock('@/lib/supabaseDb', () => ({
 vi.mock('@/lib/efi', () => ({ getChargeStatus: (...a) => getChargeStatusMock(...a) }));
 vi.mock('@/lib/payments', () => ({ applyPaymentApproval: (...a) => applyPaymentApprovalMock(...a) }));
 vi.mock('@/lib/orderLookup', () => ({ findRecentOrderByPhone: async () => null }));
+const runTextCompletionMock = vi.fn();
+
+vi.mock('@/lib/gemini.js', () => ({
+  runTextCompletion: (...a) => runTextCompletionMock(...a),
+}));
 vi.mock('@/lib/suno.js', () => ({ requestSunoGeneration: (...a) => requestSunoGenerationMock(...a), requestSunoCover: (...a) => requestSunoCoverMock(...a) }));
 vi.mock('@/lib/sunoPayload.js', async (orig) => ({ ...(await orig()), buildSunoPayload: (o) => ({ prompt: 'p', tags: `tags:${o.musicStyle}` }) }));
 
@@ -29,6 +34,7 @@ beforeEach(() => {
   requestSunoGenerationMock.mockReset();
   requestSunoCoverMock.mockReset();
   updateOrderMock.mockReset();
+  runTextCompletionMock.mockReset();
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -100,6 +106,23 @@ describe('regerarMusica', () => {
     // O sunoPrompt novo é gravado ANTES de pedir a geração (o robô lê o pedido logo em seguida).
     const ordemPrompt = updateOrderMock.mock.invocationCallOrder[gravacoes.findIndex((d) => d.sunoPrompt)];
     expect(ordemPrompt).toBeLessThan(requestSunoGenerationMock.mock.invocationCallOrder[0]);
+  });
+
+  it('estilo livre ("gospel mais emocionante"): traduz com IA para tags em inglês na Suno e mantém o texto amigável em musicStyle', async () => {
+    requestSunoGenerationMock.mockResolvedValue({ ok: true, taskId: 't3' });
+    runTextCompletionMock.mockResolvedValueOnce('brazilian gospel worship, soft piano building to soaring strings, slow emotional tempo, heartfelt female lead vocal');
+    getOrderMock.mockResolvedValueOnce({ id: 'ped3', musicStyle: 'Sertanejo', voiceType: 'feminina', lyrics: 'x' });
+
+    const r = await regerarMusica({ id: 'ped3', regeracoesPeloBot: 0 }, { novoEstilo: 'gospel mais emocionante', pago: true }, {});
+
+    expect(r.ok).toBe(true);
+    expect(r.estilo).toBe('gospel mais emocionante');
+    expect(runTextCompletionMock).toHaveBeenCalledTimes(1);
+    const esperado = 'brazilian gospel worship, soft piano building to soaring strings, slow emotional tempo, heartfelt female lead vocal, brazilian portuguese lyrics, studio quality';
+    const gravacoes = updateOrderMock.mock.calls.map(([, d]) => d);
+    expect(gravacoes).toContainEqual(expect.objectContaining({ musicStyle: 'gospel mais emocionante' }));
+    expect(gravacoes).toContainEqual(expect.objectContaining({ sunoPrompt: esperado }));
+    expect(requestSunoGenerationMock).toHaveBeenCalledWith(expect.objectContaining({ tags: esperado }), {});
   });
 
   it('recusa depois do limite — cada geração custa crédito e acontece antes de pagar', async () => {
