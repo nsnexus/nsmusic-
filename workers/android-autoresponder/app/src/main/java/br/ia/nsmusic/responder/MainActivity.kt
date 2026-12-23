@@ -1,13 +1,18 @@
 package br.ia.nsmusic.responder
 
+import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -23,6 +28,9 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -52,8 +60,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var queueContainer: LinearLayout
     private lateinit var logsContainer: LinearLayout
 
+    private val queueReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            renderQueue()
+            renderLogs()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestNotificationPermissionIfNeeded()
         val config = AppConfig.load(this)
 
         val scroll = ScrollView(this).apply {
@@ -68,17 +84,40 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder"
+            text = "NS Responder v1.1"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
         })
         root.addView(TextView(this).apply {
-            text = "Auto-resposta oficial por notificação + envio rápido de MP3"
+            text = "Auto-resposta oficial + download automático de MP3"
             textSize = 13f
             setTextColor(textMuted)
             setPadding(0, dp(2), 0, dp(16))
         })
+
+        // Card: Fila de músicas (colocado no topo na v1.1 para acesso rápido!)
+        val queueCard = card()
+        val queueHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        queueHeader.addView(sectionTitle("Fila de músicas pendentes").apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(0, 0, 0, 0)
+        })
+        queueHeader.addView(smallButton("Atualizar") { renderQueue() })
+        queueHeader.addView(spacerH(6))
+        queueHeader.addView(smallButton("Limpar") {
+            ResponderStore.clearAudioQueue(this)
+            renderQueue()
+        })
+        queueCard.addView(queueHeader)
+        queueCard.addView(spacer(8))
+        queueContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        queueCard.addView(queueContainer)
+        root.addView(queueCard)
+        root.addView(spacer(14))
 
         // Card: Status & Permissões
         val statusCard = card()
@@ -161,15 +200,9 @@ class MainActivity : AppCompatActivity() {
         root.addView(configCard)
         root.addView(spacer(14))
 
-        // Card: Enviar MP3 (1 toque)
+        // Card: Enviar MP3 manual (1 toque)
         val audioCard = card()
-        audioCard.addView(sectionTitle("Enviar MP3 no WhatsApp (1 toque)"))
-        audioCard.addView(TextView(this).apply {
-            text = "Cole o link do áudio MP3 (ex.: do R2) e opcionalmente o telefone do cliente. O app baixa e abre pronto para enviar."
-            textSize = 12.5f
-            setTextColor(textMuted)
-            setPadding(0, 0, 0, dp(8))
-        })
+        audioCard.addView(sectionTitle("Enviar MP3 por link (manual)"))
         mp3UrlInput = inputField("https://...musica.mp3", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         mp3PhoneInput = inputField("Telefone opcional (ex.: 5511999999999)", "", InputType.TYPE_CLASS_PHONE)
         audioCard.addView(label("Link do MP3"))
@@ -186,29 +219,6 @@ class MainActivity : AppCompatActivity() {
             }
         ))
         root.addView(audioCard)
-        root.addView(spacer(14))
-
-        // Card: Fila de músicas (clientes passados para você)
-        val queueCard = card()
-        val queueHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        queueHeader.addView(sectionTitle("Fila de músicas pendentes").apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(0, 0, 0, 0)
-        })
-        queueHeader.addView(smallButton("Atualizar") { renderQueue() })
-        queueHeader.addView(spacerH(6))
-        queueHeader.addView(smallButton("Limpar") {
-            ResponderStore.clearAudioQueue(this)
-            renderQueue()
-        })
-        queueCard.addView(queueHeader)
-        queueCard.addView(spacer(8))
-        queueContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        queueCard.addView(queueContainer)
-        root.addView(queueCard)
         root.addView(spacer(14))
 
         // Card: Atividade recente
@@ -234,6 +244,13 @@ class MainActivity : AppCompatActivity() {
         root.addView(logsCard)
 
         setContentView(scroll)
+        handleAutoShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAutoShareIntent(intent)
     }
 
     override fun onResume() {
@@ -241,11 +258,51 @@ class MainActivity : AppCompatActivity() {
         updatePermissionStatus()
         renderQueue()
         renderLogs()
+        ContextCompat.registerReceiver(
+            this,
+            queueReceiver,
+            IntentFilter(ResponderStore.ACTION_QUEUE_UPDATED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
+    override fun onPause() {
+        try {
+            unregisterReceiver(queueReceiver)
+        } catch (_: Exception) {
+            // não registrado
+        }
+        super.onPause()
     }
 
     override fun onDestroy() {
         io.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    1001
+                )
+            }
+        }
+    }
+
+    private fun handleAutoShareIntent(intent: Intent?) {
+        val shareId = intent?.getStringExtra(WhatsAppNotificationListener.EXTRA_AUTO_SHARE_ID) ?: return
+        intent.removeExtra(WhatsAppNotificationListener.EXTRA_AUTO_SHARE_ID)
+        val item = ResponderStore.getAudioQueueItem(this, shareId) ?: return
+        if (item.localPaths.isNotEmpty()) {
+            shareQueueItem(item)
+        }
     }
 
     private fun saveCurrentConfig(forceEnabled: Boolean? = null) {
@@ -316,6 +373,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun shareQueueItem(item: AudioQueueItem) {
+        val preferBusiness = onlyBusinessCheck.isChecked
+        val existingFiles = item.localPaths.map { File(it) }.filter { it.exists() && it.length() > 0L }
+        if (existingFiles.isNotEmpty()) {
+            try {
+                AudioShareHelper.shareMultipleMp3ToWhatsApp(this, existingFiles, item.phoneDigits, preferBusiness)
+            } catch (e: Exception) {
+                toast("Erro ao abrir WhatsApp: ${e.message}")
+            }
+            return
+        }
+        if (item.trackUrls.isEmpty()) {
+            toast("Sem link de MP3 salvo — abra o atendimento.")
+            return
+        }
+        toast("Baixando novamente...")
+        io.execute {
+            try {
+                val downloaded = item.trackUrls.mapIndexed { idx, url ->
+                    AudioShareHelper.downloadMp3(this, url, "${item.orderCode.ifBlank { "nsmusic" }}_v${idx + 1}")
+                }
+                ResponderStore.updateAudioQueueItem(this, item.id, "pronto", downloaded.map { it.absolutePath })
+                runOnUiThread {
+                    renderQueue()
+                    try {
+                        AudioShareHelper.shareMultipleMp3ToWhatsApp(this, downloaded, item.phoneDigits, preferBusiness)
+                    } catch (e: Exception) {
+                        toast("Erro ao abrir WhatsApp: ${e.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Falha ao baixar: ${e.message}") }
+            }
+        }
+    }
+
     private fun updatePermissionStatus() {
         val granted = isNotificationListenerEnabled()
         listenerStatusText.text = if (granted) {
@@ -363,24 +456,56 @@ class MainActivity : AppCompatActivity() {
                 ).apply { bottomMargin = dp(8) }
             }
             val title = buildString {
-                append(item.sender)
+                append(item.honoreeName.ifBlank { item.sender })
                 if (item.orderCode.isNotEmpty()) append(" · ${item.orderCode}")
                 append(" (${item.time})")
             }
             box.addView(TextView(this).apply {
                 text = title
-                textSize = 13.5f
+                textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(textPrimary)
             })
+
+            val statusLabel = when (item.status) {
+                "baixando" -> "Baixando ${item.trackUrls.size} faixa(s) automaticamente..."
+                "pronto" -> "${item.localPaths.size} faixa(s) pronta(s) no celular!"
+                "erro" -> item.note.ifBlank { "Erro ao baixar MP3." }
+                else -> item.note
+            }
+            val statusColor = when (item.status) {
+                "pronto" -> green
+                "baixando" -> amber
+                "erro" -> red
+                else -> textMuted
+            }
             box.addView(TextView(this).apply {
-                text = item.note
-                textSize = 12f
-                setTextColor(textMuted)
+                text = statusLabel
+                textSize = 12.5f
+                setTextColor(statusColor)
                 setPadding(0, dp(3), 0, dp(8))
             })
+
+            if (item.trackUrls.isNotEmpty() || item.localPaths.isNotEmpty()) {
+                val btnText = when (item.status) {
+                    "pronto" -> "Enviar ${maxOf(item.localPaths.size, item.trackUrls.size)} MP3(s) no WhatsApp"
+                    "baixando" -> "Baixando..."
+                    else -> "Baixar e enviar MP3(s)"
+                }
+                val sendBtn = actionButton(btnText, green, greenDark) {
+                    shareQueueItem(item)
+                }.apply {
+                    isEnabled = item.status != "baixando"
+                    alpha = if (isEnabled) 1f else 0.65f
+                }
+                box.addView(sendBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+
             box.addView(rowButtons(
-                actionButton("Abrir atendimento", green, greenDark) {
+                actionButton("Abrir atendimento", cardColor, textPrimary, bordered = true) {
                     val toCopy = item.orderCode.ifEmpty { item.phoneDigits.ifEmpty { item.sender } }
                     copyToClipboard("Pedido", toCopy)
                     toast("Copiado: $toCopy")

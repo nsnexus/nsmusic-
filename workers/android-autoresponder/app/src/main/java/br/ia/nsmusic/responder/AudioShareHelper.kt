@@ -3,6 +3,7 @@ package br.ia.nsmusic.responder
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.net.HttpURLConnection
@@ -92,16 +93,41 @@ object AudioShareHelper {
         phoneDigits: String = "",
         preferBusiness: Boolean = true,
     ) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val baseIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "audio/mpeg"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val digits = phoneDigits.filter { it.isDigit() }
-            if (digits.length in 10..15) {
-                val brDigits = if (digits.length in 10..11) "55$digits" else digits
-                putExtra("jid", "$brDigits@s.whatsapp.net")
+        shareMultipleMp3ToWhatsApp(context, listOf(file), phoneDigits, preferBusiness)
+    }
+
+    fun shareMultipleMp3ToWhatsApp(
+        context: Context,
+        files: List<File>,
+        phoneDigits: String = "",
+        preferBusiness: Boolean = true,
+    ) {
+        val validFiles = files.filter { it.exists() && it.length() > 0L }
+        if (validFiles.isEmpty()) {
+            throw IllegalStateException("Nenhum arquivo MP3 encontrado no cache.")
+        }
+
+        val uris = ArrayList<Uri>(validFiles.map { file ->
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        })
+
+        val baseIntent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "audio/mpeg"
+                putExtra(Intent.EXTRA_STREAM, uris[0])
             }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "audio/mpeg"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            }
+        }
+
+        baseIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val digits = phoneDigits.filter { it.isDigit() }
+        if (digits.length in 10..15) {
+            val brDigits = if (digits.length in 10..11) "55$digits" else digits
+            baseIntent.putExtra("jid", "$brDigits@s.whatsapp.net")
         }
 
         val targetPkg = pickInstalledWhatsApp(context, preferBusiness)

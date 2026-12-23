@@ -6,8 +6,8 @@ App Android **100% próprio** (Kotlin, APIs oficiais do Android) para substituir
 - **Compatível direto com o webhook atual:** `https://nsmusic.ia.br/api/whatsapp/autoresponder/SEU_SEGREDO` (mesmo formato `{ replies: [{ message }] }`).
 - **Apenas WhatsApp Business por padrão** (não responde seu WhatsApp pessoal).
 - **Ignora grupos e notificações duplicadas.**
-- **Fila de músicas pendentes:** quando o bot avisa *"Já vou te mandar suas músicas"*, o contato entra numa fila local com botão **Abrir atendimento** (já copia o código/telefone e abre `/admin/atendimento`).
-- **Envio rápido de MP3 (1 toque):** cole qualquer link `.mp3` e toque em **Baixar e enviar MP3** — o app baixa para o cache e já abre no WhatsApp Business pronto para enviar.
+- **Fila de músicas pendentes (v1.1 — download automático):** quando o pedido está pago e pronto e o cliente pede as músicas, o servidor devolve `audioJob`, o app **baixa todas as faixas MP3 automaticamente em segundo plano**, dispara uma notificação *"Música pronta p/ enviar"* e exibe o botão **Enviar X MP3(s) no WhatsApp** (já abre o WhatsApp Business direto na conversa do cliente com os arquivos anexados).
+- **Envio rápido de MP3 manual:** também aceita colar qualquer link `.mp3` e tocar em **Baixar e enviar MP3**.
 
 > **Limitação técnica do Android:** a notificação do WhatsApp (`RemoteInput`) aceita apenas texto. Por isso este app automatiza 100% do texto e deixa o envio do MP3 em 1 toque, estável e sem risco de quebrar quando o WhatsApp atualiza.
 

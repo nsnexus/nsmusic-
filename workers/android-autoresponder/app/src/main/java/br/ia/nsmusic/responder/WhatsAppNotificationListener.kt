@@ -1,8 +1,13 @@
 package br.ia.nsmusic.responder
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -12,14 +17,21 @@ import java.util.concurrent.Executors
 class WhatsAppNotificationListener : NotificationListenerService() {
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val recentKeys = object : LinkedHashMap<String, Long>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
             return size > 200
         }
     }
 
+    companion object {
+        const val CHANNEL_ID = "ns_responder_audio"
+        const val EXTRA_AUTO_SHARE_ID = "auto_share_id"
+    }
+
     override fun onDestroy() {
         executor.shutdownNow()
+        downloadExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -72,14 +84,17 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
                 if (!result.ok) {
                     ResponderStore.addLog(this, sender, message, "ERRO: ${result.error}", false)
+                    notifyUi()
                     return@execute
                 }
 
                 if (result.replies.isEmpty()) {
                     ResponderStore.addLog(this, sender, message, "(silêncio / sem resposta)", true)
+                    notifyUi()
                     return@execute
                 }
 
+                var queuedByAudioJob = false
                 for ((idx, replyText) in result.replies.withIndex()) {
                     if (idx > 0) Thread.sleep(700L)
                     val sent = sendRemoteReply(action, remoteInput, replyText)
@@ -90,14 +105,112 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                         if (sent) replyText else "Falha ao enviar via RemoteInput",
                         sent,
                     )
-                    if (sent && shouldQueueAudio(replyText)) {
+                    if (sent && result.audioJob != null && !queuedByAudioJob) {
+                        queuedByAudioJob = true
+                        handleAudioJob(sender, message, replyText, result.audioJob)
+                    } else if (sent && result.audioJob == null && shouldQueueAudio(replyText)) {
                         ResponderStore.addAudioQueueItem(this, sender, message, replyText)
                     }
                 }
+                notifyUi()
             } catch (e: Exception) {
                 ResponderStore.addLog(this, sender, message, "ERRO: ${e.message ?: "falha"}", false)
+                notifyUi()
             }
         }
+    }
+
+    private fun handleAudioJob(
+        sender: String,
+        incoming: String,
+        replyText: String,
+        job: WebhookAudioJob
+    ) {
+        val urls = job.tracks.map { it.url }
+        val itemId = ResponderStore.addAudioQueueItem(
+            context = this,
+            sender = sender,
+            incoming = incoming,
+            reply = replyText,
+            orderCodeOverride = job.orderNumber,
+            phoneOverride = job.phone,
+            honoreeName = job.honoreeName,
+            status = "baixando",
+            trackUrls = urls,
+        )
+        notifyUi()
+
+        downloadExecutor.execute {
+            try {
+                val paths = mutableListOf<String>()
+                for ((idx, track) in job.tracks.withIndex()) {
+                    val label = track.label.ifBlank { "${job.orderNumber.ifBlank { "nsmusic" }}_v${idx + 1}" }
+                    val file = AudioShareHelper.downloadMp3(this, track.url, label)
+                    paths.add(file.absolutePath)
+                }
+                ResponderStore.updateAudioQueueItem(this, itemId, "pronto", paths)
+                notifyUi()
+                showAudioReadyNotification(itemId, job, sender, paths.size)
+            } catch (e: Exception) {
+                ResponderStore.updateAudioQueueItem(
+                    this,
+                    itemId,
+                    "erro",
+                    emptyList(),
+                    "Falha ao baixar MP3: ${e.message ?: "erro"}"
+                )
+                notifyUi()
+            }
+        }
+    }
+
+    private fun showAudioReadyNotification(
+        itemId: String,
+        job: WebhookAudioJob,
+        sender: String,
+        trackCount: Int
+    ) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "Músicas prontas para enviar",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+            nm.createNotificationChannel(ch)
+        }
+
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_AUTO_SHARE_ID, itemId)
+        }
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntent = PendingIntent.getActivity(this, itemId.hashCode(), openIntent, piFlags)
+
+        val nome = job.honoreeName.ifBlank { sender }
+        val text = "$nome · $trackCount faixa(s) já baixada(s). Toque para abrir no WhatsApp."
+        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Música pronta p/ enviar")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            nm.notify(itemId.hashCode(), notif)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS não concedida no Android 13+
+        }
+    }
+
+    private fun notifyUi() {
+        val intent = Intent(ResponderStore.ACTION_QUEUE_UPDATED).apply {
+            setPackage(packageName)
+        }
+        sendBroadcast(intent)
     }
 
     private fun shouldQueueAudio(replyText: String): Boolean {

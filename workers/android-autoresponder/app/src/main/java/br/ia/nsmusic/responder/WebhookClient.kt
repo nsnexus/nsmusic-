@@ -4,10 +4,24 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class AudioTrack(
+    val url: String,
+    val label: String,
+)
+
+data class WebhookAudioJob(
+    val orderId: String,
+    val orderNumber: String,
+    val honoreeName: String,
+    val phone: String,
+    val tracks: List<AudioTrack>,
+)
+
 data class WebhookResult(
     val ok: Boolean,
     val replies: List<String>,
     val error: String = "",
+    val audioJob: WebhookAudioJob? = null,
 )
 
 object WebhookClient {
@@ -78,11 +92,34 @@ object WebhookClient {
                     if (msg.isNotEmpty()) replies.add(msg)
                 }
             }
-            WebhookResult(true, replies)
+
+            val audioJob = parseAudioJob(json.optJSONObject("audioJob"))
+            WebhookResult(true, replies, "", audioJob)
         } catch (e: Exception) {
             WebhookResult(false, emptyList(), e.message ?: "Erro de conexão")
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun parseAudioJob(obj: JSONObject?): WebhookAudioJob? {
+        if (obj == null) return null
+        val tracksArr = obj.optJSONArray("tracks") ?: return null
+        val tracks = mutableListOf<AudioTrack>()
+        for (i in 0 until tracksArr.length()) {
+            val t = tracksArr.optJSONObject(i) ?: continue
+            val url = t.optString("url").trim()
+            if (url.startsWith("https://") || url.startsWith("http://")) {
+                tracks.add(AudioTrack(url = url, label = t.optString("label").trim()))
+            }
+        }
+        if (tracks.isEmpty()) return null
+        return WebhookAudioJob(
+            orderId = obj.optString("orderId").trim(),
+            orderNumber = obj.optString("orderNumber").trim(),
+            honoreeName = obj.optString("honoreeName").trim(),
+            phone = obj.optString("phone").trim(),
+            tracks = tracks,
+        )
     }
 }

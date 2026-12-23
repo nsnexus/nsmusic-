@@ -102,10 +102,20 @@ describe('AutoResponder for WA handler', () => {
     expect(await dizer('troca o nome João por José na letra')).toContain('/suporte?pedido=ord1');
   });
 
-  it('3: músicas ficam para o dono mandar, o robô pausa e "menu" religa', async () => {
-    const t = await dizer('3');
+  it('3: músicas ficam para o dono mandar, devolve audioJob para pedido pago, pausa e "menu" religa', async () => {
+    const resp = await q('3');
+    const t = resp.replies[0]?.message;
     expect(t).toContain('vou te mandar suas músicas');
     expect(t).not.toContain('https://dl');
+    expect(resp.audioJob).toMatchObject({
+      orderId: 'ord1',
+      orderNumber: 'NS-AUTO1',
+      honoreeName: 'Carlos',
+      tracks: [
+        { url: 'https://cdn/v1.mp3', label: 'Carlos - Versão 1' },
+        { url: 'https://cdn/v2.mp3', label: 'Carlos - Versão 2' },
+      ],
+    });
     expect(pausado).toBe(true);
     expect((await q('e aí')).replies).toEqual([]);
     expect(await dizer('menu')).toContain('*1*');

@@ -177,7 +177,7 @@ export async function processarAutoResponder(body, env = {}) {
   }
 
   const historicoComCliente = acrescentarAoHistorico(conversa.historico, 'cliente', message);
-  const responder = async (texto, extra = {}) => {
+  const responder = async (texto, extra = {}, respostaExtra = null) => {
     const { aguardando: _a, em: _e, pendente: _p, pedidoDoCliente: _d, ...manter } = conversa;
     await gravarConversa(supabase, chave, {
       ...manter,
@@ -185,11 +185,11 @@ export async function processarAutoResponder(body, env = {}) {
       ...(extra.aguardando ? { em: new Date().toISOString() } : {}),
       historico: acrescentarAoHistorico(historicoComCliente, 'atendente', texto),
     });
-    return { replies: [{ message: texto }] };
+    return { replies: [{ message: texto }], ...(respostaExtra || {}) };
   };
-  const passarParaGente = async (texto, extra = {}) => {
+  const passarParaGente = async (texto, extra = {}, respostaExtra = null) => {
     if (telefone) await pauseAgentForPhone(telefone, env);
-    return responder(texto, { ...extra, pausadoEm: new Date().toISOString() });
+    return responder(texto, { ...extra, pausadoEm: new Date().toISOString() }, respostaExtra);
   };
 
   let lista = null;
@@ -252,7 +252,25 @@ export async function processarAutoResponder(body, env = {}) {
     const links = montarLinksDaMusica(pedido);
     if (!links.temMusica) return responder(`Achei seu pedido! A música ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta ela aparece aqui:\n${links.linkEntrega}`, base);
     if (!pedidoPago(pedido)) return responder(`Sua música está pronta! 🎧 Ouve a prévia aqui:\n${links.linkEntrega}\n\nO download completo libera assim que o pagamento cair. Se você já pagou, me responde *4*.`, base);
-    return passarParaGente(`Achei seu pedido${pedido.honoreeName ? `, a música de ${String(pedido.honoreeName).trim()}` : ''}! 🎶 Já vou te mandar suas músicas por aqui, só um instantinho.`, base);
+    const nomeHomenageado = String(pedido.honoreeName || '').trim();
+    const faixas = (Array.isArray(pedido.audioFiles) && pedido.audioFiles.length ? pedido.audioFiles : [pedido.audioUrl])
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+      .slice(0, 4);
+    const audioJob = faixas.length > 0 ? {
+      orderId: pedido.id,
+      orderNumber: pedido.orderNumber || '',
+      honoreeName: nomeHomenageado,
+      phone: String(pedido.customerPhone || telefone || '').replace(/\D/g, ''),
+      tracks: faixas.map((url, idx) => ({
+        url: url.trim(),
+        label: nomeHomenageado ? `${nomeHomenageado} - Versão ${idx + 1}` : `Versão ${idx + 1}`,
+      })),
+    } : null;
+    return passarParaGente(
+      `Achei seu pedido${nomeHomenageado ? `, a música de ${nomeHomenageado}` : ''}! 🎶 Já vou te mandar suas músicas por aqui, só um instantinho.`,
+      base,
+      audioJob ? { audioJob } : null,
+    );
   };
 
   const midia = tipoDeMidia(message);

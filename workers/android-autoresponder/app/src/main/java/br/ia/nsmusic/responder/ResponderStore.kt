@@ -21,11 +21,15 @@ data class AudioQueueItem(
     val sender: String,
     val phoneDigits: String,
     val orderCode: String,
+    val honoreeName: String,
     val note: String,
-    val done: Boolean = false,
+    val status: String, // "pendente", "baixando", "pronto", "erro"
+    val localPaths: List<String>,
+    val trackUrls: List<String>,
 )
 
 object ResponderStore {
+    const val ACTION_QUEUE_UPDATED = "br.ia.nsmusic.responder.QUEUE_UPDATED"
     private const val KEY_LOGS = "activity_logs"
     private const val KEY_AUDIO_QUEUE = "audio_queue"
     private const val MAX_LOGS = 40
@@ -48,7 +52,11 @@ object ResponderStore {
     @Synchronized
     fun addLog(context: Context, sender: String, incoming: String, reply: String, ok: Boolean) {
         val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
-        val arr = JSONArray(prefs.getString(KEY_LOGS, "[]") ?: "[]")
+        val arr = try {
+            JSONArray(prefs.getString(KEY_LOGS, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
         val next = JSONArray()
         next.put(
             JSONObject()
@@ -101,19 +109,26 @@ object ResponderStore {
         context: Context,
         sender: String,
         incoming: String,
-        reply: String
-    ) {
+        reply: String,
+        orderCodeOverride: String = "",
+        phoneOverride: String = "",
+        honoreeName: String = "",
+        status: String = "pendente",
+        trackUrls: List<String> = emptyList(),
+    ): String {
         val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
         val arr = try {
             JSONArray(prefs.getString(KEY_AUDIO_QUEUE, "[]") ?: "[]")
         } catch (_: Exception) {
             JSONArray()
         }
-        val code = extractOrderCode("$incoming $reply")
-        val phone = extractPhoneDigits(sender)
+        val code = orderCodeOverride.ifBlank { extractOrderCode("$incoming $reply") }
+        val phone = phoneOverride.filter { it.isDigit() }.ifBlank { extractPhoneDigits(sender) }
         val itemId = "${System.currentTimeMillis()}_${sender.hashCode()}"
 
-        // Evita duplicar o mesmo cliente pendente na fila
+        val urlsJson = JSONArray()
+        trackUrls.forEach { urlsJson.put(it) }
+
         val next = JSONArray()
         next.put(
             JSONObject()
@@ -122,20 +137,58 @@ object ResponderStore {
                 .put("sender", sender.take(80))
                 .put("phoneDigits", phone)
                 .put("orderCode", code)
+                .put("honoreeName", honoreeName.take(80))
                 .put("note", reply.take(180))
-                .put("done", false)
+                .put("status", status)
+                .put("localPaths", JSONArray())
+                .put("trackUrls", urlsJson)
         )
         for (i in 0 until arr.length()) {
             if (next.length() >= MAX_QUEUE) break
             val existing = arr.optJSONObject(i) ?: continue
-            val samePending = !existing.optBoolean("done", false) &&
-                existing.optString("sender").equals(sender, ignoreCase = true) &&
+            val samePending = existing.optString("sender").equals(sender, ignoreCase = true) &&
                 existing.optString("orderCode") == code
             if (!samePending) {
                 next.put(existing)
             }
         }
         prefs.edit().putString(KEY_AUDIO_QUEUE, next.toString()).apply()
+        return itemId
+    }
+
+    @Synchronized
+    fun updateAudioQueueItem(
+        context: Context,
+        id: String,
+        status: String,
+        localPaths: List<String> = emptyList(),
+        note: String? = null,
+    ) {
+        val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(prefs.getString(KEY_AUDIO_QUEUE, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val pathsJson = JSONArray()
+        localPaths.forEach { pathsJson.put(it) }
+
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) {
+                o.put("status", status)
+                o.put("localPaths", pathsJson)
+                if (note != null) o.put("note", note.take(180))
+            }
+            next.put(o)
+        }
+        prefs.edit().putString(KEY_AUDIO_QUEUE, next.toString()).apply()
+    }
+
+    @Synchronized
+    fun getAudioQueueItem(context: Context, id: String): AudioQueueItem? {
+        return getAudioQueue(context).firstOrNull { it.id == id }
     }
 
     @Synchronized
@@ -149,6 +202,8 @@ object ResponderStore {
         val list = mutableListOf<AudioQueueItem>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val localPaths = jsonArrayToList(o.optJSONArray("localPaths"))
+            val trackUrls = jsonArrayToList(o.optJSONArray("trackUrls"))
             list.add(
                 AudioQueueItem(
                     id = o.optString("id"),
@@ -156,10 +211,23 @@ object ResponderStore {
                     sender = o.optString("sender"),
                     phoneDigits = o.optString("phoneDigits"),
                     orderCode = o.optString("orderCode"),
+                    honoreeName = o.optString("honoreeName"),
                     note = o.optString("note"),
-                    done = o.optBoolean("done", false),
+                    status = o.optString("status", "pendente"),
+                    localPaths = localPaths,
+                    trackUrls = trackUrls,
                 )
             )
+        }
+        return list
+    }
+
+    private fun jsonArrayToList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val v = arr.optString(i).trim()
+            if (v.isNotEmpty()) list.add(v)
         }
         return list
     }
