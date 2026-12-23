@@ -365,6 +365,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
 
   /** A atendente responde (src/lib/personaWhatsapp.js). undefined = não deu, segue o caminho antigo. */
   const personaResponde = async (mensagens) => {
+    const comecou = Date.now();
     const pedidos = await pedidosDoCliente();
     // O aviso do estúdio às vezes não chega: conversar sobre o pedido já puxa a versão que ficou pronta.
     const { emSegundoPlano } = opcoesDeAprovacao();
@@ -389,13 +390,23 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       emSegundoPlano,
       verAjuste: async (lista) => AJUSTE_EM_PALAVRAS[(await situacaoDoAjuste(lista, env)).situacao],
     });
-    if (r.falhou) return undefined;
+    if (r.falhou) {
+      // Sem IA ou desligada: o robô antigo atende. Se ela tentou e não conseguiu, o antigo costuma
+      // ficar calado ou estourar o tempo do app: melhor pedir de novo e, na 2ª vez, chamar gente.
+      if (r.motivo !== 'sem_resposta_valida' && Date.now() - comecou < 12000) return undefined;
+      if (await chegouOutra()) return null;
+      if (Number(conversa.enroladas) >= 1) {
+        return passarParaGente('Deixa eu chamar uma pessoa da equipe pra ver isso direitinho com você, tá? 🙏 Te respondem aqui mesmo.', { enroladas: 0 });
+      }
+      return responder('Me embolei aqui, desculpa! 😅 Me conta de novo, em uma frase, o que você quer que eu faça na música?', { enroladas: 1 });
+    }
     // Já mandou gravar ou trocou a versão: esta resposta sai de qualquer jeito, senão o próximo turno não saberia.
     if (!r.gravou && await chegouOutra()) return null;
     if (r.duvida) await anotarDuvida(supabase, { duvida: r.duvida, mensagem: mensagens.join(' / ') });
 
     const extra = {
       nota: r.nota,
+      enroladas: 0,
       proposta: r.proposta || null,
       ...(r.pedido ? { pedidoId: r.pedido.id } : {}),
       ...(/comprovante/i.test(r.resposta) || String(conversa.aguardando || '').startsWith('comprovante') ? { aguardando: 'comprovante' } : {}),

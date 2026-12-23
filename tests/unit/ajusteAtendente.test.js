@@ -18,7 +18,7 @@ let bloqueado = false;
 vi.mock('@/lib/blocklist.js', () => ({ isContactBlocked: async () => ({ blocked: bloqueado }) }));
 
 const { proporAjuste, gravarAjuste, podeMexer, trocarNome, trocarTitulo, cotaDeGravacoes } = await import('@/lib/ajusteAtendente.js');
-const { conversar, descreverPedido, jaAprovouNome } = await import('@/lib/personaWhatsapp.js');
+const { conversar, descreverPedido, descreverExtras, problemaNaResposta, jaAprovouNome } = await import('@/lib/personaWhatsapp.js');
 const { PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
 
 const letra = '[Verso]\nTatiane, minha rainha\nLuz da casa\n[Refrão]\nOh Tatiane, eu te amo demais';
@@ -38,6 +38,12 @@ describe('quem tem direito', () => {
     const { proposta } = await proporAjuste(naoPago, { tipo: 'ritmo', clima: 'Emocionante' });
     expect(proposta).toMatchObject({ estilo: null, clima: 'Emocionante' });
     expect((await proporAjuste(naoPago, { tipo: 'ritmo' })).motivo).toBe('falta_estilo');
+  });
+  it('letra e ritmo juntos viram uma gravação só', async () => {
+    const nova = `${letra}\n[Ponte]\nMais um verso para você`;
+    const { proposta } = await proporAjuste(naoPago, { tipo: 'letra', instrucao: 'aumenta a letra', estilo: 'MPB' }, {}, { reescrever: async () => nova });
+    expect(proposta).toMatchObject({ tipo: 'letra', estilo: 'MPB', letra: nova });
+    expect(proposta.resumo).toContain('em ritmo MPB');
   });
   it('conta cada regravação, mesmo num pedido só', async () => {
     daPessoa.pedidos = [gerou(5)];
@@ -191,6 +197,19 @@ describe('na conversa', () => {
     expect(descreverPedido(ha(2))).toContain('VERSÃO NOVA GRAVANDO há 2 min (leva uns 5)');
     expect(descreverPedido(ha(20))).toContain('DEMORANDO DEMAIS');
     expect(descreverPedido(pago)).toContain('PRONTA');
+  });
+  it('não pago: ela vê que o cliente só ouve a prévia', () => {
+    expect(descreverPedido(naoPago)).toContain('NÃO PAGO (só ouve a PRÉVIA de 60 segundos)');
+    expect(descreverPedido(pago)).not.toContain('PRÉVIA');
+  });
+  it('voz do cliente: sabe que existe e os dois preços do catálogo', async () => {
+    const extras = descreverExtras();
+    expect(extras).toMatch(/PRÓPRIA VOZ[\s\S]*R\$ 24,90[\s\S]*R\$ 14,90/);
+    expect(problemaNaResposta('Dá sim! Fica R$ 14,90.', extras, true)).toBe('');
+    expect(problemaNaResposta('Dá sim! Fica R$ 14,99.', extras, true)).toMatch(/preço/);
+    const { ia } = await chamar([fala('Dá sim!')], { mensagens: ['tem como sair com a própria voz?'] });
+    expect(ia.mock.calls[0][1]).toContain(extras);
+    expect(descreverPedido({ ...pago, hasCustomVoiceAccess: true })).toContain('voz do cliente: LIBERADA');
   });
   it('mostra qual pedido é o bônus de qual, e o bônus que falta criar', () => {
     const pai = { ...pago, id: 'pai', honoreeName: 'Rosa', secondGenerationOrderId: 'filho', segundaGeracaoOrderId: 'filho' };
