@@ -187,6 +187,14 @@ describe('na conversa', () => {
     expect(descreverPedido(ha(20))).toContain('DEMORANDO DEMAIS');
     expect(descreverPedido(pago)).toContain('PRONTA');
   });
+  it('mostra qual pedido é o bônus de qual, e o bônus que falta criar', () => {
+    const pai = { ...pago, id: 'pai', honoreeName: 'Rosa', secondGenerationOrderId: 'filho', segundaGeracaoOrderId: 'filho' };
+    const filho = { ...pago, id: 'filho', honoreeName: 'José', isSecondGeneration: true, parentOrderId: 'pai' };
+    expect(descreverPedido(pai, [pai, filho])).toContain('a música bônus deste pedido é o pedido filho (música para José)');
+    expect(descreverPedido(filho, [pai, filho])).toContain('é a MÚSICA BÔNUS do pedido pai (música para Rosa)');
+    expect(descreverPedido({ ...pago, segundaGeracaoDisponivel: true })).toContain('AINDA NÃO USADO');
+    expect(descreverPedido(naoPago)).not.toContain('bônus');
+  });
   it('gravando: não manda a música antiga no lugar da nova', async () => {
     const gravando = { ...pago, gerandoNovaVersao: true, sunoRequestedAt: new Date().toISOString() };
     const { r, ia } = await chamar([{ ...fala('Te mando!'), acao: { nome: 'mandar_musicas', args: {} } }, fala('Está gravando, uns 5 minutinhos.')], { pedidos: [gravando] });

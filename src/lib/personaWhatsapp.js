@@ -14,6 +14,7 @@ import { videoLiberado } from './agentSuporte.js';
 import { lerConfigAtendente } from './atendenteConhecimento.js';
 import { lerPersona } from './personaConfig.js';
 import { getPriceForSku } from './pricing.js';
+import { bonusDisponivel, bonusVinculadoId, pedidoEhBonus } from './bonusAutomatico.js';
 import { voltarVersao } from './voltarVersao.js';
 import { buildOrderAudioHistory } from './audioHistory.js';
 import { proporAjuste, gravarAjuste, trocarTitulo, minutosGravando, podeMexer, estaGravando, letraSemMarcas, VALIDADE_PROPOSTA_MS } from './ajusteAtendente.js';
@@ -59,6 +60,12 @@ TÍTULO DA PÁGINA ("Uma canção para X", "De Y, com carinho")
 - "Trocar o título", "o nome de quem mandou", "de Fulano para Sicrana" ou nome digitado errado que só aparece escrito: trocar_titulo, na hora. É de graça e NÃO regrava. Nunca mande link nem cobre por isso.
 - "De Dorival para Sonia" quer dizer: de = Dorival (quem oferece), para = Sonia (quem recebe).
 - Se não der para saber se o erro é só no título ou também na voz da música, troque o título e pergunte se na música o nome está certo.
+
+MÚSICA BÔNUS
+- Cada música paga dá direito a 1 música bônus grátis. O bônus é um pedido separado, ligado ao principal: está marcado nos PEDIDOS.
+- Na página do pedido principal, as duas ficam em abas no alto: a 1ª é a principal, a 2ª é a bônus.
+- Não acha ou não consegue abrir a bônus: se ela está pronta, use mandar_musicas com o id do pedido BÔNUS e conte da aba. Se está gravando, diga quanto falta.
+- Bônus AINDA NÃO USADO: explique que ela ainda não foi criada e mande o link de criar a música bônus.
 
 GRAVAÇÃO EM ANDAMENTO
 - Pedido com VERSÃO NOVA GRAVANDO: conte que está gravando, que leva uns 5 minutos no total e que ela aparece sozinha na página do pedido. Use o tempo que já passou ("falta pouquinho", "começou agora"). Não proponha outro ajuste nem mande as músicas (iria a versão antiga) enquanto isso.
@@ -111,7 +118,17 @@ function descreverGravacao(p, temMusica) {
   return min > 15 ? `${oque} há ${min} minutos, DEMORANDO DEMAIS` : `${oque} há ${min} min (leva uns 5)`;
 }
 
-export function descreverPedido(p, site = 'https://nsmusic.ia.br') {
+function descreverBonus(p, lista, site) {
+  const nome = (id) => lista.find((x) => x.id === id)?.honoreeName;
+  const pai = p.parentOrderId || p.extras?.parentOrderId;
+  if (pai || pedidoEhBonus(p)) return `  é a MÚSICA BÔNUS${pai ? ` do pedido ${pai}${nome(pai) ? ` (música para ${nome(pai)})` : ''}` : ' de outro pedido'}`;
+  const filho = bonusVinculadoId(p);
+  if (filho) return `  a música bônus deste pedido é o pedido ${filho}${nome(filho) ? ` (música para ${nome(filho)})` : ''}`;
+  if (pago(p) && bonusDisponivel(p)) return `  bônus grátis AINDA NÃO USADO; criar a música bônus: ${site}/criar?novo=1&origem=segunda_geracao&orderRef=${encodeURIComponent(p.id)}`;
+  return '';
+}
+
+export function descreverPedido(p, lista = [], site = 'https://nsmusic.ia.br') {
   const links = montarLinksDaMusica(p);
   const versoes = buildOrderAudioHistory(p, []).length;
   const video = pago(p) && videoLiberado(p);
@@ -122,7 +139,8 @@ export function descreverPedido(p, site = 'https://nsmusic.ia.br') {
     `  vídeo: ${video ? 'LIBERADO (o próprio cliente monta com as fotos na página do pedido)' : `não comprado (${dinheiro(getPriceForSku('video_addon'))})`} · carta: ${p.hasCartaAccess || p.cartaAddonPaid ? 'liberada' : 'não comprada'}`,
     `  página do pedido (ouvir, baixar, pagar, vídeo): ${links.linkEntrega}`,
     `  link de ajuste: ${site}/suporte?pedido=${encodeURIComponent(p.id)}`,
-  ].join('\n');
+    descreverBonus(p, lista, site),
+  ].filter(Boolean).join('\n');
 }
 
 const POR_QUE_NAO = {
@@ -245,7 +263,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
     const dados = [
       `CONHECIMENTO DO ESTÚDIO:\n${conhecimento}\nAjuste em música já paga: ${dinheiro(getPriceForSku('ajuste_musica'))}.\nOutros endereços: criar música nova https://nsmusic.ia.br/criar`,
       licoes ? `LIÇÕES DO DONO (valem mais que o conhecimento):\n${licoes}` : '',
-      `PEDIDOS DESTE CLIENTE:\n${lista.length ? lista.map((p) => descreverPedido(p)).join('\n') : 'nenhum achado por este contato. Se o assunto depender de um pedido, peça o código (NS-...) ou o WhatsApp usado no site.'}`,
+      `PEDIDOS DESTE CLIENTE:\n${lista.length ? lista.map((p) => descreverPedido(p, lista)).join('\n') : 'nenhum achado por este contato. Se o assunto depender de um pedido, peça o código (NS-...) ou o WhatsApp usado no site.'}`,
       atual ? `PEDIDO EM CONVERSA: ${atual.id}` : '',
       proposta ? `PROPOSTA ESPERANDO O OK (pedido ${proposta.pedidoId}): ${proposta.resumo}` : '',
       resultados.length ? `RESULTADO DAS CONSULTAS DE AGORA:\n${resultados.join('\n')}` : '',
