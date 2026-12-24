@@ -183,8 +183,10 @@ describe('AutoResponder for WA handler', () => {
     expect(t).not.toContain('https://');
   });
 
-  it('agradecimento envia Instagram e oferece convites/livros conforme o tema (mesmo pausado, 1x a cada 6h)', async () => {
+  it('agradecimento envia Instagram e oferece convites/livros conforme o tema (pausado pela entrega das músicas, 1x a cada 6h)', async () => {
     pausado = true;
+    expect((await q('muito obrigado!')).replies).toEqual([]); // pausa por pendência: não é fim de atendimento
+    estado = { ...(estado || {}), atendimento: null }; // músicas entregues, nada em aberto
     const t1 = await dizer('muito obrigado!');
     expect(t1).toContain('instagram.com/_nsmusic');
     expect(pausado).toBe(true); // continua pausado!

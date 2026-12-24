@@ -29,8 +29,9 @@ describe('ajustarLetra', () => {
     expect(gravado).toHaveLength(0);
   });
 
-  it('comparação ignora marcação, acento e pontuação', () => {
-    expect(letraComparavel('[Verso]\nJá dá, vontade!')).toBe(letraComparavel('Ja da vontade'));
+  it('comparação ignora marcação e pontuação, mas o acento conta', () => {
+    expect(letraComparavel('[Verso]\nJá dá, vontade!')).toBe(letraComparavel('já dá vontade'));
+    expect(letraComparavel('Taísa')).not.toBe(letraComparavel('Taisa')); // o acento muda a pronúncia
   });
 
   it('prompt explica "coloca no começo" e proíbe devolver igual', () => {

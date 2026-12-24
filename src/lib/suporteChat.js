@@ -13,7 +13,7 @@ import { puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { readEnvValue } from './envValue.js';
 import { classificarIntencao } from './agentSuporte.js';
 import { conferirPagamento } from './agentTools.js';
-import { criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, assinaturaAudio, conferirAjustesPendentes, ajustesParaConferir } from './ajustePago.js';
+import { letraPendente, criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, assinaturaAudio, conferirAjustesPendentes, ajustesParaConferir } from './ajustePago.js';
 
 export { assinaturaAudio };
 import { findOrdersByPhone } from './orderLookup.js';
@@ -432,7 +432,7 @@ function acaoRitmo(pedido, ctx, escolhido) {
   const bloqueio = exigeMusicaPaga(pedido, ctx);
   if (bloqueio) return { mensagens: bloqueio };
   return {
-    mensagens: [texto(`Bora! Pra qual ritmo você quer mudar? Cada ajuste custa ${reais(getPriceForSku(SKU_AJUSTE))} e a letra continua a mesma.`, [
+    mensagens: [texto(`Bora! Pra qual ritmo você quer mudar? Cada ajuste custa ${reais(getPriceForSku(SKU_AJUSTE))} e ${letraPendente(pedido) ? 'já vai junto a mudança que você pediu na letra' : 'a letra continua a mesma'}.`, [
       ...ESTILOS.map((e) => ({ id: `estilo:${e}`, label: e })),
       { id: 'ritmo_outro', label: 'Outro ritmo' },
     ])],
@@ -481,12 +481,13 @@ function acaoEstilo(pedido, estiloBruto, env, ctx, perguntar = false, clima = un
 
   const climaNovo = clima && clima !== 'manter' ? climaDoCatalogo(limparEstilo(clima)) : '';
   const mudaClima = climaNovo && climaNovo.toLowerCase() !== climaAtual.toLowerCase();
+  const junto = letraPendente(pedido);
   const noClima = mudaClima ? `, no clima *${climaNovo}*` : (climaAtual ? `, mantendo o clima *${climaAtual}*` : '');
   return cobrarAjuste(
     pedido,
     { tipo: 'ritmo', estilo, ...(mudaClima ? { clima: climaNovo } : {}) },
     env,
-    `Fechado: vou gravar sua música em *${estilo}*${noClima}, com a mesma letra.`,
+    `Fechado: vou gravar sua música em *${estilo}*${noClima}, ${junto ? `já com a mudança que você pediu na letra${junto.instrucao ? ` (“${junto.instrucao.slice(0, 80)}”)` : ''}` : 'com a mesma letra'}.`,
     ctx,
   );
 }
@@ -527,6 +528,7 @@ Reescreva a letra aplicando o pedido dele. Regras:
 - Mantenha a estrutura de marcações ([Verse], [Chorus], etc.) e o idioma português do Brasil.
 - Mude só o que o pedido exige; preserve o resto, inclusive os detalhes reais da história.
 - Não invente fatos novos sobre as pessoas.
+- Pronúncia ("fala o nome errado", "é Taísa, com acento no i"): a voz canta o que está ESCRITO. Reescreva o nome do jeito que soa, com o acento na sílaba forte (Taisa → Taísa), em TODAS as vezes que ele aparece, e não mude mais nada.
 - Responda APENAS com a letra final, sem comentários.
 
 LETRA ATUAL:
@@ -560,7 +562,7 @@ async function proporLetra(pedido, instrucao, env, ctx) {
       texto(`Se gostou, eu gravo a música nova com essa letra por ${reais(getPriceForSku(SKU_AJUSTE))}.`, [
         { id: 'letra_ok', label: `Pode gravar (${reais(getPriceForSku(SKU_AJUSTE))})` },
         { id: 'letra_mais', label: 'Quero mudar mais' },
-        { id: 'menu', label: 'Deixa como está' },
+        { id: 'letra_descartar', label: 'Deixa como está' },
       ]),
     ],
   };
@@ -831,6 +833,9 @@ export async function responderChat(pedido, entrada, env = {}) {
     case 'gostei': return { mensagens: [texto('Que bom que ficou do jeito que você queria! 💚'), ...agradecimento()] };
     case 'deu_certo': return { mensagens: [texto('Que bom que deu tudo certo! 💚'), ...agradecimento()] };
     case 'video_chat': return acaoVideoNoChat(pedido, ctx, env, escolhido);
+    case 'letra_descartar':
+      await updateOrder(pedido.id, { ajusteLetraProposta: null }, env);
+      return { mensagens: [MAIS_ALGO] };
     case 'menu': return { mensagens: [MAIS_ALGO] };
     default: return { mensagens: [texto('Não entendi. Escolhe uma opção:', MENU)] };
   }
@@ -930,5 +935,7 @@ export function resumoParaIA(pedido, ctx) {
     `Músicas prontas neste pedido: ${musicas.length === 0 ? 'nenhuma ainda' : musicas.map((m, i) => `${i === 0 ? 'principal' : 'bônus'} (${m.musicStyle || 'estilo não informado'}${m.honoreeName ? `, para ${m.honoreeName}` : ''})`).join(' e ')}`,
     `Tem letra: ${pedido.lyrics ? 'sim' : 'não'} · música bônus ainda disponível: ${bonusDisponivel(pedido) ? 'sim' : 'não'}`,
   ];
+  const letra = letraPendente(pedido);
+  if (letra) linhas.push(`LETRA NOVA preparada e ainda NÃO gravada (pedido do cliente: "${letra.instrucao}"). Se ele trocar o ritmo, ela vai junto na mesma gravação, por um ajuste só.`);
   return linhas.join('\n');
 }

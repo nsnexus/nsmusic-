@@ -190,9 +190,9 @@ export async function situacaoDoAjuste(pedidos, env, agora = Date.now()) {
   if (pendente && pendente.em > String(ultimo?.ajuste.pagoEm || '')) return { situacao: 'sem_pagamento', pedido: pendente.pedido };
   if (!ultimo) return { situacao: 'nenhum', pedido: pedidos?.[0] };
   const { ajuste, pedido } = ultimo;
-  if (!ajuste.ok) return { situacao: 'parado', pedido };
-  if (ajuste.assinaturaAntes && assinaturaAudio(pedido) !== ajuste.assinaturaAntes) return { situacao: 'pronto', pedido };
-  return { situacao: agora - Date.parse(ajuste.refeitoEm || ajuste.pagoEm || '') < GRAVACAO_MS ? 'gravando' : 'parado', pedido };
+  if (!ajuste.ok) return { situacao: 'parado', pedido, ajuste };
+  if (ajuste.assinaturaAntes && assinaturaAudio(pedido) !== ajuste.assinaturaAntes) return { situacao: 'pronto', pedido, ajuste };
+  return { situacao: agora - Date.parse(ajuste.refeitoEm || ajuste.pagoEm || '') < GRAVACAO_MS ? 'gravando' : 'parado', pedido, ajuste };
 }
 
 /**
@@ -284,6 +284,10 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     if (/^menu[.!\s]*$/i.test(message)) {
       if (telefone) await resumeAgentForPhone(telefone, env);
       delete conversa.pausadoEm;
+    } else if (ehAgradecimento(message) && conversa.atendimento !== null) {
+      // "Obrigado" depois de "vou pedir pra equipe resolver" NÃO é fim: o problema segue aberto
+      // (24/12/2026). A despedida só vale quando a pausa foi pela entrega das músicas (atendimento: null).
+      return { replies: [] };
     } else if (ehAgradecimento(message) && !recente(conversa.agradeceuEm, INTERVALO_AGRADECIMENTO_MS)) {
       const informado = conversa.pedidoId ? await findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null) : null;
       const doTel = !informado && telefone ? await findOrdersByPhone(telefone, env, 5).catch(() => []) : [];
@@ -459,7 +463,15 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
         return [achado, ...outros.filter((p) => p.id !== achado.id)];
       },
       emSegundoPlano,
-      verAjuste: async (lista) => AJUSTE_EM_PALAVRAS[(await situacaoDoAjuste(lista, env)).situacao],
+      verAjuste: async (lista) => {
+        const { situacao, ajuste } = await situacaoDoAjuste(lista, env);
+        if (!ajuste) return AJUSTE_EM_PALAVRAS[situacao];
+        const oque = [
+          ajuste.tipo === 'ritmo' ? `o RITMO${ajuste.estilo ? ` para ${ajuste.estilo}` : ''}` : '',
+          ajuste.tipo === 'letra' || ajuste.instrucao ? `a LETRA${ajuste.instrucao ? ` ("${ajuste.instrucao}")` : ''}` : '',
+        ].filter(Boolean).join(' e ');
+        return `${AJUSTE_EM_PALAVRAS[situacao]}${oque ? ` Esse ajuste mudou SÓ ${oque}. Se a pessoa pediu outra coisa (a pronúncia do nome, por exemplo) e não está aí, ela NÃO foi atendida: não diga que ficou pronto, peça desculpa e use chamar_equipe com o motivo.` : ''}`;
+      },
     });
     if (r.falhou) {
       // Sem IA ou desligada: o robô antigo atende. Se ela tentou e não conseguiu, o antigo costuma

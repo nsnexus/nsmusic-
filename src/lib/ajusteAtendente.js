@@ -127,7 +127,8 @@ export async function proporAjuste(pedido, args = {}, env = {}, { anterior = nul
     proposta.letra = trocarNome(base, errado, certo);
     proposta.errado = errado;
     proposta.certo = certo;
-    proposta.resumo = `${certo} no lugar de ${errado}`;
+    proposta.soPronuncia = args.pronuncia === true; // só a escrita da LETRA muda; o título fica
+    proposta.resumo = `${certo} no lugar de ${errado}${proposta.soPronuncia ? ' na letra, para a pronúncia sair certa' : ''}`;
     proposta.trecho = [...new Set(letraSemMarcas(proposta.letra).split('\n').filter((l) => temNome(l, certo)))].slice(0, 2).join(' / ');
   } else if (tipo === 'ritmo') {
     proposta.estilo = limparEstilo(args.estilo);
@@ -227,7 +228,7 @@ export async function gravarAjuste(proposta, env = {}, { regerar = regerarMusica
     const agora = new Date().toISOString();
     const mudancas = {
       ...(proposta.letra ? { lyrics: proposta.letra, lyricsAjustadaEm: agora } : {}),
-      ...(proposta.tipo === 'nome' ? { honoreeName: trocarNome(pedido.honoreeName, proposta.errado, proposta.certo), homenageadoOriginal: pedido.homenageadoOriginal ?? pedido.extras?.homenageadoOriginal ?? pedido.honoreeName ?? null } : {}),
+      ...(proposta.tipo === 'nome' && !proposta.soPronuncia ? { honoreeName: trocarNome(pedido.honoreeName, proposta.errado, proposta.certo), homenageadoOriginal: pedido.homenageadoOriginal ?? pedido.extras?.homenageadoOriginal ?? pedido.honoreeName ?? null } : {}),
       ...(proposta.modo === 'erro_nosso' ? { correcaoNomeGratisEm: agora } : {}),
     };
     if (Object.keys(mudancas).length) await updateOrder(pedido.id, mudancas, env);

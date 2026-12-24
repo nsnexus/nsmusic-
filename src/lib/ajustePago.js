@@ -97,6 +97,21 @@ export const AJUSTES_CONFERIDOS_DESDE = '2026-12-09T18:45:00.000Z';
 const JANELA_AJUSTE_MS = 25 * 60 * 60 * 1000;
 const MAX_AJUSTES_CONFERIDOS = 5;
 
+const VALIDADE_LETRA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Letra nova que o cliente pediu no chat e ainda não foi gravada. Trocar o ritmo grava a música de
+ * novo, então ela tem que ir junto: em 24/12/2026 o cliente pediu "Taísa" com acento, depois mudou o
+ * ritmo, pagou, e a gravação saiu com a letra antiga.
+ */
+export function letraPendente(pedido, agora = Date.now()) {
+  const proposta = lerObjeto(pedido, 'ajusteLetraProposta');
+  const letra = String(proposta.letra || '');
+  if (letra.length < 40 || letra === pedido?.lyrics) return null;
+  if (!(agora - Date.parse(proposta.criadoEm || '') < VALIDADE_LETRA_MS)) return null;
+  return { letra, instrucao: String(proposta.instrucao || '').slice(0, 500) };
+}
+
 /** Txids de ajustes ainda pendentes que valem ser conferidos na Efí (mais novo primeiro). */
 export function ajustesParaConferir(pedido, agora = Date.now()) {
   const desde = Math.max(Date.parse(AJUSTES_CONFERIDOS_DESDE), agora - JANELA_AJUSTE_MS);
@@ -157,6 +172,8 @@ export async function criarCobrancaAjuste(pedido, ajuste, env = {}, { liberado =
     // Clima novo (opcional): ausente = mantém o clima atual da música.
     const clima = limparEstilo(ajuste.clima);
     if (clima.length >= 3) pendente.clima = clima;
+    const junto = letraPendente(pedido);
+    if (junto) Object.assign(pendente, junto);
   } else {
     // A letra nova é a que o SERVIDOR gerou e guardou para o cliente aprovar (propostaDeLetra).
     const proposta = lerObjeto(pedido, 'ajusteLetraProposta');
@@ -271,7 +288,7 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
   } else if (pendente) {
     try {
       let pedido = orderData;
-      if (pendente.tipo === 'letra' && pendente.letra) {
+      if (pendente.letra) { // também vem no ajuste de ritmo, quando o cliente pediu os dois
         await updateOrder(orderData.id, { lyrics: pendente.letra, lyricsAjustadaEm: agora, ajusteLetraProposta: null }, env);
         pedido = { ...orderData, lyrics: pendente.letra };
       }

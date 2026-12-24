@@ -211,6 +211,17 @@ describe('ligação com o app', () => {
     expect(ia.mock.lastCall[1]).toContain('cobraram duas vezes');
   });
 
+  it('"obrigado" depois de chamar a equipe não vira despedida; depois das músicas, sim', async () => {
+    ia.mockResolvedValue(falar('Vou pedir pra equipe resolver isso pra você.', { acao: { nome: 'chamar_equipe' }, motivo: 'Pronúncia de Taísa' }));
+    await rapido('Não foi');
+    expect(await rapido('Obrigado')).toEqual({ replies: [] });
+
+    await devolverParaAtendente({ query: { sender: '+5511999990000' } }, env);
+    ia.mockResolvedValue(falar('Já te mando aqui!', { acao: { nome: 'mandar_musicas' } }));
+    await rapido('manda as músicas');
+    expect((await rapido('Obrigado')).replies[0].message).toContain('instagram');
+  });
+
   it('mandar músicas continua só na fila de músicas', async () => {
     ia.mockResolvedValue(falar('Já te mando aqui!', { acao: { nome: 'mandar_musicas' } }));
     const r = await rapido('cadê minha música?');
