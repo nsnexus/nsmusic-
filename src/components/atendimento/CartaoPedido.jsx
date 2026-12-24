@@ -281,6 +281,10 @@ export default function CartaoPedido({ pedido, aberto, onAbrir, tocando, onTocar
             {faixas.map((f) => (
               <LinhaFaixa key={`${f.orderId}:${f.faixa}`} faixa={f} tocando={tocando} onTocar={onTocar} avisar={avisar} />
             ))}
+            {/* Principal + bônus num envio só (pedido do dono 24/12/2026). */}
+            {pedido.faixas.length > 0 && pedido.bonus.length > 0 && (
+              <CompartilharTodas faixas={[...pedido.faixas, ...pedido.bonus]} rotulo="músicas de uma vez" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
+            )}
             <CompartilharTodas faixas={pedido.faixas} rotulo="músicas" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
             <CompartilharTodas faixas={pedido.bonus} rotulo="músicas bônus" telefone={pedido.whatsapp || pedido.telefone} avisar={avisar} />
             {pedido.faixas.length >= 2 && (pedido.whatsapp || pedido.telefone) && (

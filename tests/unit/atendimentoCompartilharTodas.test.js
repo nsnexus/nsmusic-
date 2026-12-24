@@ -16,6 +16,20 @@ describe('compartilharFaixas', () => {
     expect(faixasJaBaixadas([faixa(0), faixa(1)])).toBe(true);
   });
 
+  it('manda principal e bônus num envio só, com 4 arquivos de nomes diferentes', async () => {
+    const { faixasDoPedido } = await import('@/lib/atendimentoApp');
+    const audioFiles = ['https://x/a.mp3', 'https://x/b.mp3'];
+    const principal = faixasDoPedido({ id: 'p1', honoreeName: 'Bia', audioFiles });
+    const bonus = faixasDoPedido({ id: 'b1', honoreeName: 'Bia', audioFiles }, { bonus: true });
+    const share = vi.fn(async () => {});
+    const r = await compartilharFaixas([...principal, ...bonus], { nav: { share, canShare: () => true }, fetcher: fetcherOk });
+    expect(r).toBe('enviado');
+    expect(share).toHaveBeenCalledTimes(1);
+    const nomes = share.mock.calls[0][0].files.map((f) => f.name);
+    expect(nomes).toHaveLength(4);
+    expect(new Set(nomes).size).toBe(4);
+  });
+
   it('pede um toque novo quando o Android recusa por demora', async () => {
     const nav = { share: vi.fn(async () => { const e = new Error('x'); e.name = 'NotAllowedError'; throw e; }), canShare: () => true };
     expect(await compartilharFaixas([faixa(0), faixa(1)], { nav, fetcher: fetcherOk })).toBe('toque_de_novo');
