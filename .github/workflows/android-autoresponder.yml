@@ -11,6 +11,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # O runner define XDG_CONFIG_HOME, e o Gradle criava a chave fora de ~/.android.
+      ANDROID_USER_HOME: /home/runner/.android
     defaults:
       run:
         working-directory: workers/android-autoresponder
@@ -39,11 +42,14 @@ jobs:
       - name: Keep the same signing key between builds
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
+          path: /home/runner/.android/debug.keystore
           key: ns-responder-debug-keystore-v1
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Check that the signing key can be kept
+        run: test -s "$ANDROID_USER_HOME/debug.keystore"
 
       - name: Read app version
         id: ver
