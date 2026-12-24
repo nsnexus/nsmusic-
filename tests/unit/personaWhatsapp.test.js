@@ -44,7 +44,7 @@ vi.mock('@/lib/whatsappAgent.js', () => ({
 
 const { conversar, problemaNaResposta } = await import('@/lib/personaWhatsapp.js');
 const { abrirLeva } = await import('@/lib/rajadaMensagens.js');
-const { processarAutoResponder } = await import('@/lib/autoresponderHandler.js');
+const { processarAutoResponder, ehRepetida, ehReacao } = await import('@/lib/autoresponderHandler.js');
 const { ensinar, lerTreino, PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
 
 const env = { OPENAI_API_KEY: 'x' };
@@ -169,6 +169,30 @@ describe('ligação com o app', () => {
     expect(pausado).toBe(false);
     expect((await rapido('quero mais lenta')).replies[0].message).toContain('pessoa da equipe');
     expect(pausado).toBe(true);
+  });
+
+  it('letra vai uma vez; "muito obrigado" depois não manda de novo', async () => {
+    ia.mockResolvedValue(falar('Claro, olha aqui:', { acao: { nome: 'mandar_letra' } }));
+    const a = await rapido('me manda a letra completa');
+    expect(a.replies).toHaveLength(2);
+    expect(a.replies[0].message).toBe('Claro, olha aqui:');
+    ia.mockReset();
+    ia.mockResolvedValueOnce(falar('Por nada! Segue a letra.', { acao: { nome: 'mandar_letra' } })).mockResolvedValueOnce(falar('Por nada!', { acao: { nome: 'despedida' } }));
+    const b = await rapido('Valeu muito obrigado');
+    expect(ia.mock.calls[0][1]).toContain('[letra completa enviada]');
+    expect(b.replies).toHaveLength(1);
+    expect(b.replies[0].message).toMatch(/^Por nada!/);
+  });
+
+  it('reação com emoji e notificação repetida não geram resposta', async () => {
+    ia.mockResolvedValue(falar('Tudo certo!'));
+    expect((await rapido('Reagiu com 👍 a: "Consigo te mandar a letra"')).replies).toEqual([]);
+    expect(ia).not.toHaveBeenCalled();
+    expect((await rapido('Eu preciso baixar a letra')).replies).toHaveLength(1);
+    expect((await rapido('Eu preciso baixar a letra')).replies).toEqual([]);
+    expect(ia).toHaveBeenCalledTimes(1);
+    expect(ehRepetida('sim', [{ de: 'cliente', texto: 'sim', em: new Date().toISOString() }, { de: 'atendente', texto: 'ok' }])).toBe(false);
+    expect(ehReacao('Reagindo ao preço, achei caro')).toBe(false);
   });
 
   it('despedida: fala dela com o Instagram, uma vez a cada 6 h', async () => {

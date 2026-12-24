@@ -27,6 +27,9 @@ const FOLGA_MS = 7000;
 const CONSULTAS = new Set(['procurar_pedido', 'conferir_pagamento', 'ver_ajuste', 'propor_ajuste', 'gravar_ajuste', 'voltar_versao', 'trocar_titulo']);
 const FINAIS = new Set(['mandar_musicas', 'mandar_letra', 'chamar_equipe', 'silencio', 'despedida']);
 
+// Fica só no histórico: sem isto ela não lembra que a letra já foi, e manda de novo.
+export const LETRA_ENVIADA = '[letra completa enviada]';
+
 const pago = (p) => ['PAGAMENTO_APROVADO', 'PAGO'].includes(String(p?.paymentStatus || ''));
 const dinheiro = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
@@ -75,6 +78,11 @@ TÍTULO DA PÁGINA ("Uma canção para X", "De Y, com carinho")
 - "De Dorival para Sonia" quer dizer: de = Dorival (quem oferece), para = Sonia (quem recebe).
 - Se não der para saber se o erro é só no título ou também na voz da música, troque o título e pergunte se na música o nome está certo.
 
+LETRA
+- Pediu a letra para ler ou copiar: mandar_letra, UMA vez. Se no histórico já tem ${LETRA_ENVIADA}, não mande de novo sem a pessoa pedir.
+- Pediu a letra em PDF, para imprimir ou para guardar: existe! Na página do pedido, ao lado de "Ver a letra", tem um botão com um ícone de baixar que gera o PDF pronto para imprimir. Mande o link da página e explique isso. O botão só aparece em pedido pago. Você não anexa o PDF aqui, e não precisa colar a letra junto.
+- O que está entre colchetes no histórico é anotação sua: nunca escreva isso para o cliente.
+
 MÚSICA BÔNUS
 - Cada música paga dá direito a 1 música bônus grátis. O bônus é um pedido separado, ligado ao principal: está marcado nos PEDIDOS.
 - Na página do pedido principal, as duas ficam em abas no alto: a 1ª é a principal, a 2ª é a bônus.
@@ -118,6 +126,7 @@ Finais (vão junto com a sua "resposta"):
 - mandar_musicas {} : só pedido PAGO e pronto; os áudios vão nesta conversa em instantes. Prefira isto a mandar link de download.
 - mandar_letra {} : a letra completa vai logo abaixo da sua mensagem.
 - chamar_equipe {} : uma pessoa assume esta conversa. Reembolso, cobrança em dobro, reclamação séria, pedido de falar com gente, ou algo que você não resolve.
+- (Agradeceu depois de você resolver? É despedida, nunca repita o que já mandou.)
 - despedida {} : a pessoa agradeceu ou elogiou e está TUDO resolvido. Escreva só um agradecimento curto e pessoal; o sistema junta o convite do Instagram. Nunca com pergunta sua em aberto, ajuste pendente ou reclamação.
 - silencio {} : não precisa de resposta (um "ok" ou "kkk" que encerra o assunto).
 
@@ -316,7 +325,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       return desistir('ia_indisponivel');
     }
 
-    const resposta = typeof saida?.resposta === 'string' ? saida.resposta.trim().slice(0, 1200) : '';
+    const resposta = typeof saida?.resposta === 'string' ? saida.resposta.replaceAll(LETRA_ENVIADA, '').trim().slice(0, 1200) : '';
     const nome = String(saida?.acao?.nome || '').trim();
     const args = saida?.acao?.args && typeof saida.acao.args === 'object' ? saida.acao.args : {};
     const escolhido = lista.find((p) => p.id === String(saida?.pedido || ''));
@@ -438,6 +447,10 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
     }
     if (acao === 'mandar_musicas' && estaGravando(alvo) && args.antiga !== true) {
       resultados.push('mandar_musicas: tem versão nova gravando, iria a ANTIGA. Diga para esperar uns minutinhos. Só se a pessoa quiser mesmo a de antes, use {"antiga": true}.');
+      continue;
+    }
+    if (acao === 'mandar_letra' && historico.some((m) => String(m.texto).includes(LETRA_ENVIADA)) && !mensagens.some((m) => /letra/i.test(m))) {
+      resultados.push('mandar_letra: a letra JÁ foi enviada nesta conversa e a pessoa não pediu de novo. Responda só ao que ela disse (se agradeceu, use despedida).');
       continue;
     }
     if (acao === 'mandar_letra' && !String(alvo?.lyrics || '').trim()) {
