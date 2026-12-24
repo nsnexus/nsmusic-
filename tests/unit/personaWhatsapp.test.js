@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Banco em memória com a tabela `config`.
 const linhas = new Map();
@@ -154,6 +154,52 @@ describe('ligação com o app', () => {
       expect(job.tracks.map((t) => t.url)).toEqual([1, 2, 3, 4].map((n) => `https://cdn/${n}.mp3`));
       expect(job.tracks.map((t) => t.label)).toEqual(['Musica 1 - Rosa', 'Musica 2 - Rosa', 'Musica 3 - José', 'Musica 4 - José']);
       expect(job.honoreeName).toBe('Rosa e José');
+    });
+    describe('vídeos', () => {
+      const r2 = 'https://r2.nsmusic';
+      const comVideo = (p, arquivo = 'video_1798000000000.mp4') => ({ ...p, videoUrl: `${r2}/videos/${p.id}/${arquivo}` });
+      const existe = { head: async () => ({ size: 1 }) };
+      beforeEach(() => { env.R2_PUBLIC_URL = r2; env.nsmusic_media = existe; });
+      afterEach(() => { delete env.R2_PUBLIC_URL; delete env.nsmusic_media; });
+
+      it('os 2 montados: vão as 4 músicas e os 2 vídeos', async () => {
+        pedidos = [comVideo(principal), comVideo(bonus)];
+        const job = await pedir('ord1');
+        expect(job.tracks).toHaveLength(4);
+        expect(job.videos).toEqual([
+          { url: `${r2}/videos/ord1/video_1798000000000.mp4`, label: 'Video 1 - Rosa' },
+          { url: `${r2}/videos/bon/video_1798000000000.mp4`, label: 'Video 2 - José' },
+        ]);
+        expect(ia.mock.calls[0][1]).toContain('vídeo: PRONTO');
+      });
+      it('só um montado: vai um', async () => {
+        pedidos = [comVideo(principal), bonus];
+        expect((await pedir('ord1')).videos).toEqual([expect.objectContaining({ label: 'Video - Rosa' })]);
+      });
+      it('não manda link de fora, arquivo que sumiu, webm nem vídeo de outro pedido', async () => {
+        const casos = [
+          { ...principal, videoUrl: 'https://golpe.com/videos/ord1/video_1798000000000.mp4' },
+          comVideo(principal, 'video_1798000000000.webm'),
+          { ...principal, videoUrl: `${r2}/videos/outro/video_1798000000000.mp4` },
+        ];
+        for (const p of casos) {
+          pausado = false; linhas.clear(); pedidos = [p];
+          expect((await pedir('ord1')).videos).toBeUndefined();
+        }
+        pausado = false; linhas.clear(); pedidos = [comVideo(principal)]; env.nsmusic_media = { head: async () => null };
+        expect((await pedir('ord1')).videos).toBeUndefined();
+      });
+      it('vídeo feito antes da música ser regravada não vai, e ela fica sabendo', async () => {
+        const audioHistory = [
+          { id: 'v1', taskId: 'v1', createdAt: new Date(1797000000000).toISOString(), audioFiles: ['https://cdn/velha.mp3'] },
+          { id: 'v2', taskId: 'v2', createdAt: new Date(1799000000000).toISOString(), audioFiles: principal.audioFiles },
+        ];
+        pedidos = [{ ...comVideo(principal), audioHistory }];
+        const job = await pedir('ord1');
+        expect(job.tracks).toHaveLength(2);
+        expect(job.videos).toBeUndefined();
+        expect(ia.mock.calls[0][1]).toContain('versão ANTIGA');
+      });
     });
     it('pediu pela bônus: também vão as 4', async () => {
       pedidos = [{ ...bonus, paymentStatus: 'PAGO' }, principal];

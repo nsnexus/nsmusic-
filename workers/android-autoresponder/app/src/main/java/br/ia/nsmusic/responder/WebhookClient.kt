@@ -1,5 +1,6 @@
 package br.ia.nsmusic.responder
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -15,6 +16,7 @@ data class WebhookAudioJob(
     val honoreeName: String,
     val phone: String,
     val tracks: List<AudioTrack>,
+    val videos: List<AudioTrack> = emptyList(), // vídeos com fotos já montados
 )
 
 /** Cliente que precisa do dono. `isNew` = acabou de ser passado; false = escreveu de novo enquanto espera. */
@@ -178,15 +180,7 @@ object WebhookClient {
 
     private fun parseAudioJob(obj: JSONObject?): WebhookAudioJob? {
         if (obj == null) return null
-        val tracksArr = obj.optJSONArray("tracks") ?: return null
-        val tracks = mutableListOf<AudioTrack>()
-        for (i in 0 until tracksArr.length()) {
-            val t = tracksArr.optJSONObject(i) ?: continue
-            val url = t.optString("url").trim()
-            if (url.startsWith("https://") || url.startsWith("http://")) {
-                tracks.add(AudioTrack(url = url, label = t.optString("label").trim()))
-            }
-        }
+        val tracks = parseFiles(obj.optJSONArray("tracks"))
         if (tracks.isEmpty()) return null
         return WebhookAudioJob(
             orderId = obj.optString("orderId").trim(),
@@ -194,6 +188,20 @@ object WebhookClient {
             honoreeName = obj.optString("honoreeName").trim(),
             phone = obj.optString("phone").trim(),
             tracks = tracks,
+            videos = parseFiles(obj.optJSONArray("videos")),
         )
+    }
+
+    private fun parseFiles(arr: JSONArray?): List<AudioTrack> {
+        if (arr == null) return emptyList()
+        val files = mutableListOf<AudioTrack>()
+        for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i) ?: continue
+            val url = t.optString("url").trim()
+            if (url.startsWith("https://") || url.startsWith("http://")) {
+                files.add(AudioTrack(url = url, label = t.optString("label").trim()))
+            }
+        }
+        return files
     }
 }

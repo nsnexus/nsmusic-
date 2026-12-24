@@ -32,6 +32,8 @@ import { opcoesDeAprovacao } from './segundoPlano.js';
 import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { estaGravando as gravandoVersaoNova } from './ajusteAtendente.js';
 import { anotarDuvida } from './personaConfig.js';
+import { jaTemVideoSalvo } from './acessoVideo.js';
+import { situacaoDoVideo } from './videoPronto.js';
 import { abrirLeva } from './rajadaMensagens.js';
 import { resolveCriarUrl } from './whatsapp.js';
 
@@ -378,6 +380,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   /**
    * Pacote de áudios para o app. Com principal e bônus prontas vão as 4 de uma vez, na mesma ordem e
    * numeração da página (1 e 2 = principal, 3 e 4 = bônus). `soEsta`: o cliente pediu só uma delas.
+   * `videos`: os vídeos já montados dessas canções, conferidos no nosso armazenamento.
    */
   const montarAudioJob = async (pedido, { soEsta = false } = {}) => {
     const outra = soEsta ? null : await outraCancao(pedido);
@@ -391,12 +394,21 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       return { url, label: nome ? `${nome} - Versão ${i + 1}` : `Versão ${i + 1}` };
     }));
     if (!tracks.length) return null;
+    const r2 = String(env?.R2_PUBLIC_URL || process.env.R2_PUBLIC_URL || '').trim();
+    const comVideo = (await Promise.all(cancoes.map(async (p) => (
+      situacaoDoVideo(p) === 'pronto' && await jaTemVideoSalvo(p, env?.nsmusic_media, r2) ? p : null
+    )))).filter(Boolean);
+    const videos = comVideo.map((p, i) => ({
+      url: String(p.videoUrl || p.extras?.videoUrl),
+      label: `Video${comVideo.length > 1 ? ` ${i + 1}` : ''}${nomeDe(p) ? ` - ${nomeDe(p)}` : ''}`,
+    }));
     return {
       orderId: pedido.id,
       orderNumber: pedido.orderNumber || '',
       honoreeName: [...new Set(cancoes.map(nomeDe).filter(Boolean))].join(' e '),
       phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
       tracks,
+      ...(videos.length ? { videos } : {}),
     };
   };
 

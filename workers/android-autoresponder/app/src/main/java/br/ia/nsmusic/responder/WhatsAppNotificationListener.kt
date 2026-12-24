@@ -31,6 +31,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         // "_v2": o Android não deixa tirar a bolinha de um canal que já existe.
         const val CHANNEL_HUMAN_ID = "ns_responder_humano_v2"
         private const val OLD_CHANNEL_HUMAN_ID = "ns_responder_humano"
+        const val EXTRA_AUTO_SHARE_VIDEO_ID = "auto_share_video_id"
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
 
         fun waitingNotificationId(waitingId: String): Int = ("espera:" + waitingId).hashCode()
@@ -177,6 +178,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             honoreeName = job.honoreeName,
             status = "baixando",
             trackUrls = urls,
+            videoUrls = job.videos.map { it.url },
         )
         notifyUi()
 
@@ -190,7 +192,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 }
                 ResponderStore.updateAudioQueueItem(this, itemId, "pronto", paths)
                 notifyUi()
-                showAudioReadyNotification(itemId, job, sender, paths.size)
+                showReadyNotification(itemId, job, sender, paths.size, isVideo = false)
             } catch (e: Exception) {
                 ResponderStore.updateAudioQueueItem(
                     this,
@@ -201,15 +203,35 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 )
                 notifyUi()
             }
+            if (job.videos.isNotEmpty()) downloadVideos(itemId, job, sender)
         }
     }
 
-    private fun showAudioReadyNotification(
+    /** Depois das músicas, para elas não esperarem o vídeo, que é bem maior. */
+    private fun downloadVideos(itemId: String, job: WebhookAudioJob, sender: String) {
+        try {
+            val paths = job.videos.mapIndexed { idx, v ->
+                AudioShareHelper.downloadVideo(this, v.url, v.label.ifBlank { "video_${idx + 1}" }).absolutePath
+            }
+            ResponderStore.updateQueueVideos(this, itemId, "pronto", paths)
+            notifyUi()
+            showReadyNotification(itemId, job, sender, paths.size, isVideo = true)
+        } catch (_: Exception) {
+            // O cartão mostra "Baixar e enviar" para tentar de novo.
+            ResponderStore.updateQueueVideos(this, itemId, "erro")
+            notifyUi()
+        }
+    }
+
+    private fun showReadyNotification(
         itemId: String,
         job: WebhookAudioJob,
         sender: String,
-        trackCount: Int
+        fileCount: Int,
+        isVideo: Boolean,
     ) {
+        // Um aviso para as músicas e outro para os vídeos: cada toque abre o envio do seu.
+        val notifId = (if (isVideo) "video:$itemId" else itemId).hashCode()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
@@ -222,16 +244,16 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_AUTO_SHARE_ID, itemId)
+            putExtra(if (isVideo) EXTRA_AUTO_SHARE_VIDEO_ID else EXTRA_AUTO_SHARE_ID, itemId)
         }
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val pendingIntent = PendingIntent.getActivity(this, itemId.hashCode(), openIntent, piFlags)
+        val pendingIntent = PendingIntent.getActivity(this, notifId, openIntent, piFlags)
 
         val nome = job.honoreeName.ifBlank { sender }
-        val text = "$nome · $trackCount faixa(s) já baixada(s). Toque para abrir no WhatsApp."
+        val text = "$nome · $fileCount ${if (isVideo) "vídeo(s)" else "faixa(s)"} no celular. Toque para abrir no WhatsApp."
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Música pronta p/ enviar")
+            .setContentTitle(if (isVideo) "Vídeo pronto p/ enviar" else "Música pronta p/ enviar")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -240,7 +262,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             .build()
 
         try {
-            nm.notify(itemId.hashCode(), notif)
+            nm.notify(notifId, notif)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS não concedida no Android 13+
         }

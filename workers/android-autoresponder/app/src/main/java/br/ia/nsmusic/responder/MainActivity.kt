@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.7"
+            text = "NS Responder v1.8"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
@@ -383,6 +383,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleAutoShareIntent(intent: Intent?) {
+        intent?.getStringExtra(WhatsAppNotificationListener.EXTRA_AUTO_SHARE_VIDEO_ID)?.let { videoId ->
+            intent.removeExtra(WhatsAppNotificationListener.EXTRA_AUTO_SHARE_VIDEO_ID)
+            ResponderStore.getAudioQueueItem(this, videoId)?.let { shareQueueVideos(it) }
+            return
+        }
         val shareId = intent?.getStringExtra(WhatsAppNotificationListener.EXTRA_AUTO_SHARE_ID) ?: return
         intent.removeExtra(WhatsAppNotificationListener.EXTRA_AUTO_SHARE_ID)
         val item = ResponderStore.getAudioQueueItem(this, shareId) ?: return
@@ -609,6 +614,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun shareQueueVideos(item: AudioQueueItem) {
+        val preferBusiness = onlyBusinessCheck.isChecked
+        val send = { files: List<File> ->
+            try {
+                AudioShareHelper.shareMultipleMp3ToWhatsApp(
+                    this, files, item.phoneDigits, preferBusiness, item.sender, mimeType = "video/mp4"
+                )
+            } catch (e: Exception) {
+                toast("Erro ao abrir WhatsApp: ${e.message}")
+            }
+        }
+        val existing = item.videoPaths.map { File(it) }.filter { it.exists() && it.length() > 0L }
+        if (existing.isNotEmpty() && existing.size == item.videoUrls.size) {
+            send(existing)
+            return
+        }
+        toast("Baixando ${item.videoUrls.size} vídeo(s)...")
+        ResponderStore.updateQueueVideos(this, item.id, "baixando")
+        renderQueue()
+        io.execute {
+            try {
+                val files = item.videoUrls.mapIndexed { idx, url ->
+                    AudioShareHelper.downloadVideo(this, url, "Video_${idx + 1}_${item.honoreeName}")
+                }
+                ResponderStore.updateQueueVideos(this, item.id, "pronto", files.map { it.absolutePath })
+                runOnUiThread {
+                    renderQueue()
+                    send(files)
+                }
+            } catch (e: Exception) {
+                ResponderStore.updateQueueVideos(this, item.id, "erro")
+                runOnUiThread {
+                    renderQueue()
+                    toast("Falha ao baixar o vídeo: ${e.message}")
+                }
+            }
+        }
+    }
+
     private fun updatePermissionStatus() {
         val granted = isNotificationListenerEnabled()
         listenerStatusText.text = if (granted) {
@@ -699,6 +743,23 @@ class MainActivity : AppCompatActivity() {
                     alpha = if (isEnabled) 1f else 0.65f
                 }
                 box.addView(sendBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+
+            if (item.videoUrls.isNotEmpty()) {
+                val n = item.videoUrls.size
+                val label = when (item.videoStatus) {
+                    "pronto" -> "Enviar $n vídeo(s) no WhatsApp"
+                    // Tocável mesmo baixando: se o Android matou o app no meio, é por aqui que recomeça.
+                    "baixando" -> "Baixando $n vídeo(s)..."
+                    else -> "Baixar e enviar $n vídeo(s)"
+                }
+                box.addView(spacer(6))
+                box.addView(actionButton(label, green, greenDark) {
+                    shareQueueVideos(item)
+                }.apply { alpha = if (item.videoStatus == "baixando") 0.65f else 1f }, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ))
