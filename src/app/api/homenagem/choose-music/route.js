@@ -56,10 +56,11 @@ export async function POST(req) {
     ];
 
     let urlFinal = '';
-    if (trackIndex !== null && !isNaN(trackIndex) && trackIndex >= 0 && trackIndex < faixasValidas.length) {
-      urlFinal = faixasValidas[trackIndex];
-    } else if (audioUrl && faixasValidas.includes(audioUrl)) {
+    // O link exato manda: a posição pode contar diferente aqui (audioUrl + audioFiles) e na página.
+    if (audioUrl && faixasValidas.includes(audioUrl)) {
       urlFinal = audioUrl;
+    } else if (trackIndex !== null && !isNaN(trackIndex) && trackIndex >= 0 && trackIndex < faixasValidas.length) {
+      urlFinal = faixasValidas[trackIndex];
     } else if (audioUrl) {
       const matching = faixasValidas.find((f) => f.includes(audioUrl) || audioUrl.includes(f));
       if (matching) {

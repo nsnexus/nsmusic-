@@ -1474,7 +1474,28 @@ function EntregaContent() {
   });
   const selectedGiftVersion = selectedGiftTrackIndex >= 0 ? selectedGiftTrackIndex + 1 : 1;
 
-  const escolherMusicaHomenagem = async (url, trackIndex = 0) => {
+  // `pedidoAlvo`: a música bônus é outro pedido, dentro de `relatedOrder`. Sem isso, escolher a
+  // "Música 4" gravava no principal e o seletor voltava para a 3 (24/12/2026).
+  const escolherMusicaHomenagem = async (url, trackIndex = 0, pedidoAlvo = null) => {
+    if (pedidoAlvo && order?.relatedOrder?.id === pedidoAlvo && order?.id !== pedidoAlvo) {
+      try {
+        const res = await fetch('/api/homenagem/choose-music', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: pedidoAlvo, audioUrl: url, trackIndex }),
+        });
+        if (!res.ok) return false;
+        const json = await res.json().catch(() => ({}));
+        setOrder((prev) => (prev?.relatedOrder?.id === pedidoAlvo
+          ? { ...prev, relatedOrder: { ...prev.relatedOrder, homenagemMusicaUrl: json?.homenagemMusicaUrl || url, homenagemTrackIndex: json?.trackIndex ?? trackIndex } }
+          : prev));
+        return true;
+      } catch (e) {
+        console.warn('[entrega] Falha ao salvar a versão da música bônus:', e?.message);
+        return false;
+      }
+    }
+    let salvou = false;
     setMusicaHomenagem(url);
     setSalvandoMusicaHomenagem(true);
     try {
@@ -1491,7 +1512,8 @@ function EntregaContent() {
         const json = await res.json().catch(() => ({}));
         const finalUrl = json?.homenagemMusicaUrl || url;
         setMusicaHomenagem(finalUrl);
-        setOrder((prev) => (prev ? { ...prev, homenagemMusicaUrl: finalUrl } : prev));
+        setOrder((prev) => (prev ? { ...prev, homenagemMusicaUrl: finalUrl, homenagemTrackIndex: json?.trackIndex ?? trackIndex } : prev));
+        salvou = true;
       } else {
         const errJson = await res.json().catch(() => ({}));
         console.warn('[entrega] Falha ao salvar a música da página de presente:', errJson?.error || res.status);
@@ -1502,6 +1524,7 @@ function EntregaContent() {
       setMusicaHomenagem(order?.homenagemMusicaUrl || '');
     }
     setSalvandoMusicaHomenagem(false);
+    return salvou;
   };
 
   const irParaPagamento = () => {
