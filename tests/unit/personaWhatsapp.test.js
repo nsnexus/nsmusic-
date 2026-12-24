@@ -140,6 +140,41 @@ describe('ligação com o app', () => {
     expect(pausado).toBe(true);
   });
 
+  describe('principal e bônus juntas', () => {
+    const principal = { ...pedido, honoreeName: 'Rosa', audioFiles: ['https://cdn/1.mp3', 'https://cdn/2.mp3'], segundaGeracaoOrderId: 'bon' };
+    const bonus = { ...pedido, id: 'bon', honoreeName: 'José', paymentStatus: 'AGUARDANDO_PAGAMENTO', isSecondGeneration: true, parentOrderId: 'ord1', audioFiles: ['https://cdn/3.mp3', 'https://cdn/4.mp3'] };
+    const pedir = async (id, args = {}) => {
+      ia.mockResolvedValue(falar('Já te mando!', { acao: { nome: 'mandar_musicas', args }, pedido: id }));
+      return (await rapido('me manda as músicas')).audioJob;
+    };
+
+    it('as duas prontas: vão as 4, na ordem da página', async () => {
+      pedidos = [principal, bonus];
+      const job = await pedir('ord1');
+      expect(job.tracks.map((t) => t.url)).toEqual([1, 2, 3, 4].map((n) => `https://cdn/${n}.mp3`));
+      expect(job.tracks.map((t) => t.label)).toEqual(['Musica 1 - Rosa', 'Musica 2 - Rosa', 'Musica 3 - José', 'Musica 4 - José']);
+      expect(job.honoreeName).toBe('Rosa e José');
+    });
+    it('pediu pela bônus: também vão as 4', async () => {
+      pedidos = [{ ...bonus, paymentStatus: 'PAGO' }, principal];
+      expect((await pedir('bon')).tracks.map((t) => t.url)[0]).toBe('https://cdn/1.mp3');
+    });
+    it('só vai a pronta quando a outra está gravando, sem áudio, ou o cliente quer uma', async () => {
+      pedidos = [principal, { ...bonus, gerandoNovaVersao: true }];
+      expect((await pedir('ord1')).tracks).toHaveLength(2);
+      pausado = false; linhas.clear();
+      pedidos = [principal, { ...bonus, audioFiles: [] }];
+      expect((await pedir('ord1')).tracks).toHaveLength(2);
+      pausado = false; linhas.clear();
+      pedidos = [principal, bonus];
+      expect((await pedir('ord1', { so_esta: true })).tracks).toHaveLength(2);
+    });
+    it('outro pedido do cliente que não é a bônus fica de fora', async () => {
+      pedidos = [{ ...principal, segundaGeracaoOrderId: null }, { ...pedido, id: 'outro', audioFiles: ['https://cdn/9.mp3'] }];
+      expect((await pedir('ord1')).tracks).toHaveLength(2);
+    });
+  });
+
   it('letra vai logo depois da fala dela', async () => {
     ia.mockResolvedValue(falar('Claro, olha ela aqui:', { acao: { nome: 'mandar_letra' } }));
     expect((await rapido('me manda a letra')).replies).toHaveLength(2);

@@ -8,6 +8,7 @@
 import { tentarAtenderSuporte, classificarIntencao } from './agentSuporte.js';
 import { montarLinksDaMusica } from './agentTools.js';
 import { findOrderByIdOrNumber, findOrdersByPhone } from './orderLookup.js';
+import { bonusVinculadoId, pedidoEhBonus } from './bonusAutomatico.js';
 import {
   referenciaDePedido,
   acharPedidoInformado,
@@ -29,6 +30,7 @@ import { acrescentarAoHistorico as acrescentar, humanizarResposta } from './huma
 import { conversar, temIA, LETRA_ENVIADA } from './personaWhatsapp.js';
 import { opcoesDeAprovacao } from './segundoPlano.js';
 import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
+import { estaGravando as gravandoVersaoNova } from './ajusteAtendente.js';
 import { anotarDuvida } from './personaConfig.js';
 import { abrirLeva } from './rajadaMensagens.js';
 import { resolveCriarUrl } from './whatsapp.js';
@@ -354,18 +356,47 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     return `${oi} Achei seu pedido${ref ? ref : ''}. Me conta como posso te ajudar!`;
   };
 
-  const montarAudioJob = (pedido) => {
-    const nome = String(pedido.honoreeName || '').trim();
-    const faixas = (Array.isArray(pedido.audioFiles) && pedido.audioFiles.length ? pedido.audioFiles : [pedido.audioUrl])
-      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
-      .slice(0, 4);
-    if (!faixas.length) return null;
+  const faixasDe = (pedido) => (Array.isArray(pedido?.audioFiles) && pedido.audioFiles.length ? pedido.audioFiles : [pedido?.audioUrl])
+    .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+    .map((u) => u.trim())
+    .slice(0, 2);
+
+  /** A outra canção do cliente: a bônus deste pedido, ou o principal desta bônus. Só se der para mandar. */
+  const outraCancao = async (pedido) => {
+    const pai = pedido.parentOrderId || pedido.extras?.parentOrderId;
+    const conhecidos = await pedidosDoCliente().catch(() => []);
+    const id = pai || bonusVinculadoId(pedido);
+    const outro = (id && (conhecidos.find((p) => p.id === id) || await findOrderByIdOrNumber(id, env).catch(() => null)))
+      || (!pai && conhecidos.find((p) => (p.parentOrderId || p.extras?.parentOrderId) === pedido.id))
+      || null;
+    if (!outro || outro.id === pedido.id || outro.deletedAt || gravandoVersaoNova(outro) || !faixasDe(outro).length) return null;
+    // A bônus é grátis para quem pagou a principal, mesmo sem o status copiado nela.
+    const liberada = pedidoPago(outro) || (!pai && pedidoPago(pedido) && pedidoEhBonus(outro));
+    return liberada ? outro : null;
+  };
+
+  /**
+   * Pacote de áudios para o app. Com principal e bônus prontas vão as 4 de uma vez, na mesma ordem e
+   * numeração da página (1 e 2 = principal, 3 e 4 = bônus). `soEsta`: o cliente pediu só uma delas.
+   */
+  const montarAudioJob = async (pedido, { soEsta = false } = {}) => {
+    const outra = soEsta ? null : await outraCancao(pedido);
+    const ehBonus = Boolean(pedido.parentOrderId || pedido.extras?.parentOrderId);
+    const cancoes = !outra ? [pedido] : ehBonus ? [outra, pedido] : [pedido, outra];
+    const nomeDe = (p) => String(p.honoreeName || '').trim();
+    const tracks = cancoes.flatMap((p, c) => faixasDe(p).map((url, i) => {
+      const nome = nomeDe(p);
+      // Número na frente: o app corta o nome do arquivo, e com nome comprido o número sumia.
+      if (outra) return { url, label: `Musica ${c * 2 + i + 1}${nome ? ` - ${nome}` : ''}` };
+      return { url, label: nome ? `${nome} - Versão ${i + 1}` : `Versão ${i + 1}` };
+    }));
+    if (!tracks.length) return null;
     return {
       orderId: pedido.id,
       orderNumber: pedido.orderNumber || '',
-      honoreeName: nome,
+      honoreeName: [...new Set(cancoes.map(nomeDe).filter(Boolean))].join(' e '),
       phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
-      tracks: faixas.map((url, idx) => ({ url: url.trim(), label: nome ? `${nome} - Versão ${idx + 1}` : `Versão ${idx + 1}` })),
+      tracks,
     };
   };
 
@@ -430,7 +461,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     if (!links.temMusica) return responder(`Achei seu pedido! A música ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta ela aparece aqui:\n${links.linkEntrega}`, base);
     if (!pedidoPago(pedido)) return responder(`Sua música está pronta! 🎧 Ouve a prévia aqui:\n${links.linkEntrega}\n\nO download completo libera assim que o pagamento cair. Se você já pagou, me responde *4*.`, base);
     const nomeHomenageado = String(pedido.honoreeName || '').trim();
-    const audioJob = montarAudioJob(pedido);
+    const audioJob = await montarAudioJob(pedido);
     return passarParaGente(
       `Achei seu pedido${nomeHomenageado ? `, a música de ${nomeHomenageado}` : ''}! 🎶 Já vou te mandar suas músicas por aqui, só um instantinho.`,
       base,
@@ -504,7 +535,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       return responder(`${r.resposta}\n\n${convite}`, { ...extra, agradeceuEm: new Date().toISOString() });
     }
     if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra, null, r.motivo || r.duvida || `Ele disse: ${mensagens.join(' / ').slice(0, 140)}`, r.pedido);
-    if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: montarAudioJob(r.pedido) });
+    if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: await montarAudioJob(r.pedido, { soEsta: r.soEsta }) });
     const saida = await responder(r.resposta, { ...extra, ...(r.acao === 'mandar_letra' ? { anotar: ` ${LETRA_ENVIADA}` } : {}) });
     if (r.letraNova) saida.replies.push({ message: r.letraNova.slice(0, 3500) });
     if (r.acao === 'mandar_letra') saida.replies.push({ message: String(r.pedido.lyrics).trim().slice(0, 3500) });

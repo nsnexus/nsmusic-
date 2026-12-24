@@ -124,7 +124,7 @@ Consultas (o resultado volta para você ANTES de falar com o cliente; deixe "res
 - voltar_versao {"qual":"original" ou "anterior" ou o número} : põe de volta uma versão já gravada.
 - gravar_ajuste {} : manda gravar a PROPOSTA ESPERANDO O OK.
 Finais (vão junto com a sua "resposta"):
-- mandar_musicas {} : só pedido PAGO e pronto; os áudios vão nesta conversa em instantes. Prefira isto a mandar link de download.
+- mandar_musicas {} : se o cliente tem a principal E a bônus prontas, vão as 4 músicas de uma vez (diga isso, com o nome das duas). Se só uma está pronta, vão as 2 dela: conte que a outra ainda está gravando ou não foi criada. Pediu só uma das canções? {"so_esta": true}. Só pedido PAGO e pronto; os áudios vão nesta conversa em instantes. Prefira isto a mandar link de download.
 - mandar_letra {} : a letra completa vai logo abaixo da sua mensagem.
 - chamar_equipe {} : uma pessoa assume esta conversa. Reembolso, cobrança em dobro, reclamação séria, pedido de falar com gente, ou algo que você não resolve.
 - (Agradeceu depois de você resolver? É despedida, nunca repita o que já mandou.)
@@ -474,6 +474,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),
       duvida: String(saida?.duvida || '').trim().slice(0, 300),
+      soEsta: args.so_esta === true,
       motivo: String(saida?.motivo || '').trim().slice(0, 200),
       proposta,
       gravou: Boolean(gravou || voltou || titulo),
