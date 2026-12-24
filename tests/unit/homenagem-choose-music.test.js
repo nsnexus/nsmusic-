@@ -76,6 +76,22 @@ describe('POST /api/homenagem/choose-music', () => {
     expect(mockUpdates['order-1'].homenagemMusicaUrl).toBe('https://cdn.example.com/audio2.mp3');
   });
 
+  it('musica bonus: salva no pedido bonus, sem tocar no principal; o link vale mais que a posicao', async () => {
+    mockOrders.bonus = {
+      id: 'bonus', isSecondGeneration: true, parentOrderId: 'order-1',
+      audioUrl: 'https://cdn.example.com/arquivo.mp3',
+      audioFiles: ['https://cdn.example.com/m3.mp3', 'https://cdn.example.com/m4.mp3']
+    };
+    const res = await POST(new Request('http://localhost/api/homenagem/choose-music', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: 'bonus', audioUrl: 'https://cdn.example.com/m4.mp3', trackIndex: 1 })
+    }));
+    expect((await res.json()).homenagemMusicaUrl).toBe('https://cdn.example.com/m4.mp3');
+    expect(mockUpdates.bonus.homenagemMusicaUrl).toBe('https://cdn.example.com/m4.mp3');
+    expect(mockUpdates['order-1']).toBeUndefined();
+  });
+
   it('rejeita pedido nao pago com 403', async () => {
     const req = new Request('http://localhost/api/homenagem/choose-music', {
       method: 'POST',

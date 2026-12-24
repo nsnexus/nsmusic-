@@ -8,6 +8,13 @@ import { isInAppBrowser, isIOS, isAndroid, getChromeIntentUrl } from '@/lib/inAp
 import CustomAudioPlayer from './CustomAudioPlayer';
 import LetraPdfBotao from './LetraPdfBotao';
 
+// Mesma faixa, mesmo que o link gravado tenha mudado de endereço (cópia arquivada).
+function faixaDoPresente(order) {
+  const i = (order?.audioFiles || []).indexOf(order?.homenagemMusicaUrl);
+  if (i >= 0) return i;
+  return !order?.homenagemMusicaUrl && order?.homenagemTrackIndex === 1 ? 1 : 0;
+}
+
 export default function SongCard({
   order,
   orderId,
@@ -25,6 +32,8 @@ export default function SongCard({
 }) {
   const [version, setVersion] = useState(0);
   const [audioError, setAudioError] = useState(false);
+  const [trocandoFaixa, setTrocandoFaixa] = useState(null); // índice sendo salvo
+  const [erroFaixa, setErroFaixa] = useState('');
   const [message, setMessage] = useState('');
   const [reload, setReload] = useState(0);
   const [inApp, setInApp] = useState(false);
@@ -297,12 +306,23 @@ export default function SongCard({
           <label className="nx-field">
             <span>Escolha a versão</span>
             <select
-              value={order?.homenagemMusicaUrl === order?.audioFiles?.[1] ? '1' : '0'}
-              onChange={event => onChooseGiftTrack(order?.audioFiles?.[Number(event.target.value)] || order?.audioUrl, Number(event.target.value))}
+              value={String(trocandoFaixa ?? faixaDoPresente(order))}
+              disabled={trocandoFaixa !== null}
+              onChange={async (event) => {
+                const indice = Number(event.target.value);
+                setErroFaixa('');
+                setTrocandoFaixa(indice);
+                // O pedido deste cartão pode ser o da música bônus: a escolha é dele, não do principal.
+                const ok = await onChooseGiftTrack(order?.audioFiles?.[indice] || order?.audioUrl, indice, order?.id || orderId);
+                setTrocandoFaixa(null);
+                if (!ok) setErroFaixa('Não deu para trocar agora. Tente de novo.');
+              }}
             >
               <option value="0">Música {1 + trackOffset}</option>
               <option value="1">Música {2 + trackOffset}</option>
             </select>
+            {trocandoFaixa !== null && <span role="status">Salvando...</span>}
+            {erroFaixa && <span className="nx-message nx-error" role="alert">{erroFaixa}</span>}
           </label>
         </details>
       )}
