@@ -28,7 +28,9 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     companion object {
         const val CHANNEL_ID = "ns_responder_audio"
         const val EXTRA_AUTO_SHARE_ID = "auto_share_id"
-        const val CHANNEL_HUMAN_ID = "ns_responder_humano"
+        // "_v2": o Android não deixa tirar a bolinha de um canal que já existe.
+        const val CHANNEL_HUMAN_ID = "ns_responder_humano_v2"
+        private const val OLD_CHANNEL_HUMAN_ID = "ns_responder_humano"
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
 
         fun waitingNotificationId(waitingId: String): Int = ("espera:" + waitingId).hashCode()
@@ -121,6 +123,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 if (handoff != null) {
                     val (client, entered) = ResponderStore.upsertWaiting(this, sender, message, handoff)
                     showWaitingNotification(client, alert = entered || handoff.isNew)
+                    WaitingBadge.update(this)
                 }
 
                 if (result.replies.isEmpty()) {
@@ -243,16 +246,23 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         }
     }
 
+    /** Depois de reiniciar o celular as notificações somem: repõe a bolinha de quem ainda espera. */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        WaitingBadge.update(this)
+    }
+
     /** Avisa que um cliente precisa do dono. Tocar abre a conversa no WhatsApp. */
     private fun showWaitingNotification(client: WaitingClient, alert: Boolean) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.deleteNotificationChannel(OLD_CHANNEL_HUMAN_ID)
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_HUMAN_ID,
                     "Clientes que precisam de você",
                     NotificationManager.IMPORTANCE_HIGH
-                )
+                ).apply { setShowBadge(false) } // quem conta na bolinha é o WaitingBadge
             )
         }
         val notifId = waitingNotificationId(client.id)
@@ -278,6 +288,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             .setContentIntent(pendingIntent)
             .build()
         try {
+            WaitingBadge.setXiaomiCount(notif, 0)
             nm.notify(notifId, notif)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS não concedida: o cartão continua na tela do app

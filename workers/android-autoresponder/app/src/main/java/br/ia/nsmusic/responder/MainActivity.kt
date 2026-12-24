@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.6"
+            text = "NS Responder v1.7"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
@@ -410,6 +410,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderWaiting() {
         val items = ResponderStore.getWaiting(this)
+        WaitingBadge.update(this)
         waitingTitleText.text = "Precisam de você (${items.size})"
         waitingTitleText.setTextColor(if (items.isEmpty()) textPrimary else amber)
         waitingContainer.removeAllViews()
