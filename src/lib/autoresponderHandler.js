@@ -195,6 +195,43 @@ export async function situacaoDoAjuste(pedidos, env, agora = Date.now()) {
   return { situacao: agora - Date.parse(ajuste.refeitoEm || ajuste.pagoEm || '') < GRAVACAO_MS ? 'gravando' : 'parado', pedido };
 }
 
+/**
+ * O dono tocou em "Resolvido" no app: a conversa volta para a atendente.
+ * @returns {Promise<{ok: boolean}>}
+ */
+export async function devolverParaAtendente(body, env = {}) {
+  const { sender, telefone } = lerPayloadAutoResponder(body);
+  const supabase = getSupabaseEdge(env);
+  if (!sender || !supabase) return { ok: false };
+  const chave = chaveConversa(telefone, sender);
+  // Lê direto: com o banco fora, `lerConversa` devolveria vazio e gravar por cima apagaria o histórico.
+  const { data, error } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
+  if (error) return { ok: false };
+  if (telefone) await resumeAgentForPhone(telefone, env);
+  if (data?.valor) {
+    const { pausadoEm: _p, atendimento: _a, ...resto } = data.valor;
+    await gravarConversa(supabase, chave, resto);
+  }
+  return { ok: true };
+}
+
+/** Cliente escreveu com a conversa na mão do dono: o app atualiza (ou recria) o cartão dele. */
+function avisoDeEspera(conversa, telefone, message) {
+  if (ehSoConfirmacao(message) || tipoDeMidia(message) === 'figurinha') return { replies: [] };
+  const a = conversa?.atendimento || {};
+  return {
+    replies: [],
+    atendimento: {
+      novo: false,
+      motivo: a.motivo || 'Escreveu de novo, e a atendente está quieta nesta conversa',
+      cliente: a.cliente || '',
+      homenageado: a.homenageado || '',
+      pedido: a.pedido || '',
+      telefone: telefone || '',
+    },
+  };
+}
+
 export async function processarAutoResponder(body, env = {}) {
   const { sender, telefone, message, isGroup, isTestMessage } = lerPayloadAutoResponder(body);
   if (isGroup || !message || ehReacao(message)) return { replies: [] };
@@ -215,7 +252,7 @@ export async function processarAutoResponder(body, env = {}) {
       lerConversa(supabase, chave),
       telefone ? isAgentPausedForPhone(telefone, env) : false,
     ]);
-    if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return { replies: [] };
+    if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return avisoDeEspera(antes, telefone, message);
     if (ehRepetida(message, antes.historico)) return { replies: [] };
   }
   const leva = imediata ? await abrirLeva(null, chave, message) : await abrirLeva(supabase, chave, message);
@@ -261,7 +298,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       });
       return { replies: [{ message: msgDespedida }] };
     } else {
-      return { replies: [] };
+      return ehAgradecimento(message) ? { replies: [] } : avisoDeEspera(conversa, telefone, message);
     }
   }
 
@@ -277,9 +314,20 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     });
     return { replies: [{ message: texto }], ...(respostaExtra || {}) };
   };
-  const passarParaGente = async (texto, extra = {}, respostaExtra = null) => {
+  /** `motivo`: uma linha para o DONO ler no app. Com `audioJob`, o app já tem a fila de músicas. */
+  const passarParaGente = async (texto, extra = {}, respostaExtra = null, motivo = '', pedidoDaVez = null) => {
     if (telefone) await pauseAgentForPhone(telefone, env);
-    return responder(texto, { ...extra, pausadoEm: new Date().toISOString() }, respostaExtra);
+    const pausa = { ...extra, pausadoEm: new Date().toISOString() };
+    if (respostaExtra?.audioJob) return responder(texto, { ...pausa, atendimento: null }, respostaExtra);
+    const pedido = pedidoDaVez || (await pedidosDoCliente().catch(() => []))[0] || null;
+    const atendimento = {
+      motivo: String(motivo || 'Precisa de uma pessoa').trim().slice(0, 200),
+      cliente: String(pedido?.customerName || '').trim().slice(0, 80),
+      homenageado: String(pedido?.honoreeName || '').trim().slice(0, 80),
+      pedido: pedido?.orderNumber || '',
+      telefone: telefone || '',
+    };
+    return responder(texto, { ...pausa, atendimento }, { ...(respostaExtra || {}), atendimento: { novo: true, ...atendimento } });
   };
 
   const responderHumano = async (objetivo, fallback, fatos = '', extra = {}, respostaExtra = null) => {
@@ -336,7 +384,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       return responder(`Que legal! 🎶 Você cria a sua música rapidinho por aqui: ${resolveCriarUrl()}\n\nÉ só contar a história, escolher o estilo e em uns 3 minutinhos ela fica pronta.`);
     }
     if (opcao === 'atendente') {
-      return passarParaGente('Certo! 🙏 Já escreve aqui o que você precisa, que uma pessoa da equipe te responde nesta conversa.');
+      return passarParaGente('Certo! 🙏 Já escreve aqui o que você precisa, que uma pessoa da equipe te responde nesta conversa.', {}, null, 'Pediu para falar com uma pessoa');
     }
     const pedidos = await pedidosDoCliente();
     const pedido = pedidos[0] || null;
@@ -345,7 +393,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     }
     if (!pedido) {
       const tentativas = Number(conversa.tentativasPedido) || 0;
-      if (tentativas >= 2) return passarParaGente('Ainda não consegui achar seu pedido. 😕 Vou deixar uma pessoa da equipe te ajudar por aqui, tá? 🙏', { tentativasPedido: 0 });
+      if (tentativas >= 2) return passarParaGente('Ainda não consegui achar seu pedido. 😕 Vou deixar uma pessoa da equipe te ajudar por aqui, tá? 🙏', { tentativasPedido: 0 }, null, 'Não achei o pedido dele');
       return responder(
         tentativas === 0
           ? 'Não achei seu pedido por este contato. 🤔 Me manda o *código do pedido* (começa com NS-) ou o *número de WhatsApp* que você usou no site, que eu procuro aqui.'
@@ -370,7 +418,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       if (s.situacao === 'nenhum') {
         return responder(`Não achei nenhum ajuste pago no seu pedido. 🤔 Se você já pagou, me manda o *comprovante* aqui. Se ainda não pediu, é por aqui:\n${linkSuporte(alvo)}`, { ...extra, aguardando: 'comprovante_ajuste' });
       }
-      return passarParaGente('Vi aqui que seu ajuste foi pago e a versão nova não saiu como devia. 😕 Já vou passar pra equipe resolver e te respondem por aqui mesmo. 🙏', extra);
+      return passarParaGente('Vi aqui que seu ajuste foi pago e a versão nova não saiu como devia. 😕 Já vou passar pra equipe resolver e te respondem por aqui mesmo. 🙏', extra, null, 'Pagou o ajuste e a versão nova não saiu', pedido);
     }
 
     // 'musicas': quem manda é o dono (decisão de 22/12/2026).
@@ -419,7 +467,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       if (r.motivo !== 'sem_resposta_valida' && Date.now() - comecou < 12000) return undefined;
       if (await chegouOutra()) return null;
       if (Number(conversa.enroladas) >= 1) {
-        return passarParaGente('Deixa eu chamar uma pessoa da equipe pra ver isso direitinho com você, tá? 🙏 Te respondem aqui mesmo.', { enroladas: 0 });
+        return passarParaGente('Deixa eu chamar uma pessoa da equipe pra ver isso direitinho com você, tá? 🙏 Te respondem aqui mesmo.', { enroladas: 0 }, null, `Não consegui entender. Ele disse: ${mensagens.join(' / ').slice(0, 140)}`);
       }
       return responder('Me embolei aqui, desculpa! 😅 Me conta de novo, em uma frase, o que você quer que eu faça na música?', { enroladas: 1 });
     }
@@ -443,7 +491,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       const convite = respostaAgradecimento('', '', r.pedido).split('\n\n').slice(1).join('\n\n');
       return responder(`${r.resposta}\n\n${convite}`, { ...extra, agradeceuEm: new Date().toISOString() });
     }
-    if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra);
+    if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra, null, r.motivo || r.duvida || `Ele disse: ${mensagens.join(' / ').slice(0, 140)}`, r.pedido);
     if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: montarAudioJob(r.pedido) });
     const saida = await responder(r.resposta, { ...extra, ...(r.acao === 'mandar_letra' ? { anotar: ` ${LETRA_ENVIADA}` } : {}) });
     if (r.letraNova) saida.replies.push({ message: r.letraNova.slice(0, 3500) });
@@ -456,7 +504,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   const temArquivo = tipos.includes('arquivo');
   if (temArquivo && String(conversa.aguardando || '').startsWith('comprovante')) {
     // O arquivo não chega ao servidor: só quem está com o celular consegue ver. Nada é liberado aqui.
-    return passarParaGente('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.');
+    return passarParaGente('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.', {}, null, 'Mandou o comprovante do Pix: conferir e liberar');
   }
   if (tipos.some(Boolean)) {
     const r = await personaResponde(textos.map((t, i) => MIDIA_EM_PALAVRAS[tipos[i]] || t));
@@ -558,7 +606,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
 
   if (AJUSTE_PARADO.test(texto) || AJUSTE_PAGO.test(texto)) return executar('ajuste_parado');
   if (esperando === 'ajuste_faltou') {
-    return passarParaGente('Entendi! 🙏 Vou passar isso pra equipe e te respondem por aqui mesmo.');
+    return passarParaGente('Entendi! 🙏 Vou passar isso pra equipe e te respondem por aqui mesmo.', {}, null, `Ele disse: ${message.slice(0, 140)}`);
   }
 
   // Escreveu com as próprias palavras: a IA entende e leva para a mesma opção do menu.
@@ -573,7 +621,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     if (suporte.atendido) {
       if (suporte.opcao) return executar(suporte.opcao);
       if (suporte.entregarHumano) {
-        return passarParaGente('Isso eu vou passar pra uma pessoa da nossa equipe resolver com você. 🙏 Já já te respondem aqui mesmo.');
+        return passarParaGente('Isso eu vou passar pra uma pessoa da nossa equipe resolver com você. 🙏 Já já te respondem aqui mesmo.', {}, null, `Ele disse: ${message.slice(0, 140)}`);
       }
       if (suporte.generico) {
         if (recente(conversa.genericoEm, VALIDADE_ESPERA_MS)) return { replies: [] };
@@ -596,7 +644,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   }[numero && OPCOES[numero] === 'paguei' ? 'PAGUEI_NAO_LIBEROU' : intencao];
   if (porIntencao) return executar(porIntencao);
   if (recente(conversa.menuEm, VALIDADE_ESPERA_MS)) {
-    return passarParaGente('Vou deixar uma pessoa da nossa equipe te responder por aqui, tá? 🙏');
+    return passarParaGente('Vou deixar uma pessoa da nossa equipe te responder por aqui, tá? 🙏', {}, null, `Ele disse: ${message.slice(0, 140)}`);
   }
   return responderHumano(
     'Cumprimente de forma natural e diga que não achou o pedido por este contato ainda; peça o código do pedido (NS-) ou o WhatsApp usado na compra para ajudar. Sem menu numerado.',

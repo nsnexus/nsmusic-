@@ -133,8 +133,10 @@ Finais (vão junto com a sua "resposta"):
 Com vários pedidos, diga em "pedido" o id daquele de que se está falando; se não der para saber, pergunte pelo nome do homenageado.
 Em "nota", guarde em até 200 letras o que ajuda da próxima vez (o que ele quer, o que ficou combinado). Mantenha o que ainda vale da nota atual.
 
+Com chamar_equipe, escreva em "motivo" uma linha para o DONO saber o que fazer ("quer reembolso: pagou 2 vezes", "nome sai com a pronúncia errada"). O cliente não vê.
+
 Responda SEMPRE só com este JSON:
-{"resposta": "", "acao": null ou {"nome": "...", "args": {}}, "pedido": "id ou vazio", "nota": "", "duvida": ""}`;
+{"resposta": "", "acao": null ou {"nome": "...", "args": {}}, "pedido": "id ou vazio", "nota": "", "duvida": "", "motivo": ""}`;
 }
 
 function descreverGravacao(p, temMusica) {
@@ -471,6 +473,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),
       duvida: String(saida?.duvida || '').trim().slice(0, 300),
+      motivo: String(saida?.motivo || '').trim().slice(0, 200),
       proposta,
       gravou: Boolean(gravou || voltou || titulo),
       letraNova: nova && proposta?.tipo === 'letra' ? letraSemMarcas(proposta.letra) : '',

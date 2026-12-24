@@ -40,6 +40,19 @@ data class AudioQueueItem(
     val trackUrls: List<String>,
 )
 
+data class WaitingClient(
+    val id: String,
+    val sender: String,
+    val phoneDigits: String,
+    val customerName: String,
+    val honoreeName: String,
+    val orderCode: String,
+    val reason: String,
+    val lastMessage: String,
+    val sinceMs: Long,
+    val newMessages: Int, // quantas mandou depois de ser passado para o dono
+)
+
 data class MutedContact(
     val id: String,
     val label: String,
@@ -53,6 +66,8 @@ object ResponderStore {
     private const val KEY_LOGS = "activity_logs"
     private const val KEY_AUDIO_QUEUE = "audio_queue"
     private const val KEY_MUTED_CONTACTS = "muted_contacts"
+    private const val KEY_WAITING = "waiting_clients"
+    private const val MAX_WAITING = 60
     private const val MAX_LOGS = 40
     private const val MAX_QUEUE = 50
     private const val MAX_MUTED = 200
@@ -312,6 +327,97 @@ object ResponderStore {
             .edit()
             .putString(KEY_AUDIO_QUEUE, "[]")
             .apply()
+    }
+
+    fun waitingId(sender: String): String {
+        val tail = normalizePhoneTail(sender)
+        return if (tail.isNotEmpty()) "tel:$tail" else "nome:${sender.trim().lowercase(Locale.ROOT)}"
+    }
+
+    @Synchronized
+    fun getWaiting(context: Context): List<WaitingClient> {
+        val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(prefs.getString(KEY_WAITING, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val list = mutableListOf<WaitingClient>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            list.add(
+                WaitingClient(
+                    id = o.optString("id"),
+                    sender = o.optString("sender"),
+                    phoneDigits = o.optString("phoneDigits"),
+                    customerName = o.optString("customerName"),
+                    honoreeName = o.optString("honoreeName"),
+                    orderCode = o.optString("orderCode"),
+                    reason = o.optString("reason"),
+                    lastMessage = o.optString("lastMessage"),
+                    sinceMs = o.optLong("sinceMs"),
+                    newMessages = o.optInt("newMessages"),
+                )
+            )
+        }
+        return list.sortedBy { it.sinceMs } // quem espera há mais tempo em cima
+    }
+
+    private fun saveWaiting(context: Context, list: List<WaitingClient>) {
+        val arr = JSONArray()
+        list.takeLast(MAX_WAITING).forEach { w ->
+            arr.put(
+                JSONObject()
+                    .put("id", w.id)
+                    .put("sender", w.sender)
+                    .put("phoneDigits", w.phoneDigits)
+                    .put("customerName", w.customerName)
+                    .put("honoreeName", w.honoreeName)
+                    .put("orderCode", w.orderCode)
+                    .put("reason", w.reason)
+                    .put("lastMessage", w.lastMessage)
+                    .put("sinceMs", w.sinceMs)
+                    .put("newMessages", w.newMessages)
+            )
+        }
+        context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_WAITING, arr.toString())
+            .apply()
+    }
+
+    /** Põe (ou atualiza) o cliente na lista. Devolve o cartão e se ele acabou de entrar nela. */
+    @Synchronized
+    fun upsertWaiting(
+        context: Context,
+        sender: String,
+        message: String,
+        handoff: WebhookHandoff,
+    ): Pair<WaitingClient, Boolean> {
+        val list = getWaiting(context).toMutableList()
+        val id = waitingId(sender)
+        val old = list.firstOrNull { it.id == id }
+        val item = WaitingClient(
+            id = id,
+            sender = sender,
+            phoneDigits = handoff.phone.ifBlank { extractPhoneDigits(sender) },
+            customerName = handoff.customerName.ifBlank { old?.customerName ?: "" },
+            honoreeName = handoff.honoreeName.ifBlank { old?.honoreeName ?: "" },
+            orderCode = handoff.orderNumber.ifBlank { old?.orderCode ?: "" },
+            reason = if (handoff.isNew || old == null) handoff.reason.take(220) else old.reason,
+            lastMessage = message.take(220),
+            sinceMs = old?.sinceMs ?: System.currentTimeMillis(),
+            newMessages = if (old == null || handoff.isNew) 0 else old.newMessages + 1,
+        )
+        list.removeAll { it.id == id }
+        list.add(item)
+        saveWaiting(context, list.sortedBy { it.sinceMs })
+        return Pair(item, old == null)
+    }
+
+    @Synchronized
+    fun removeWaiting(context: Context, id: String) {
+        saveWaiting(context, getWaiting(context).filter { it.id != id })
     }
 
     private fun normalizePhoneTail(raw: String): String {

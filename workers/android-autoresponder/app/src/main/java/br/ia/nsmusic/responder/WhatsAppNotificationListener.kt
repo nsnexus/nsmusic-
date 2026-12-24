@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 
 class WhatsAppNotificationListener : NotificationListenerService() {
 
-    private val executor = Executors.newFixedThreadPool(4)
+    private val executor = Executors.newFixedThreadPool(12) // cada mensagem espera uns 6 s no servidor
     private val downloadExecutor = Executors.newFixedThreadPool(2)
     private val recentKeys = object : LinkedHashMap<String, Long>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
@@ -28,6 +28,10 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     companion object {
         const val CHANNEL_ID = "ns_responder_audio"
         const val EXTRA_AUTO_SHARE_ID = "auto_share_id"
+        const val CHANNEL_HUMAN_ID = "ns_responder_humano"
+        const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
+
+        fun waitingNotificationId(waitingId: String): Int = ("espera:" + waitingId).hashCode()
 
         private val chatIntents = object : LinkedHashMap<String, PendingIntent>(64, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PendingIntent>?): Boolean {
@@ -113,8 +117,15 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                     return@execute
                 }
 
+                val handoff = result.handoff
+                if (handoff != null) {
+                    val (client, entered) = ResponderStore.upsertWaiting(this, sender, message, handoff)
+                    showWaitingNotification(client, alert = entered || handoff.isNew)
+                }
+
                 if (result.replies.isEmpty()) {
-                    ResponderStore.addLog(this, sender, message, "(silêncio / sem resposta)", true)
+                    val note = if (handoff != null) "(esperando você responder)" else "(silêncio / sem resposta)"
+                    ResponderStore.addLog(this, sender, message, note, true)
                     notifyUi()
                     return@execute
                 }
@@ -229,6 +240,47 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             nm.notify(itemId.hashCode(), notif)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS não concedida no Android 13+
+        }
+    }
+
+    /** Avisa que um cliente precisa do dono. Tocar abre a conversa no WhatsApp. */
+    private fun showWaitingNotification(client: WaitingClient, alert: Boolean) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_HUMAN_ID,
+                    "Clientes que precisam de você",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+        val notifId = waitingNotificationId(client.id)
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_CHAT_ID, client.id)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val text = "${client.reason}\nÚltima mensagem: ${client.lastMessage}"
+        val notif = NotificationCompat.Builder(this, CHANNEL_HUMAN_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("Precisa de você: ${client.customerName.ifBlank { client.sender }}")
+            .setContentText(client.reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSilent(!alert)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        try {
+            nm.notify(notifId, notif)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS não concedida: o cartão continua na tela do app
         }
     }
 
