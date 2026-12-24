@@ -26,7 +26,7 @@ import { conferirAjustesPendentes } from './ajustePago.js';
 import { assinaturaAudio } from './assinaturaAudio.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { acrescentarAoHistorico as acrescentar, humanizarResposta } from './humanizarResposta.js';
-import { conversar, temIA } from './personaWhatsapp.js';
+import { conversar, temIA, LETRA_ENVIADA } from './personaWhatsapp.js';
 import { opcoesDeAprovacao } from './segundoPlano.js';
 import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { anotarDuvida } from './personaConfig.js';
@@ -88,6 +88,27 @@ export function lerPayloadAutoResponder(body) {
  * Sem reconhecer isso, a IA tentava responder ao texto "Foto" (22/12/2026).
  * @returns {'' | 'audio' | 'arquivo' | 'figurinha'}
  */
+/** Reação com emoji chega como notificação ("Reagiu com 👍 a: ..."), mas não é mensagem para responder. */
+export function ehReacao(texto) {
+  return /^\s*(reagiu\b|reacted\b|removeu (a|uma) rea[çc][ãa]o|removed a reaction)/i.test(String(texto || ''));
+}
+
+const REPETIDA_MS = 10 * 60 * 1000;
+
+/**
+ * O WhatsApp reposta a notificação antiga quando algo muda na conversa (uma reação, por exemplo), e o
+ * app manda a mesma mensagem de novo. Já respondida há pouco e idêntica: é repetição. Frase curta
+ * ("sim", "oi") fica de fora, porque a pessoa repete de verdade.
+ */
+export function ehRepetida(message, historico, agora = Date.now()) {
+  const texto = String(message || '').trim();
+  const lista = Array.isArray(historico) ? historico : [];
+  if (texto.length < 12 || lista.at(-1)?.de !== 'atendente') return false;
+  const ultima = [...lista].reverse().find((m) => m.de === 'cliente');
+  if (!ultima || !(agora - Date.parse(ultima.em || '') < REPETIDA_MS)) return false;
+  return ultima.texto === texto || String(ultima.texto).split('\n').at(-1) === texto;
+}
+
 export function tipoDeMidia(texto) {
   const t = String(texto || '').trim();
   if (/^(🎤|🎙️?|🎵|🎧)/u.test(t) || /^(mensagem de voz|[áa]udio|voice message)(\s*\(?[\d:]+\)?)?$/iu.test(t)) return 'audio';
@@ -176,7 +197,7 @@ export async function situacaoDoAjuste(pedidos, env, agora = Date.now()) {
 
 export async function processarAutoResponder(body, env = {}) {
   const { sender, telefone, message, isGroup, isTestMessage } = lerPayloadAutoResponder(body);
-  if (isGroup || !message) return { replies: [] };
+  if (isGroup || !message || ehReacao(message)) return { replies: [] };
   // O mesmo celular pode ter o WhatsApp pessoal do dono: só o Business é atendido (22/12/2026).
   if (!isTestMessage && String(body?.messengerPackageName || '').trim() === 'com.whatsapp') return { replies: [] };
   if (isTestMessage) {
@@ -195,6 +216,7 @@ export async function processarAutoResponder(body, env = {}) {
       telefone ? isAgentPausedForPhone(telefone, env) : false,
     ]);
     if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return { replies: [] };
+    if (ehRepetida(message, antes.historico)) return { replies: [] };
   }
   const leva = imediata ? await abrirLeva(null, chave, message) : await abrirLeva(supabase, chave, message);
   if (!leva) return { replies: [] };
@@ -246,11 +268,12 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   const historicoComCliente = acrescentarAoHistorico(conversa.historico, 'cliente', message);
   const responder = async (texto, extra = {}, respostaExtra = null) => {
     const { aguardando: _a, em: _e, pendente: _p, pedidoDoCliente: _d, ...manter } = conversa;
+    const { anotar = '', ...campos } = extra; // `anotar`: só para a memória dela, o cliente não vê
     await gravarConversa(supabase, chave, {
       ...manter,
-      ...extra,
-      ...(extra.aguardando ? { em: new Date().toISOString() } : {}),
-      historico: acrescentarAoHistorico(historicoComCliente, 'atendente', texto),
+      ...campos,
+      ...(campos.aguardando ? { em: new Date().toISOString() } : {}),
+      historico: acrescentarAoHistorico(historicoComCliente, 'atendente', `${texto}${anotar}`),
     });
     return { replies: [{ message: texto }], ...(respostaExtra || {}) };
   };
@@ -422,7 +445,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     }
     if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra);
     if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: montarAudioJob(r.pedido) });
-    const saida = await responder(r.resposta, extra);
+    const saida = await responder(r.resposta, { ...extra, ...(r.acao === 'mandar_letra' ? { anotar: ` ${LETRA_ENVIADA}` } : {}) });
     if (r.letraNova) saida.replies.push({ message: r.letraNova.slice(0, 3500) });
     if (r.acao === 'mandar_letra') saida.replies.push({ message: String(r.pedido.lyrics).trim().slice(0, 3500) });
     return saida;
