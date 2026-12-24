@@ -17,11 +17,22 @@ data class WebhookAudioJob(
     val tracks: List<AudioTrack>,
 )
 
+/** Cliente que precisa do dono. `isNew` = acabou de ser passado; false = escreveu de novo enquanto espera. */
+data class WebhookHandoff(
+    val isNew: Boolean,
+    val reason: String,
+    val customerName: String,
+    val honoreeName: String,
+    val orderNumber: String,
+    val phone: String,
+)
+
 data class WebhookResult(
     val ok: Boolean,
     val replies: List<String>,
     val error: String = "",
     val audioJob: WebhookAudioJob? = null,
+    val handoff: WebhookHandoff? = null,
 )
 
 object WebhookClient {
@@ -102,7 +113,7 @@ object WebhookClient {
                 }
 
                 val audioJob = parseAudioJob(json.optJSONObject("audioJob"))
-                return WebhookResult(true, replies, "", audioJob)
+                return WebhookResult(true, replies, "", audioJob, parseHandoff(json.optJSONObject("atendimento")))
             } catch (e: java.net.SocketTimeoutException) {
                 lastError = "Tempo esgotado (${READ_TIMEOUT_MS / 1000}s)"
                 // Não repete após esperar 35s inteiro para não travar o atendimento por 70s
@@ -122,6 +133,47 @@ object WebhookClient {
             }
         }
         return WebhookResult(false, emptyList(), lastError)
+    }
+
+    /** Devolve a conversa para a atendente automática. Chamar fora da thread da tela. */
+    fun returnToBot(webhookUrl: String, sender: String): Boolean {
+        val cleanUrl = webhookUrl.trim()
+        if (!cleanUrl.startsWith("https://") || sender.isBlank()) return false
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            val payload = JSONObject()
+                .put("acao", "devolver")
+                .put("query", JSONObject().put("sender", sender))
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+            conn.outputStream.use { it.write(payload) }
+            if (conn.responseCode !in 200..299) return false
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            JSONObject(body).optBoolean("ok", false)
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun parseHandoff(obj: JSONObject?): WebhookHandoff? {
+        if (obj == null) return null
+        return WebhookHandoff(
+            isNew = obj.optBoolean("novo", true),
+            reason = obj.optString("motivo").trim(),
+            customerName = obj.optString("cliente").trim(),
+            honoreeName = obj.optString("homenageado").trim(),
+            orderNumber = obj.optString("pedido").trim(),
+            phone = obj.optString("telefone").trim(),
+        )
     }
 
     private fun parseAudioJob(obj: JSONObject?): WebhookAudioJob? {

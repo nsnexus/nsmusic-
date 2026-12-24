@@ -72,6 +72,15 @@ describe('troca do nome', () => {
   it('troca só a palavra inteira', () => {
     expect(trocarNome('Ana e Mariana, ANA!', 'Ana', 'Joana')).toBe('Joana e Mariana, Joana!');
   });
+  it('pronúncia: só o acento já é mudança, e o título da página fica como está', async () => {
+    const p = { ...naoPago, honoreeName: 'Taisa', lyrics: '[Verso]\nTaisa, minha flor, hoje eu canto pra você\n[Refrão]\nTaisa!' };
+    const { proposta } = await proporAjuste(p, { tipo: 'nome', errado: 'Taisa', certo: 'Taísa', pronuncia: true });
+    expect(proposta.letra).toContain('Taísa, minha flor');
+    expect(proposta.letra).not.toContain('Taisa');
+    pedidosDb.set('p1', p);
+    await gravarAjuste(proposta, {}, { regerar: async () => ({ ok: true }) });
+    expect(pedidosDb.get('p1')).toMatchObject({ honoreeName: 'Taisa', lyrics: proposta.letra });
+  });
   it('nome que não está na letra não vira proposta', async () => {
     expect((await proporAjuste(naoPago, { ...nome, errado: 'Paula' })).motivo).toBe('nome_nao_esta_na_letra');
   });

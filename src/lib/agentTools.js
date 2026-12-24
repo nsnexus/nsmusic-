@@ -219,14 +219,16 @@ export function montarLinksDaMusica(pedido) {
  * o cliente frequentemente quer ver a letra antes; regerar direto queimaria dinheiro a cada pedido
  * de ajuste.
  */
-/** Letra comparável: sem marcações, pontuação, acento e espaços — para saber se o ajuste mudou algo. */
+/**
+ * Letra comparável: sem marcações, pontuação e espaços, para saber se o ajuste mudou algo. O acento
+ * CONTA: "Taisa" → "Taísa" muda a pronúncia, e já foi descartado como "nada mudou" (24/12/2026).
+ */
 export function letraComparavel(letra) {
   return String(letra || '')
     .replace(/\[[^\]]*\]/g, ' ')
     .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -246,6 +248,7 @@ Regras:
 - Mantenha a estrutura de marcações ([Verso], [Refrão], etc.) e o português do Brasil.
 - Mude o que o pedido exige; preserve o resto, inclusive os detalhes reais da história.
 - O que o cliente contou no pedido pode entrar na letra; fora isso, não invente fatos sobre as pessoas.
+- Pronúncia ("fala o nome errado", "é Taísa, com acento no i"): a voz canta o que está ESCRITO. Reescreva o nome do jeito que soa, com o acento na sílaba forte (Taisa → Taísa), em TODAS as vezes que ele aparece, e não mude mais nada.
 - Responda APENAS com a letra final, sem comentários.${insistir ? '\n\nATENÇÃO: uma tentativa anterior devolveu a letra igual, sem aplicar o pedido. Desta vez aplique o pedido de forma clara e visível.' : ''}
 
 LETRA ATUAL:

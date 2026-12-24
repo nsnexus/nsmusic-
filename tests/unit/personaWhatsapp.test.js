@@ -44,7 +44,7 @@ vi.mock('@/lib/whatsappAgent.js', () => ({
 
 const { conversar, problemaNaResposta } = await import('@/lib/personaWhatsapp.js');
 const { abrirLeva } = await import('@/lib/rajadaMensagens.js');
-const { processarAutoResponder, ehRepetida, ehReacao } = await import('@/lib/autoresponderHandler.js');
+const { processarAutoResponder, devolverParaAtendente, ehRepetida, ehReacao } = await import('@/lib/autoresponderHandler.js');
 const { ensinar, lerTreino, PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
 
 const env = { OPENAI_API_KEY: 'x' };
@@ -193,6 +193,40 @@ describe('ligação com o app', () => {
     expect(ia).toHaveBeenCalledTimes(1);
     expect(ehRepetida('sim', [{ de: 'cliente', texto: 'sim', em: new Date().toISOString() }, { de: 'atendente', texto: 'ok' }])).toBe(false);
     expect(ehReacao('Reagindo ao preço, achei caro')).toBe(false);
+  });
+
+  it('chamou a equipe: o app recebe quem é e o motivo; "Resolvido" devolve para ela', async () => {
+    ia.mockResolvedValue(falar('Vou chamar uma pessoa pra ver isso, tá?', { acao: { nome: 'chamar_equipe' }, motivo: 'Quer reembolso: pagou 2 vezes' }));
+    const r = await rapido('cobraram duas vezes');
+    expect(r.atendimento).toMatchObject({ novo: true, motivo: 'Quer reembolso: pagou 2 vezes', cliente: 'Ana', pedido: 'NS-X-1', telefone: '5511999990000' });
+    expect(JSON.stringify(r.replies)).not.toContain('reembolso');
+
+    const de_novo = await rapido('alguém aí? preciso resolver');
+    expect(de_novo).toMatchObject({ replies: [], atendimento: { novo: false, motivo: 'Quer reembolso: pagou 2 vezes' } });
+    expect(await rapido('ok')).toEqual({ replies: [] });
+
+    expect(await devolverParaAtendente({ query: { sender: '+5511999990000' } }, env)).toEqual({ ok: true });
+    ia.mockResolvedValue(falar('Oi! Me conta.'));
+    expect(await rapido('voltei com outra pergunta')).toEqual({ replies: [{ message: 'Oi! Me conta.' }] });
+    expect(ia.mock.lastCall[1]).toContain('cobraram duas vezes');
+  });
+
+  it('"obrigado" depois de chamar a equipe não vira despedida; depois das músicas, sim', async () => {
+    ia.mockResolvedValue(falar('Vou pedir pra equipe resolver isso pra você.', { acao: { nome: 'chamar_equipe' }, motivo: 'Pronúncia de Taísa' }));
+    await rapido('Não foi');
+    expect(await rapido('Obrigado')).toEqual({ replies: [] });
+
+    await devolverParaAtendente({ query: { sender: '+5511999990000' } }, env);
+    ia.mockResolvedValue(falar('Já te mando aqui!', { acao: { nome: 'mandar_musicas' } }));
+    await rapido('manda as músicas');
+    expect((await rapido('Obrigado')).replies[0].message).toContain('instagram');
+  });
+
+  it('mandar músicas continua só na fila de músicas', async () => {
+    ia.mockResolvedValue(falar('Já te mando aqui!', { acao: { nome: 'mandar_musicas' } }));
+    const r = await rapido('cadê minha música?');
+    expect(r.audioJob).toBeTruthy();
+    expect(r.atendimento).toBeUndefined();
   });
 
   it('despedida: fala dela com o Instagram, uma vez a cada 6 h', async () => {

@@ -1,6 +1,7 @@
 package br.ia.nsmusic.responder
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -62,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var muteInput: EditText
     private lateinit var testResultText: TextView
     private lateinit var queueContainer: LinearLayout
+    private lateinit var waitingTitleText: TextView
+    private lateinit var waitingContainer: LinearLayout
     private lateinit var mutedTitleText: TextView
     private lateinit var mutedToggleBtn: Button
     private lateinit var mutedBodyLayout: LinearLayout
@@ -72,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
     private val queueReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            renderWaiting()
             renderQueue()
             renderLogs()
         }
@@ -94,17 +98,36 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.5"
+            text = "NS Responder v1.6"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
         })
         root.addView(TextView(this).apply {
-            text = "Conversas por contato + MP3 automático + abrir chat"
+            text = "Quem precisa de você + MP3 automático + conversas"
             textSize = 13f
             setTextColor(textMuted)
             setPadding(0, dp(2), 0, dp(16))
         })
+
+        // Card: clientes que a atendente passou para o dono (v1.6)
+        val waitingCard = card()
+        val waitingHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        waitingTitleText = sectionTitle("Precisam de você (0)").apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(0, 0, 0, 0)
+        }
+        waitingHeader.addView(waitingTitleText)
+        waitingHeader.addView(smallButton("Atualizar") { renderWaiting() })
+        waitingCard.addView(waitingHeader)
+        waitingCard.addView(spacer(8))
+        waitingContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        waitingCard.addView(waitingContainer)
+        root.addView(waitingCard)
+        root.addView(spacer(14))
 
         // Card: Fila de músicas (colocado no topo na v1.1 para acesso rápido!)
         val queueCard = card()
@@ -304,17 +327,20 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(scroll)
         handleAutoShareIntent(intent)
+        handleOpenChatIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAutoShareIntent(intent)
+        handleOpenChatIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        renderWaiting()
         renderQueue()
         renderMuted()
         renderLogs()
@@ -362,6 +388,119 @@ class MainActivity : AppCompatActivity() {
         val item = ResponderStore.getAudioQueueItem(this, shareId) ?: return
         if (item.localPaths.isNotEmpty()) {
             shareQueueItem(item)
+        }
+    }
+
+    private fun handleOpenChatIntent(intent: Intent?) {
+        val id = intent?.getStringExtra(WhatsAppNotificationListener.EXTRA_OPEN_CHAT_ID) ?: return
+        intent.removeExtra(WhatsAppNotificationListener.EXTRA_OPEN_CHAT_ID)
+        val client = ResponderStore.getWaiting(this).firstOrNull { it.id == id } ?: return
+        openWhatsAppChat(client.sender, client.phoneDigits)
+    }
+
+    private fun waitingFor(sinceMs: Long): String {
+        val min = ((System.currentTimeMillis() - sinceMs) / 60_000L).coerceAtLeast(0L)
+        return when {
+            min < 1L -> "agora"
+            min < 60L -> "há $min min"
+            min < 1_440L -> "há ${min / 60} h ${min % 60} min"
+            else -> "há ${min / 1_440} dia(s)"
+        }
+    }
+
+    private fun renderWaiting() {
+        val items = ResponderStore.getWaiting(this)
+        waitingTitleText.text = "Precisam de você (${items.size})"
+        waitingTitleText.setTextColor(if (items.isEmpty()) textPrimary else amber)
+        waitingContainer.removeAllViews()
+        if (items.isEmpty()) {
+            waitingContainer.addView(TextView(this).apply {
+                text = "Ninguém esperando por você agora."
+                textSize = 13f
+                setTextColor(textMuted)
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (item in items) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBox(bgColor, amber, 12)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            box.addView(TextView(this).apply {
+                text = "${item.customerName.ifBlank { item.sender }} · ${waitingFor(item.sinceMs)}"
+                textSize = 14.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(textPrimary)
+            })
+            box.addView(TextView(this).apply {
+                text = item.reason
+                textSize = 13f
+                setTextColor(amber)
+                setPadding(0, dp(3), 0, dp(3))
+            })
+            val details = buildList {
+                if (item.customerName.isNotBlank()) add(item.sender)
+                if (item.honoreeName.isNotBlank()) add("música para ${item.honoreeName}")
+                if (item.orderCode.isNotBlank()) add(item.orderCode)
+            }.joinToString(" · ")
+            if (details.isNotEmpty()) {
+                box.addView(TextView(this).apply {
+                    text = details
+                    textSize = 12f
+                    setTextColor(textMuted)
+                })
+            }
+            box.addView(TextView(this).apply {
+                val more = if (item.newMessages > 0) " (+${item.newMessages} depois)" else ""
+                text = "“${item.lastMessage}”$more"
+                textSize = 12.5f
+                setTextColor(textPrimary)
+                setPadding(0, dp(3), 0, 0)
+            })
+            box.addView(rowButtons(
+                actionButton("Abrir conversa", green, greenDark) {
+                    openWhatsAppChat(item.sender, item.phoneDigits)
+                },
+                actionButton("Resolvido", cardColor, textPrimary, bordered = true) {
+                    resolveWaiting(item)
+                }
+            ))
+            if (item.orderCode.isNotBlank()) {
+                box.addView(spacer(6))
+                box.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(smallButton("Abrir pedido no painel") {
+                        copyToClipboard("Pedido", item.orderCode)
+                        toast("Copiado: ${item.orderCode}")
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConfig.ATENDIMENTO_URL)))
+                    })
+                })
+            }
+            waitingContainer.addView(box)
+        }
+    }
+
+    /** Resolvido: a atendente volta a responder este cliente e o cartão sai da lista. */
+    private fun resolveWaiting(item: WaitingClient) {
+        toast("Devolvendo para a atendente...")
+        val url = AppConfig.load(this).webhookUrl
+        io.execute {
+            val ok = WebhookClient.returnToBot(url, item.sender)
+            if (ok) {
+                ResponderStore.removeWaiting(this, item.id)
+                (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                    ?.cancel(WhatsAppNotificationListener.waitingNotificationId(item.id))
+            }
+            runOnUiThread {
+                renderWaiting()
+                toast(if (ok) "Pronto! A atendente voltou a responder." else "Sem conexão agora. Toque em Resolvido de novo.")
+            }
         }
     }
 
@@ -574,6 +713,11 @@ class MainActivity : AppCompatActivity() {
                 actionButton("Feito", cardColor, textPrimary, bordered = true) {
                     ResponderStore.markAudioDone(this, item.id)
                     renderQueue()
+                    // Música entregue: a atendente volta a responder, se ele não está esperando por outra coisa.
+                    if (ResponderStore.getWaiting(this).none { it.id == ResponderStore.waitingId(item.sender) }) {
+                        val url = AppConfig.load(this).webhookUrl
+                        io.execute { WebhookClient.returnToBot(url, item.sender) }
+                    }
                 }
             ))
             box.addView(spacer(6))

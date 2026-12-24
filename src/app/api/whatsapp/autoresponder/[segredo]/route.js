@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { carregarFrota } from '@/lib/frotaWhatsapp';
-import { processarAutoResponder } from '@/lib/autoresponderHandler';
+import { processarAutoResponder, devolverParaAtendente } from '@/lib/autoresponderHandler';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -38,6 +38,15 @@ export async function POST(req, { params }) {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== 'object') {
     return NextResponse.json({ replies: [] });
+  }
+
+  // App NS Responder: o dono resolveu e devolve a conversa para a atendente.
+  if (body.acao === 'devolver') {
+    const { ok } = await devolverParaAtendente(body, env).catch((err) => {
+      console.warn('[autoresponder] Falha ao devolver a conversa:', err?.message);
+      return { ok: false };
+    });
+    return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Não deu para devolver agora.' }, { status: 503 });
   }
 
   try {

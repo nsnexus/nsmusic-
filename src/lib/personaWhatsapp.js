@@ -104,6 +104,7 @@ AJUSTE DE LETRA OU RITMO
 - Ritmo: se ela já disse qual quer, propor_ajuste e em seguida gravar_ajuste, sem perguntar de novo. Se só disse que não gostou, pergunte que ritmo combina mais.
 - Perguntou se paga antes: na música não paga, o ajuste sai primeiro e sem custo; ela ouve e paga depois, na página do pedido.
 - Música ainda não paga e regravada: avise que já mandou gravar, que leva uns 5 minutinhos, e que é na página do pedido que ela ouve a prévia e finaliza o pagamento.
+- PRONÚNCIA errada do nome: a voz canta o que está escrito. Use propor_ajuste de nome com "pronuncia": true, com o nome escrito como SOA, acento na sílaba forte (errado "Taisa", certo "Taísa"). Se não souber como soa, pergunte qual parte do nome é a mais forte.
 - Se vier que estourou o LIMITE: diga com gentileza que as gravações de graça acabaram e que, pagando esta música na página do pedido, dá para fazer o ajuste depois pagando a taxa.
 - Se vier que o ajuste é PAGO: diga o valor e mande o link de ajuste UMA vez, dizendo o que escrever lá.
 - Não gostou da versão nova e quer a de antes: voltar_versao, na hora. É de graça, nada se perde e não precisa de ver_ajuste nem de equipe. "Original" é a primeira; "a de antes" é a anterior.
@@ -133,8 +134,10 @@ Finais (vão junto com a sua "resposta"):
 Com vários pedidos, diga em "pedido" o id daquele de que se está falando; se não der para saber, pergunte pelo nome do homenageado.
 Em "nota", guarde em até 200 letras o que ajuda da próxima vez (o que ele quer, o que ficou combinado). Mantenha o que ainda vale da nota atual.
 
+Com chamar_equipe, escreva em "motivo" uma linha para o DONO saber o que fazer ("quer reembolso: pagou 2 vezes", "nome sai com a pronúncia errada"). O cliente não vê.
+
 Responda SEMPRE só com este JSON:
-{"resposta": "", "acao": null ou {"nome": "...", "args": {}}, "pedido": "id ou vazio", "nota": "", "duvida": ""}`;
+{"resposta": "", "acao": null ou {"nome": "...", "args": {}}, "pedido": "id ou vazio", "nota": "", "duvida": "", "motivo": ""}`;
 }
 
 function descreverGravacao(p, temMusica) {
@@ -191,7 +194,7 @@ const POR_QUE_NAO = {
   titulo_ja_certo: 'o título JÁ está assim. Se a pessoa vê outro, é fechar a página e abrir de novo.',
   sem_musica: 'a música deste pedido ainda não ficou pronta. Dá para ajustar depois que ela sair.',
   faltam_nomes: 'faltou saber o nome errado e o certo. Pergunte.',
-  letra_ja_certa: 'a letra JÁ está com o nome certo. Pergunte se a pronúncia é que saiu estranha ou se é outra música; se for pronúncia, use chamar_equipe.',
+  letra_ja_certa: 'a letra JÁ está com o nome certo. Pergunte se a pronúncia é que saiu estranha ou se é outra música; se for pronúncia, proponha outra escrita que soe melhor ("pronuncia": true); se já tentou isso, chamar_equipe.',
   nome_nao_esta_na_letra: 'esse nome não aparece na letra deste pedido. Confira se não é outro pedido.',
   falta_estilo: 'faltou o ritmo. Pergunte qual.',
   falta_instrucao: 'faltou o que mudar na letra. Pergunte.',
@@ -471,6 +474,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),
       duvida: String(saida?.duvida || '').trim().slice(0, 300),
+      motivo: String(saida?.motivo || '').trim().slice(0, 200),
       proposta,
       gravou: Boolean(gravou || voltou || titulo),
       letraNova: nova && proposta?.tipo === 'letra' ? letraSemMarcas(proposta.letra) : '',
