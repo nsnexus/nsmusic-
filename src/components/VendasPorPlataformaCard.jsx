@@ -314,7 +314,7 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
             </span>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', backgroundColor: '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0' }} title={`${totaisConsolidados.geracoesKie || 0} gerações Suno via Kie.ai (R$ 0,30 cada)`}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', backgroundColor: '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0' }} title={`${totaisConsolidados.geracoesKie || 0} gerações Suno via Kie.ai (12 créditos cada, no dólar do dia)`}>
             <span style={{ fontSize: '0.68rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
               API Kie:
             </span>
@@ -835,7 +835,7 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
                   <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }}>Ticket Médio</th>
                   <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }}>Faturamento</th>
                   <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }}>Invest. Ads</th>
-                  <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }} title="Custo com gerações de áudio Kie.ai (R$ 0,30/geração)">API Kie</th>
+                  <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }} title="Custo com gerações de áudio Kie.ai (12 créditos por geração, no dólar do dia)">API Kie</th>
                   <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }} title="Custo com mensagens de WhatsApp oficiais da Meta (~R$ 0,035/msg)">WhatsApp</th>
                   <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }}>Lucro Líquido</th>
                   <th style={{ padding: '10px 12px', fontWeight: '700', textAlign: 'right' }}>ROAS</th>
@@ -986,7 +986,7 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
           >
             <span style={{ fontSize: '1.1rem' }}>ℹ️</span>
             <div>
-              <strong>Custos e Deduções:</strong> O <strong>Gasto Ads</strong> considera Meta Ads e TikTok Ads. A <strong>API Kie</strong> apura R$ 0,30 por geração Suno via Kie.ai (robô local isento). O custo de <strong>WhatsApp</strong> apura R$ 0,035 por mensagem oficial enviada via Meta Cloud API (prévia e entrega). O <strong>Lucro Líquido</strong> deduz anúncios, IA e WhatsApp do faturamento.
+              <strong>Custos e Deduções:</strong> O <strong>Gasto Ads</strong> considera Meta Ads e TikTok Ads. A <strong>API Kie</strong> apura 12 créditos por geração, no dólar do cartão do dia com IOF, (robô local isento). O custo de <strong>WhatsApp</strong> apura R$ 0,035 por mensagem oficial enviada via Meta Cloud API (prévia e entrega). O <strong>Lucro Líquido</strong> deduz anúncios, IA e WhatsApp do faturamento.
             </div>
           </div>
         </>

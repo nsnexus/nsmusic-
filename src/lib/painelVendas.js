@@ -10,6 +10,7 @@
 import { calcularVendas } from './vendasPeriodo';
 import { gastoAnunciosComManual } from './resumoDia';
 import { diaSp } from './relogioSp';
+import { ptaxPorDia, custoKiePorGeracao, KIE_VALOR_GUARDADO } from './dolarCartao';
 import { buscarAjustesPorDia, somarAjustesNoPainel } from './ajustesVendidos';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -37,8 +38,13 @@ async function custosPorDia(supabase, dias) {
   try {
     const { data, error } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp').in('dia', dias.map((d) => d.dia));
     if (error) throw new Error(error.message);
-    for (const l of data || []) {
-      if (Number(l.gasto_kie) > 0) porDia.set(String(l.dia).slice(0, 10), { kie: r2(l.gasto_kie), whatsapp: r2(l.gasto_whatsapp) });
+    const contados = (data || []).filter((l) => Number(l.gasto_kie) > 0);
+    if (!contados.length) return porDia;
+    const datas = contados.map((l) => String(l.dia).slice(0, 10)).sort();
+    const ptax = await ptaxPorDia(datas[0], datas.at(-1));
+    for (const l of contados) {
+      const dia = String(l.dia).slice(0, 10);
+      porDia.set(dia, { kie: r2((l.gasto_kie / KIE_VALOR_GUARDADO) * custoKiePorGeracao(ptax(dia))), whatsapp: r2(l.gasto_whatsapp) });
     }
   } catch (e) {
     console.warn('[painelVendas] Custos de Kie/WhatsApp indisponíveis:', e?.message);

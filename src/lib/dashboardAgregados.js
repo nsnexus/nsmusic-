@@ -306,6 +306,15 @@ export function montarDetalhesDia(pedidos, dia, plataformas) {
   };
 }
 
+/** Kie pelo custo do dia (dólar do cartão) no lugar dos R$ 0,30 guardados. Conta pelas gerações. */
+export function comCustoKieDoDia(detalhes, custoPorGeracao) {
+  return {
+    ...detalhes,
+    ...(detalhes.vendas ? { vendas: { ...detalhes.vendas, custoKie: custoPorGeracao } } : {}),
+    plataformas: (detalhes.plataformas || []).map((p) => ({ ...p, gastoKie: (Number(p.geracoesKie) || 0) * custoPorGeracao })),
+  };
+}
+
 /** Junta os dias do mês no formato que cada card usa. `detalhesPorDia`: { 'AAAA-MM-DD': detalhes }. */
 export function combinarMes(detalhesPorDia, mes, diasSelecionados) {
   const [ano, mesNum] = mes.split('-').map(Number);

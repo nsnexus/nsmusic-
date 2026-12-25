@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Cotação fixa: teste não depende do Banco Central.
+vi.mock('@/lib/dolarCartao', async (original) => ({ ...(await original()), ptaxPorDia: async () => () => 5.6568 }));
+
+
 const montar = vi.fn();
 const gastoAds = vi.fn(async () => ({ meta: { byDate: {} } }));
 vi.mock('../../src/lib/vendasPeriodo', () => ({ calcularVendas: (...a) => montar(...a) }));
@@ -110,9 +114,9 @@ describe('obterPainel', () => {
     gastoAds.mockResolvedValue({ meta: { byDate: { '2026-12-03': 40, '2026-12-02': 20 } } });
     custos = [{ dia: '2026-12-03', gasto_kie: 10, gasto_whatsapp: 2 }, { dia: '2026-12-02', gasto_kie: 0, gasto_whatsapp: 0 }];
     const r = await obterPainel({}, banco(), { agora, forcar: true });
-    expect(r.mes.dias).toMatchObject([{ anuncios: 40, kie: 10, whatsapp: 2, lucro: 48 }, { anuncios: 20, kie: null, lucro: 30 }]);
-    expect(r.anuncios).toMatchObject({ hoje: 40, mes: 60, lucroHoje: 48, lucroMes: 78 });
-    expect(r.custos).toEqual({ hoje: { kie: 10, whatsapp: 2 }, mes: { kie: 10, whatsapp: 2, diasSemConta: 1 } });
+    expect(r.mes.dias).toMatchObject([{ anuncios: 40, kie: 11.07, whatsapp: 2, lucro: 46.93 }, { anuncios: 20, kie: null, lucro: 30 }]);
+    expect(r.anuncios).toMatchObject({ hoje: 40, mes: 60, lucroHoje: 46.93, lucroMes: 76.93 });
+    expect(r.custos).toEqual({ hoje: { kie: 11.07, whatsapp: 2 }, mes: { kie: 11.07, whatsapp: 2, diasSemConta: 1 } });
   });
 
   it('quando a API de anúncios falha, preserva os últimos gastos e recalcula o lucro com as vendas novas', async () => {

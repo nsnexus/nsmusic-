@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Cotação fixa: teste não depende do Banco Central.
+vi.mock('@/lib/dolarCartao', async (original) => ({ ...(await original()), ptaxPorDia: async () => () => 5.6568 }));
+
+
 let mockAdminOk = true;
 let mockSupabaseOrdersData = [];
 let mockVendasData = [];
@@ -123,9 +127,9 @@ describe('GET /api/admin/reports?tipo=faturamento', () => {
     expect(json.geracoesTotal).toBe(10);
     expect(json.geracoesBot).toBe(4);
     expect(json.geracoesKie).toBe(6);
-    expect(json.gastoKie).toBeCloseTo(1.80, 2);
-    expect(json.gastoGeracao).toBeCloseTo(1.80, 2);
-    expect(json.economiaBot).toBeCloseTo(1.20, 2);
+    expect(json.gastoKie).toBeCloseTo(1.99, 2);
+    expect(json.gastoGeracao).toBeCloseTo(1.99, 2);
+    expect(json.economiaBot).toBeCloseTo(1.33, 2);
   });
 
   it('aplica fuso horário de Brasília (-03:00) ao filtrar por dateFrom e dateTo', async () => {

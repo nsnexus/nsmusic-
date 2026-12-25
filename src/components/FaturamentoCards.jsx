@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { custoKiePorGeracao } from '@/lib/dolarCartao';
 import { getAdminAuthToken } from '@/lib/authClient';
 import { getPriceForSku } from '@/lib/pricing';
 import { calculateStripeFee, calculateStripeNet, isStripePayment, getPayoutStatus } from '@/lib/paymentFees';
@@ -123,7 +124,7 @@ export default function FaturamentoCards({ dateFrom, dateTo, reloadTrigger, onRe
 
   const AUDIO_PRICE = getPriceForSku('audio_only');
   const VIDEO_PRICE = getPriceForSku('video_addon');
-  const KIE_COST_PER_GENERATION = 0.30;
+  const KIE_COST_PER_GENERATION = custoKiePorGeracao();
 
   const periodoInicio = dateFrom ? localDayStart(dateFrom) : null;
   const periodoFim = dateTo ? localDayEnd(dateTo) : null;

@@ -3,13 +3,13 @@ import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { buscarPainelResumo } from '@/lib/painelResumo';
+import { ptaxPorDia, custoKiePorGeracao } from '@/lib/dolarCartao';
 import { calculateStripeFee } from '@/lib/paymentFees';
 import { buscarPedidosDoPeriodo, buscarPedidosRecentes } from '@/lib/pedidosRelatorio';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
-const KIE_COST_PER_GENERATION = 0.30;
 
 function formatLocalDate(d) {
   const year = d.getFullYear();
@@ -72,9 +72,11 @@ export async function GET(req) {
       const dateFrom = searchParams.get('dateFrom');
       const dateTo = searchParams.get('dateTo') || dateFrom;
 
+      const hojeKie = new Date().toISOString().slice(0, 10);
+      const custoKie = custoKiePorGeracao((await ptaxPorDia(hojeKie, hojeKie))(hojeKie));
       // Conta pronta do banco. A de baixo só roda enquanto a migração 20261221 não foi aplicada: ela
       // baixa as linhas e o banco corta em 1.000, então a divisão Pix/cartão pode sair errada.
-      const resumo = await buscarPainelResumo(supabase, { de: toBrStartIso(dateFrom), ate: toBrEndIso(dateTo) });
+      const resumo = await buscarPainelResumo(supabase, { de: toBrStartIso(dateFrom), ate: toBrEndIso(dateTo), custoKie });
       if (resumo) return NextResponse.json({ ok: true, ...resumo });
 
       let vQuery = supabase.from('vendas_por_dia').select('*');
@@ -181,8 +183,8 @@ export async function GET(req) {
       }
 
       const geracoesTotal = (geracoesBot + geracoesKie) || geracoesGerais;
-      const gastoKie = geracoesKie * KIE_COST_PER_GENERATION;
-      const economiaBot = geracoesBot * KIE_COST_PER_GENERATION;
+      const gastoKie = geracoesKie * custoKie;
+      const economiaBot = geracoesBot * custoKie;
 
       return NextResponse.json({
         ok: true,

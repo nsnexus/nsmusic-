@@ -2809,7 +2809,7 @@ export default function AdminDashboard() {
                                     </span>
                                   )}
                                   {o.sunoProvider === 'kie' && (
-                                    <span title="Música gerada pela Kie.ai API - Custo ~R$ 0,30" style={{ fontSize: '0.7rem', fontWeight: '700', color: '#6d28d9', backgroundColor: '#f5f3ff', padding: '1px 6px', borderRadius: '6px', border: '1px solid #ddd6fe', display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}>
+                                    <span title="Música gerada pela Kie.ai API - Custo ~R$ 0,33" style={{ fontSize: '0.7rem', fontWeight: '700', color: '#6d28d9', backgroundColor: '#f5f3ff', padding: '1px 6px', borderRadius: '6px', border: '1px solid #ddd6fe', display: 'inline-flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}>
                                       🟣 Kie.ai
                                     </span>
                                   )}

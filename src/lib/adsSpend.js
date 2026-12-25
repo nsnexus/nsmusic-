@@ -3,44 +3,10 @@
 // Edge Runtime compatível com Cloudflare Pages.
 
 import { readEnvValue } from './envValue.js';
+import { ptaxPorDia, dolarNoCartao } from './dolarCartao.js';
 
 // Cache em memória (TTL: 5 min)
 const adsCache = new Map();
-
-let cachedUsdRate = { rate: 5.20, timestamp: 0 };
-
-/**
- * Obtém a cotação comercial atual de USD para BRL com cache em memória de 1 hora.
- */
-export async function getUsdToBrlRate() {
-  const now = Date.now();
-  if (cachedUsdRate.timestamp && now - cachedUsdRate.timestamp < 60 * 60 * 1000) {
-    return cachedUsdRate.rate;
-  }
-  try {
-    const res = await fetch('https://economia.awesomeapi.com.br/last/USD-BRL');
-    if (res.ok) {
-      const data = await res.json();
-      const bid = Number(data?.USDBRL?.bid);
-      if (Number.isFinite(bid) && bid > 0) {
-        cachedUsdRate = { rate: bid, timestamp: now };
-        return bid;
-      }
-    }
-  } catch (e) {
-    console.warn('[adsSpend] Erro ao buscar cotação USD/BRL:', e?.message);
-  }
-  return cachedUsdRate.rate || 5.20;
-}
-
-// Conta de anúncios em dólar é compra internacional no cartão: paga IOF. 3,5% é o que veio na fatura
-// de dezembro/2026 (cobrança de R$ 588,31 com IOF de R$ 20,59). Fica fora dos 13,8% da Meta.
-export const IOF_COMPRA_INTERNACIONAL = 0.035;
-
-/** Quanto US$ 1 gasto em anúncio custa em reais no cartão. */
-export async function getUsdAdCostRate() {
-  return (await getUsdToBrlRate()) * (1 + IOF_COMPRA_INTERNACIONAL);
-}
 
 function getCacheKey(channel, since, until) {
   return `${channel}_${since}_${until}`;
@@ -144,7 +110,8 @@ export async function fetchMetaDailySpend({ since, until }, env = {}) {
                 let spend = Number(row.spend) || 0;
                 const isUsd = currency === 'USD';
                 if (isUsd) {
-                  const usdRate = await getUsdAdCostRate();
+                  // Dólar do dia do gasto, já com a taxa do cartão e o IOF.
+                  const usdRate = dolarNoCartao((await ptaxPorDia(since, until))(dateKey || until));
                   spend = spend * usdRate;
                 }
                 if (dateKey) {
@@ -332,7 +299,7 @@ export async function fetchMetaAdLevelInsights({ since, until }, env = {}) {
                 let spend = Number(row.spend) || 0;
                 let cpc = Number(row.cpc) || 0;
                 if (currency === 'USD') {
-                  const usdRate = await getUsdAdCostRate();
+                  const usdRate = dolarNoCartao((await ptaxPorDia(since, until))(until));
                   spend = spend * usdRate;
                   cpc = cpc * usdRate;
                 }
