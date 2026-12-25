@@ -356,7 +356,8 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
         const g = await comPrazo(trabalho, fim - Date.now() - FOLGA_MS).catch((e) => (e?.message === 'prazo' ? { ok: true } : { ok: false, motivo: 'falha' }));
         if (g.ok) {
           gravou = lista.find((p) => p.id === proposta.pedidoId) || atual;
-          gravou = { ...gravou, productionStatus: 'GERANDO_AUDIO', gerandoNovaVersao: true };
+          // Sem a hora nova, a conta usaria a da gravação ANTIGA e ela diria que está demorando (24/12/2026).
+          gravou = { ...gravou, productionStatus: 'GERANDO_AUDIO', gerandoNovaVersao: true, sunoRequestedAt: new Date().toISOString() };
           atual = gravou;
           lista = lista.map((p) => (p.id === gravou.id ? gravou : p));
           resultados.push(`gravar_ajuste: FEITO (${proposta.resumo}). Está gravando, uns 5 minutos, e aparece na página do pedido.`);
