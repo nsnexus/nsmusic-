@@ -25,7 +25,19 @@ import { regerarMusica } from './agentTools.js';
 import { numeroDoDono } from './ownerPhone.js';
 
 export const SKU_AJUSTE = 'ajuste_musica';
-export const TIPOS_AJUSTE = new Set(['ritmo', 'letra']);
+export const TIPOS_AJUSTE = new Set(['ritmo', 'letra', 'voz']);
+
+const VOZES = [[/due(t|tt)o|casal|(homem|masculin\w*) e (mulher|feminin\w*)|(mulher|feminin\w*) e (homem|masculin\w*)/, 'dueto'], [/feminin|mulher/, 'feminina'], [/masculin|homem/, 'masculina']];
+/** 'feminina' | 'masculina' | 'dueto' | '' a partir do que foi escrito. */
+export function limparVoz(texto) {
+  const t = String(texto || '').toLowerCase();
+  return VOZES.find(([re]) => re.test(t))?.[1] || '';
+}
+
+/** Música com a voz clonada do próprio cliente: trocar por voz de estúdio não é este ajuste. */
+export function temVozClonada(p) {
+  return Boolean(p?.isCustomVoice || p?.voiceType === 'minha_voz' || p?.extras?.isCustomVoice);
+}
 const PROVEDOR_LIVRE = 'efi';
 export const PROVEDOR_APLICADO = 'efi_ajuste_aplicado';
 
@@ -174,6 +186,11 @@ export async function criarCobrancaAjuste(pedido, ajuste, env = {}, { liberado =
     if (clima.length >= 3) pendente.clima = clima;
     const junto = letraPendente(pedido);
     if (junto) Object.assign(pendente, junto);
+  } else if (ajuste.tipo === 'voz') {
+    pendente.voz = limparVoz(ajuste.voz);
+    if (!pendente.voz || temVozClonada(pedido)) return { ok: false, motivo: 'voz_invalida' };
+    const junto = letraPendente(pedido);
+    if (junto) Object.assign(pendente, junto);
   } else {
     // A letra nova é a que o SERVIDOR gerou e guardou para o cliente aprovar (propostaDeLetra).
     const proposta = lerObjeto(pedido, 'ajusteLetraProposta');
@@ -295,6 +312,7 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
       resultado = await regerar(pedido, {
         novoEstilo: pendente.tipo === 'ritmo' ? pendente.estilo : null,
         novoClima: pendente.tipo === 'ritmo' ? pendente.clima || null : null,
+        ...(pendente.tipo === 'voz' ? { novaVoz: pendente.voz } : {}),
         pago: true,
         // Letra nova: regrava em cima da música atual para manter a batida (Kie Upload and Cover).
         manterBatida: pendente.tipo === 'letra',
@@ -315,6 +333,7 @@ export async function aplicarAjustePago(orderData, txid, payment, env = {}, deps
       tipo: pendente?.tipo || null,
       estilo: pendente?.estilo || null,
       clima: pendente?.clima || null,
+      voz: pendente?.voz || null,
       // O que o cliente escreveu ao pedir a letra nova (app de atendimento, botão ⓘ — 06/12/2026).
       instrucao: pendente?.instrucao ? String(pendente.instrucao).slice(0, 500) : null,
       valor: valorPago,

@@ -31,7 +31,7 @@ export async function GET(req) {
           pedido: p.pedido.orderNumber || p.pedido.id,
           cliente: p.pedido.customerName,
           criadoEm: p.cobranca.created_at,
-          oQuePediu: a.tipo === 'ritmo' ? `Ritmo: ${a.estilo || '?'}${a.clima ? ` (${a.clima})` : ''}` : a.tipo === 'letra' ? `Letra: ${a.instrucao || 'nova versão'}` : null,
+          oQuePediu: a.tipo === 'ritmo' ? `Ritmo: ${a.estilo || '?'}${a.clima ? ` (${a.clima})` : ''}` : a.tipo === 'voz' ? `Voz: ${a.voz || '?'}` : a.tipo === 'letra' ? `Letra: ${a.instrucao || 'nova versão'}` : null,
           motivo: p.motivo || null,
           podeRetomar: !dePessoa,
           automatico: !dePessoa && (p.estado?.tentativas || 0) < MAX_TENTATIVAS,

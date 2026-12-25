@@ -12,6 +12,7 @@ const QUEM = {
 const TIPOS = {
   ritmo: 'Trocar o ritmo',
   letra: 'Mudar a letra',
+  voz: 'Trocar a voz',
   mp3: 'MP3 colocado por você',
   voz: 'Gerada quando a voz do cliente ficou pronta',
   pago_sem_musica: 'Pedido pago que estava sem música',

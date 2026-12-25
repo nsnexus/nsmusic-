@@ -572,6 +572,7 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
         const { situacao, ajuste } = await situacaoDoAjuste(lista, env);
         if (!ajuste) return AJUSTE_EM_PALAVRAS[situacao];
         const oque = [
+          ajuste.voz ? `a VOZ para ${ajuste.voz}` : '',
           ajuste.tipo === 'ritmo' ? `o RITMO${ajuste.estilo ? ` para ${ajuste.estilo}` : ''}` : '',
           ajuste.tipo === 'letra' || ajuste.instrucao ? `a LETRA${ajuste.instrucao ? ` ("${ajuste.instrucao}")` : ''}` : '',
         ].filter(Boolean).join(' e ');

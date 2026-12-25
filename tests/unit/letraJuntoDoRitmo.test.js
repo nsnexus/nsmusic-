@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 const store = {};
 vi.mock('@/lib/supabaseDb.js', () => ({ getOrder: async (id) => store[id], updateOrder: async (id, m) => { store[id] = { ...store[id], ...m }; } }));
 
-const { letraPendente, aplicarAjustePago } = await import('@/lib/ajustePago.js');
+const { letraPendente, aplicarAjustePago, limparVoz } = await import('@/lib/ajustePago.js');
 const { letraComparavel } = await import('@/lib/agentTools.js');
 
 const velha = '[Verso]\nTaisa, minha flor, hoje eu canto pra você';
@@ -33,5 +33,18 @@ describe('letra pedida antes de trocar o ritmo', () => {
     expect(regerarMusica.mock.calls[0][1]).toMatchObject({ novoEstilo: 'Sertanejo', manterBatida: false });
     expect(store.p1).toMatchObject({ lyrics: nova, ajusteLetraProposta: null });
     expect(store.p1.ajustesAplicados[0].instrucao).toBe('Taísa');
+  });
+});
+
+describe('ajuste pago de voz', () => {
+  it('entende como a pessoa escreve', () => {
+    expect(['voz de mulher', 'Masculina', 'dueto', 'homem e mulher', 'grave'].map(limparVoz)).toEqual(['feminina', 'masculina', 'dueto', 'dueto', '']);
+  });
+  it('grava com a voz nova e registra o que foi pedido', async () => {
+    store.p1 = { ...base, voiceType: 'dueto', ajustesPendentes: { TX: { tipo: 'voz', voz: 'feminina', valor: 1.99 } } };
+    const regerarMusica = vi.fn(async () => ({ ok: true, taskId: 't' }));
+    await aplicarAjustePago(store.p1, 'TX', { transaction_amount: 1.99 }, {}, { regerarMusica, reservarExecucao: async () => true, avisarDono: async () => {}, avisarCliente: async () => {} });
+    expect(regerarMusica.mock.calls[0][1]).toMatchObject({ novaVoz: 'feminina', novoEstilo: null, manterBatida: false, pago: true });
+    expect(store.p1.ajustesAplicados[0]).toMatchObject({ tipo: 'voz', voz: 'feminina', ok: true });
   });
 });

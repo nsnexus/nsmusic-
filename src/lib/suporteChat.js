@@ -13,7 +13,7 @@ import { puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { readEnvValue } from './envValue.js';
 import { classificarIntencao } from './agentSuporte.js';
 import { conferirPagamento } from './agentTools.js';
-import { letraPendente, criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, assinaturaAudio, conferirAjustesPendentes, ajustesParaConferir } from './ajustePago.js';
+import { letraPendente, criarCobrancaAjuste, SKU_AJUSTE, limparEstilo, limparVoz, temVozClonada, assinaturaAudio, conferirAjustesPendentes, ajustesParaConferir } from './ajustePago.js';
 
 export { assinaturaAudio };
 import { findOrdersByPhone } from './orderLookup.js';
@@ -492,6 +492,23 @@ function acaoEstilo(pedido, estiloBruto, env, ctx, perguntar = false, clima = un
   );
 }
 
+/** Troca de quem canta: feminina, masculina ou dueto (24/12/2026). */
+function acaoVoz(pedido, vozBruta, env, ctx) {
+  const bloqueio = exigeMusicaPaga(pedido, ctx);
+  if (bloqueio) return { mensagens: bloqueio };
+  if (temVozClonada(pedido)) return acaoHumano(pedido, env, 'Quer trocar a voz de uma música feita com a voz clonada');
+  const voz = limparVoz(vozBruta);
+  if (!voz) {
+    return { mensagens: [texto(`Qual voz você quer na sua música? Cada ajuste custa ${reais(getPriceForSku(SKU_AJUSTE))}.`, [
+      { id: 'voz:feminina', label: 'Voz feminina' }, { id: 'voz:masculina', label: 'Voz masculina' }, { id: 'voz:dueto', label: 'Dueto' },
+    ])] };
+  }
+  // O pedido já era com essa voz: se saiu outra, o erro é nosso e não se cobra.
+  if (limparVoz(pedido.voiceType) === voz) return acaoHumano(pedido, env, `Pediu voz ${voz} e diz que saiu outra: conferir e refazer sem cobrar`);
+  return cobrarAjuste(pedido, { tipo: 'voz', voz }, env,
+    `Fechado: vou gravar sua música em *${voz === 'dueto' ? 'dueto' : `voz ${voz}`}*, no mesmo ritmo${letraPendente(pedido) ? ' e já com a mudança que você pediu na letra' : ' e com a mesma letra'}. Como é uma gravação nova, a melodia pode mudar um pouco.`, ctx);
+}
+
 function perguntarClima(estilo, climaAtual) {
   const outros = CLIMAS.filter((c) => c.toLowerCase() !== climaAtual.toLowerCase());
   const pergunta = climaAtual
@@ -816,6 +833,7 @@ export async function responderChat(pedido, entrada, env = {}) {
     const [estiloEscolhido, climaEscolhido] = opcao.slice(6).split('|');
     return acaoEstilo(pedido, estiloEscolhido, env, ctx, false, climaEscolhido || 'manter');
   }
+  if (typeof opcao === 'string' && opcao.startsWith('voz:')) return acaoVoz(pedido, opcao.slice(4), env, ctx);
   switch (opcao) {
     case 'ritmo': return acaoRitmo(pedido, ctx, escolhido);
     case 'ritmo_outro': return { mensagens: [texto('Escreve aqui o ritmo que você quer (ex.: MPB, rock, reggae, bachata…).')], modo: 'ritmo' };
@@ -873,7 +891,7 @@ export function ensinarNavegador({ dispositivo = '', urlAtual = '' } = {}) {
 }
 
 export const FERRAMENTAS_COM_PEDIDO = new Set([
-  'enviar_musicas', 'conferir_pagamento', 'pagar_pedido', 'trocar_ritmo', 'ajustar_letra',
+  'enviar_musicas', 'conferir_pagamento', 'pagar_pedido', 'trocar_ritmo', 'trocar_voz', 'ajustar_letra',
   'gravar_letra_ajustada', 'fazer_video', 'link_fotos', 'oferecer_bonus',
 ]);
 
@@ -893,6 +911,7 @@ export async function executarFerramenta(nome, args = {}, { pedido = null, ctx =
     case 'link_fotos': return acaoVideo(pedido, ctx, env);
     case 'oferecer_bonus': return acaoCriar(pedido);
     case 'trocar_ritmo':
+    case 'trocar_voz':
     case 'ajustar_letra':
     case 'gravar_letra_ajustada': {
       const alvo = musicaDoGrupo(ctx, a.musica === 'bonus' ? 'bonus' : 'principal') || pedido;
@@ -903,6 +922,8 @@ export async function executarFerramenta(nome, args = {}, { pedido = null, ctx =
         // Sem `clima` a ferramenta pergunta; "manter" ou um clima vão direto para o Pix.
         const clima = a.clima ? String(a.clima).trim() : undefined;
         r = estilo.length >= 3 ? await acaoEstilo(alvo, estilo, env, ctxAlvo, false, clima) : acaoRitmo(alvo, ctxAlvo, true);
+      } else if (nome === 'trocar_voz') {
+        r = await acaoVoz(alvo, a.voz, env, ctxAlvo);
       } else if (nome === 'ajustar_letra') {
         const instrucao = String(a.instrucao || '').trim();
         r = instrucao ? await proporLetra(alvo, instrucao, env, ctxAlvo) : acaoLetra(alvo, ctxAlvo, true);

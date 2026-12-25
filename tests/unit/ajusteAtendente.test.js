@@ -140,6 +140,32 @@ describe('gravar', () => {
   });
 });
 
+describe('trocar a voz (24/12/2026: "pedi dueto mas não gostei")', () => {
+  const dueto = { ...naoPago, voiceType: 'dueto' };
+  it('não paga: prepara de graça e grava com a voz nova; se falhar, volta a antiga', async () => {
+    const { ok, proposta } = await proporAjuste(dueto, { tipo: 'voz', voz: 'Voz feminina' });
+    expect(ok).toBe(true);
+    expect(proposta).toMatchObject({ voz: 'feminina', resumo: 'voz feminina', modo: 'cota' });
+    pedidosDb.set('p1', dueto);
+    const regerar = vi.fn(async () => ({ ok: true }));
+    await gravarAjuste(proposta, {}, { regerar });
+    expect(regerar.mock.calls[0][1]).toMatchObject({ novaVoz: 'feminina', novoEstilo: null, manterBatida: false });
+  });
+  it('voz e ritmo juntos numa gravação só', async () => {
+    const { proposta } = await proporAjuste(dueto, { ...ritmo, voz: 'homem' });
+    expect(proposta.voz).toBe('masculina');
+    expect(proposta.resumo).toMatch(/^ritmo .*voz masculina$/);
+  });
+  it('paga cobra; mas se o pedido já era com essa voz, o erro é nosso', async () => {
+    expect((await proporAjuste({ ...pago, voiceType: 'dueto' }, { tipo: 'voz', voz: 'feminina' })).motivo).toBe('ajuste_pago');
+    expect((await proporAjuste({ ...pago, voiceType: 'feminina' }, { tipo: 'voz', voz: 'feminina' })).motivo).toBe('voz_saiu_errada');
+  });
+  it('sem dizer qual, ou com a voz do próprio cliente, não grava', async () => {
+    expect((await proporAjuste(dueto, { tipo: 'voz', voz: 'outra' })).motivo).toBe('falta_voz');
+    expect((await proporAjuste({ ...dueto, isCustomVoice: true }, { tipo: 'voz', voz: 'feminina' })).motivo).toBe('voz_clonada');
+  });
+});
+
 describe('na conversa', () => {
   const ag = (n, args = {}) => ({ resposta: '', acao: { nome: n, args }, pedido: 'p1' });
   const fala = (resposta) => ({ resposta, acao: null, pedido: 'p1', nota: '' });
@@ -154,6 +180,12 @@ describe('na conversa', () => {
     const { r } = await chamar([ag('propor_ajuste', ritmo), ag('gravar_ajuste'), fala('Prontinho, já mandei gravar em sertanejo!')], {}, { gravarAjuste: gravar });
     expect(gravar).toHaveBeenCalledOnce();
     expect(r).toMatchObject({ gravou: true, proposta: null });
+  });
+  it('voz: propõe e grava no mesmo turno, sem chamar a equipe', async () => {
+    const gravar = vi.fn(async () => ({ ok: true }));
+    const { r } = await chamar([ag('propor_ajuste', { tipo: 'voz', voz: 'feminina' }), ag('gravar_ajuste'), fala('Prontinho, já mandei gravar com voz feminina!')], { pedidos: [{ ...naoPago, voiceType: 'dueto' }] }, { gravarAjuste: gravar });
+    expect(gravar.mock.calls[0][0].voz).toBe('feminina');
+    expect(r).toMatchObject({ gravou: true, acao: '' });
   });
   it('nome: não grava antes do cliente aprovar; no "sim" seguinte grava', async () => {
     const gravar = vi.fn(async () => ({ ok: true }));
