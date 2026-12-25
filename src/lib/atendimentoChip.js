@@ -101,7 +101,7 @@ async function passarParaAdm(telefone, env) {
 /** "pedido NS-1234-..." ou "(pedido abc123)" — o texto do botão do site traz o código. */
 export function referenciaDePedido(texto) {
   const t = String(texto || '');
-  return t.match(/\b(NS-[A-Z0-9-]+)\b/i)?.[1] || t.match(/pedido\s*#?\s*([A-Za-z0-9_-]{6,64})/i)?.[1] || '';
+  return t.match(/\b(NS-[A-Z0-9-]+)\b/i)?.[1] || t.match(/[?&](?:orderId|orderRef|pedido|id)=([A-Za-z0-9_-]{6,64})/i)?.[1] || t.match(/pedido\s*#?\s*([A-Za-z0-9_-]{6,64})/i)?.[1] || '';
 }
 
 function pedidoPago(pedido) {

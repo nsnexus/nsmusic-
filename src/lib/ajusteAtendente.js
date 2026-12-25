@@ -35,12 +35,14 @@ export function estaGravando(p) {
   return p?.productionStatus === 'GERANDO_AUDIO' || Boolean(p?.gerandoNovaVersao);
 }
 
-/** O pedido é mesmo de quem está na conversa: mesmo WhatsApp, ou a pessoa escreveu o código dele. */
+/** O pedido é mesmo de quem está na conversa: mesmo WhatsApp, ou a pessoa mandou o código ou o link dele. */
 export function podeMexer(pedido, { telefone = '', textoCliente = '' } = {}) {
   const meus = variantesDigitos(telefone);
   if (meus.length && variantesDigitos(pedido?.customerPhone).some((v) => meus.includes(v))) return true;
   const codigo = String(pedido?.orderNumber || '').toUpperCase();
-  return codigo.length >= 6 && String(textoCliente).toUpperCase().includes(codigo);
+  if (codigo.length >= 6 && String(textoCliente).toUpperCase().includes(codigo)) return true;
+  const id = String(pedido?.id || '');
+  return id.length >= 15 && String(textoCliente).includes(id);
 }
 
 /**
