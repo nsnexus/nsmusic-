@@ -1,5 +1,6 @@
 'use client';
 
+import EscolhaGeneroVoz from '@/components/EscolhaGeneroVoz';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { converterParaWavBlob } from '@/lib/audioWav';
@@ -33,6 +34,7 @@ export default function GravarVozView({ token }) {
   const [verificacaoPublicUrl, setVerificacaoPublicUrl] = useState('');
 
   // Estados de Processamento e Feedback
+  const [generoVoz, setGeneroVoz] = useState('');
   const [processando, setProcessando] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [erroAcao, setErroAcao] = useState('');
@@ -269,6 +271,10 @@ export default function GravarVozView({ token }) {
       setErroAcao('Por favor, grave a leitura da frase de segurança.');
       return;
     }
+    if (!generoVoz) {
+      setErroAcao('Marque se a sua voz é feminina ou masculina para continuar.');
+      return;
+    }
 
     setProcessando(true);
     setErroAcao('');
@@ -315,7 +321,7 @@ export default function GravarVozView({ token }) {
       if (!renovacao) fetch(`/api/voice/invite/${encodeURIComponent(token)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voiceTaskId: cData.taskId, sampleAudioUrl: amostraPublicUrl, verifyAudioUrl: upData.url })
+        body: JSON.stringify({ voiceTaskId: cData.taskId, generoVoz, sampleAudioUrl: amostraPublicUrl, verifyAudioUrl: upData.url })
       }).catch((e) => console.warn('[voz] Não registrou a tarefa no link:', e?.name));
 
       // 3. Polling da criação do Voice ID com detecção de falha
@@ -389,6 +395,7 @@ export default function GravarVozView({ token }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               voiceId: finalVoiceId,
+              generoVoz,
               voiceRecordingId: createdRecordId,
               sampleAudioUrl: amostraPublicUrl,
               verifyAudioUrl: upData.url,
@@ -911,6 +918,9 @@ export default function GravarVozView({ token }) {
             </div>
 
             {/* Botão de Concluir */}
+            {verificacaoBlob && !gravando && (
+              <EscolhaGeneroVoz valor={generoVoz} aoEscolher={setGeneroVoz} escuro desabilitado={processando} />
+            )}
             {verificacaoBlob && !gravando && (
               <button
                 type="button"

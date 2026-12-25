@@ -6,6 +6,7 @@ vi.mock('@/lib/supabaseDb', () => ({
   updateOrder: vi.fn(async (id, u) => { store[id] = { ...(store[id] || {}), ...u }; }),
   getTask: vi.fn(async () => null),
   saveTask: vi.fn(async () => {}),
+  saveSunoTask: vi.fn(async () => true),
 }));
 let vozDisponivel = false;
 vi.mock('@/lib/kieVoiceApi.js', () => ({ checarVozDisponivel: async () => ({ disponivel: vozDisponivel, expirada: !vozDisponivel }) }));
@@ -23,6 +24,17 @@ describe('voz clonada expirada', () => {
     expect(r).toEqual({ retried: false, reason: 'voz_expirada' });
     expect(store.b1.productionStatus).toBe('AUDIO_GERADO');
     expect(store.b1.sunoError).toMatch(/voz_expirada/);
+  });
+
+  it('voz de mulher em pedido com tag masculina antiga: pede voz feminina', async () => {
+    vozDisponivel = true;
+    store.b3 = { isCustomVoice: true, customVoiceId: 'v1', generoVoz: 'feminina', lyrics: 'letra' };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: 200, data: { taskId: 't1' } })));
+    const r = await requestSunoGeneration({ orderId: 'b3', prompt: 'letra', tags: 'sertanejo, male lead vocal', useCustomVoice: true }, { KIE_API_KEY: 'k' });
+    expect(r.ok).toBe(true);
+    const corpo = fetchSpy.mock.calls.map(([, o]) => { try { return JSON.parse(o.body); } catch { return {}; } }).find((b) => b.input?.persona_id);
+    expect(corpo.input.vocal_gender).toBe('f');
+    fetchSpy.mockRestore();
   });
 
   it('gerar com a voz expirada responde 409 claro, sem chamar a geração', async () => {

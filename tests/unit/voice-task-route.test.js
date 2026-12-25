@@ -94,6 +94,14 @@ describe('Kie voice workflow', () => {
     expect(mocks.saveTask).toHaveBeenCalledWith('song-task', 'PROCESSING', { kieTaskApi: 'jobs' }, 'own-test-order', expect.any(Object), expect.any(Object));
   });
 
+  it('manda e guarda no pedido se a voz é feminina ou masculina', async () => {
+    fetch.mockResolvedValueOnce(job('success'));
+    fetch.mockResolvedValueOnce(response({ code: 200, data: { taskId: 'song-task' } }));
+    await post({ action: 'generate_song', voiceId, prompt: 'Letra', style: 'Sertanejo', orderId: 'own-test-order', generoVoz: 'feminina' });
+    expect(JSON.parse(fetch.mock.calls[1][1].body).input.vocal_gender).toBe('f');
+    expect(mocks.updateOrder).toHaveBeenCalledWith('own-test-order', expect.objectContaining({ generoVoz: 'feminina' }), expect.any(Object));
+  });
+
   it('persists a completed jobs song for the linked order', async () => {
     fetch.mockResolvedValueOnce(job('success', { data: [{ id: 'track', audio_url: 'https://cdn1.suno.ai/track.mp3' }] }, 'ai-music-api/generate'));
     mocks.getTask.mockResolvedValueOnce({ orderId: 'own-test-order' });

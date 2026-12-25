@@ -207,6 +207,7 @@ export async function updateVoiceInvite(token, updates = {}, env = {}) {
         voiceRecordingId: updatedInvite.voiceRecordingId,
         sampleAudioUrl: updatedInvite.sampleAudioUrl,
         verifyAudioUrl: updatedInvite.verifyAudioUrl,
+        generoVoz: updatedInvite.generoVoz,
         status: 'ativo'
       }, env);
     } catch (saveErr) {

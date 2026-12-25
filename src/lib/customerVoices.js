@@ -1,5 +1,6 @@
 import { getSupabaseEdge } from './supabase-edge.js';
 import { updateOrder } from './supabaseDb.js';
+import { generoValido } from './kieVoice.js';
 
 /**
  * Sanitiza o número de telefone/WhatsApp para um padrão numérico único (ex: 5511999999999).
@@ -131,6 +132,8 @@ export async function saveCustomerVoice(data = {}, env = {}) {
       chave: `voice_${cleanPhone}`,
       valor: {
         ...payload,
+        // Só na config: a tabela customer_voices não tem essa coluna.
+        generoVoz: generoValido(data.generoVoz),
         createdAt: data.createdAt || nowIso
       },
       updated_at: nowIso
@@ -143,6 +146,33 @@ export async function saveCustomerVoice(data = {}, env = {}) {
     voiceId: payload.voice_id,
     status: payload.status
   };
+}
+
+/** Se a voz salva neste telefone é feminina ou masculina (o cliente marcou). null = não sabemos. */
+export async function generoDaVozSalva(phone, voiceId, env = {}) {
+  const cleanPhone = sanitizePhone(phone);
+  const supabase = cleanPhone.length >= 10 ? getSupabaseEdge(env) : null;
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase.from('config').select('valor').eq('chave', `voice_${cleanPhone}`).maybeSingle();
+    const v = data?.valor || {};
+    return (v.voice_id || v.voiceId) === voiceId ? generoValido(v.generoVoz) : null;
+  } catch (e) {
+    console.warn('[customerVoices] Não deu para ler o gênero da voz:', e?.message);
+    return null;
+  }
+}
+
+/** Voz gravada antes da pergunta existir: guarda a resposta para as próximas músicas. */
+export async function lembrarGeneroDaVoz(phone, voiceId, generoVoz, env = {}) {
+  const cleanPhone = sanitizePhone(phone);
+  const supabase = cleanPhone.length >= 10 && generoValido(generoVoz) ? getSupabaseEdge(env) : null;
+  if (!supabase) return;
+  const chave = `voice_${cleanPhone}`;
+  const { data } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
+  const v = data?.valor;
+  if (!v || (v.voice_id || v.voiceId) !== voiceId || v.generoVoz === generoVoz) return;
+  await supabase.from('config').upsert({ chave, valor: { ...v, generoVoz }, updated_at: new Date().toISOString() });
 }
 
 /**

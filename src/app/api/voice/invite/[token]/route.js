@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { getVoiceInvite, updateVoiceInvite } from '@/lib/voiceInvites';
 import { readEnvValue } from '@/lib/envValue';
+import { generoValido } from '@/lib/kieVoice';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -76,6 +77,7 @@ export async function POST(req, { params }) {
 
     const body = await req.json().catch(() => ({}));
     const { voiceId, voiceRecordingId, sampleAudioUrl, verifyAudioUrl, phone, customerName, voiceTaskId } = body;
+    const generoVoz = generoValido(body.generoVoz) || generoValido(invite.generoVoz);
 
     // Passo intermediário: a voz foi enviada à IA. Guarda a tarefa para o painel conseguir concluir
     // o link sozinho se o salvamento final não chegar (cliente fechou a tela, rede caiu, banco lento).
@@ -85,6 +87,7 @@ export async function POST(req, { params }) {
       }
       await updateVoiceInvite(token, {
         voiceTaskId: String(voiceTaskId),
+        generoVoz,
         sampleAudioUrl: sampleAudioUrl || invite.sampleAudioUrl || null,
         verifyAudioUrl: verifyAudioUrl || invite.verifyAudioUrl || null,
         gravadoEm: new Date().toISOString(),
@@ -121,6 +124,7 @@ export async function POST(req, { params }) {
 
     const res = await updateVoiceInvite(token, {
       voiceId,
+      generoVoz,
       voiceRecordingId: voiceRecordingId || null,
       sampleAudioUrl: sampleAudioUrl || null,
       verifyAudioUrl: verifyAudioUrl || null,
@@ -158,6 +162,7 @@ export async function POST(req, { params }) {
             if (hasComboOrVoice && !ord.custom_voice_id) {
               await updateOrder(ord.id, {
                 customVoiceId: voiceId,
+                generoVoz,
                 voiceRecordingId: voiceRecordingId || null,
                 isCustomVoice: true,
                 voiceType: 'minha_voz',
@@ -170,6 +175,11 @@ export async function POST(req, { params }) {
       } catch (linkErr) {
         console.warn('[voice/invite/token] Não foi possível vincular a pedidos existentes:', linkErr.message);
       }
+    }
+
+    if (renovacao && invite.orderId && generoVoz) {
+      const { updateOrder } = await import('@/lib/supabaseDb');
+      await updateOrder(invite.orderId, { generoVoz }, env).catch((e) => console.warn('[voice/invite/token] Não salvou o gênero da voz:', e?.message));
     }
 
     // Voz confirmada pela Kie: gera a música com ela agora, antes que expire.
