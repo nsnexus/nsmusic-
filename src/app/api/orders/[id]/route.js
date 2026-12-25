@@ -7,6 +7,7 @@ import { origemDaVersao } from '@/lib/origemVersao';
 import { requireAdmin } from '@/lib/auth';
 import { assinaturaAudio } from '@/lib/assinaturaAudio';
 import { estaGravando, puxarResultadoDaGeracao } from '@/lib/puxarGeracao';
+import { podeTerMusicaPerdida, recuperarAoAbrir } from '@/lib/recuperarMusica';
 
 export const runtime = 'edge';
 
@@ -42,6 +43,10 @@ export async function GET(req, { params }) {
     // (o aviso da Kie às vezes não chega — ver src/lib/puxarGeracao.js). A próxima leitura mostra.
     if (estaGravando(order) && ctx?.ctx?.waitUntil) {
       ctx.ctx.waitUntil(puxarResultadoDaGeracao(order, env));
+    }
+    // Música gravada que não entrou no pedido (página parada em "Preparando os arquivos").
+    if (podeTerMusicaPerdida(order) && ctx?.ctx?.waitUntil) {
+      ctx.ctx.waitUntil(recuperarAoAbrir(order, env, getSupabaseEdge(env)));
     }
 
     // As consultas abaixo (histórico de áudio, pedido vinculado e checagem de admin) são
