@@ -32,6 +32,8 @@ import { opcoesDeAprovacao } from './segundoPlano.js';
 import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { estaGravando as gravandoVersaoNova } from './ajusteAtendente.js';
 import { anotarDuvida } from './personaConfig.js';
+import { jaTemVideoSalvo } from './acessoVideo.js';
+import { situacaoDoVideo } from './videoPronto.js';
 import { abrirLeva } from './rajadaMensagens.js';
 import { resolveCriarUrl } from './whatsapp.js';
 
@@ -82,7 +84,9 @@ export function lerPayloadAutoResponder(body) {
   const isTestMessage = q.isTestMessage === true || String(q.isTestMessage).toLowerCase() === 'true';
   const digitos = sender.replace(/\D/g, '');
   const telefone = digitos.length >= 10 && digitos.length <= 15 ? telefoneCanonico(digitos) || digitos : '';
-  return { sender, telefone, message, isGroup, isTestMessage };
+  // O que este app sabe fazer (1.9+). Sem isto ela não promete o que um app antigo não faz.
+  const recursos = Array.isArray(body?.recursos) ? body.recursos.map(String) : [];
+  return { sender, telefone, message, isGroup, isTestMessage, recursos };
 }
 
 /**
@@ -138,6 +142,8 @@ const PEDE_TEXTO = 'Por aqui eu não consigo ouvir áudio. 🙏 Me escreve o que
 const SITE = 'https://nsmusic.ia.br';
 const PAUSA_MS = 12 * 60 * 60 * 1000;
 const GRAVACAO_MS = 20 * 60 * 1000;
+// Antes disto o pedido pode ainda não ter sido marcado como gravando: não é falha.
+const INICIO_GRAVACAO_MS = 3 * 60 * 1000;
 const MENU_REPETIDO_MS = 2 * 60 * 1000;
 
 const OPCOES = { 1: 'ajuste', 2: 'ajuste_parado', 3: 'musicas', 4: 'paguei', 5: 'nova', 6: 'atendente' };
@@ -217,6 +223,63 @@ export async function devolverParaAtendente(body, env = {}) {
   return { ok: true };
 }
 
+/**
+ * O app pergunta de minuto em minuto se a versão nova saiu (pedido do dono, 24/12/2026). Quando sai,
+ * devolve a mensagem para o cliente, com o link e, se não pagou, o convite para pagar.
+ * Repetir a pergunta depois do aviso devolve o MESMO aviso: só acontece se a resposta se perdeu no caminho.
+ * @returns {Promise<{replies: object[], fim: boolean, atendimento?: object}>}
+ */
+export async function acompanharGravacao(body, env = {}, agora = Date.now()) {
+  const { sender, telefone } = lerPayloadAutoResponder(body);
+  const supabase = getSupabaseEdge(env);
+  if (!sender || !supabase) return { replies: [], fim: true };
+  const chave = chaveConversa(telefone, sender);
+  const { data, error } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
+  if (error) return { replies: [], fim: false };
+  const conversa = data?.valor || {};
+  const a = conversa.acompanhando;
+  if (!a?.pedidoId) return { replies: [], fim: true };
+  if (a.aviso) return { replies: [{ message: a.aviso }], fim: true };
+  // O dono assumiu a conversa: quem fala com o cliente agora é ele.
+  if (agora - Date.parse(conversa.pausadoEm || '') < PAUSA_MS) return { replies: [], fim: true };
+
+  let pedido = await findOrderByIdOrNumber(a.pedidoId, env).catch(() => null);
+  if (!pedido) return { replies: [], fim: false };
+  if (gravandoVersaoNova(pedido)) {
+    await puxarResultadoDaGeracao(pedido, env);
+    pedido = await findOrderByIdOrNumber(a.pedidoId, env).catch(() => null) || pedido;
+  }
+  const gravando = gravandoVersaoNova(pedido);
+  const links = montarLinksDaMusica(pedido);
+  const nome = String(pedido.honoreeName || '').trim();
+  const pronta = !gravando && links.temMusica && assinaturaAudio(pedido) !== a.antes;
+  if (!pronta && agora - Date.parse(a.desde || '') < (gravando ? GRAVACAO_MS : INICIO_GRAVACAO_MS)) return { replies: [], fim: false };
+
+  const daMusica = nome ? ` da música para ${nome}` : ' da sua música';
+  const paga = pedidoPago(pedido) || pedidoEhBonus(pedido);
+  const aviso = pronta
+    ? `Prontinho, a versão nova${daMusica} ficou pronta! 🎶 Ouve aqui:\n${links.linkEntrega}\n\n${paga
+      ? 'Se aparecer a antiga, é só fechar a página e abrir de novo. Me conta se ficou do jeito que você queria?'
+      : 'Se gostou, é nessa mesma página que você faz o Pix e libera a música completa. Me conta o que achou?'}`
+    : `A versão nova${daMusica} está demorando mais do que devia, desculpa! 🙏 Já chamei uma pessoa da equipe pra ver isso e te respondem por aqui mesmo.`;
+  const atendimento = pronta ? null : {
+    motivo: `A versão nova não ficou pronta (${Math.round((agora - Date.parse(a.desde || '')) / 60000)} min). Ver a gravação no painel.`,
+    cliente: String(pedido.customerName || '').trim().slice(0, 80),
+    homenageado: nome.slice(0, 80),
+    pedido: pedido.orderNumber || '',
+    telefone: telefone || '',
+  };
+  if (atendimento && telefone) await pauseAgentForPhone(telefone, env);
+  await gravarConversa(supabase, chave, {
+    ...conversa,
+    pedidoId: pedido.id,
+    acompanhando: { ...a, aviso },
+    ...(atendimento ? { pausadoEm: new Date(agora).toISOString(), atendimento } : {}),
+    historico: acrescentarAoHistorico(conversa.historico, 'atendente', aviso),
+  });
+  return { replies: [{ message: aviso }], fim: true, ...(atendimento ? { atendimento: { novo: true, ...atendimento } } : {}) };
+}
+
 /** Cliente escreveu com a conversa na mão do dono: o app atualiza (ou recria) o cartão dele. */
 function avisoDeEspera(conversa, telefone, message) {
   if (ehSoConfirmacao(message) || tipoDeMidia(message) === 'figurinha') return { replies: [] };
@@ -235,7 +298,7 @@ function avisoDeEspera(conversa, telefone, message) {
 }
 
 export async function processarAutoResponder(body, env = {}) {
-  const { sender, telefone, message, isGroup, isTestMessage } = lerPayloadAutoResponder(body);
+  const { sender, telefone, message, isGroup, isTestMessage, recursos } = lerPayloadAutoResponder(body);
   if (isGroup || !message || ehReacao(message)) return { replies: [] };
   // O mesmo celular pode ter o WhatsApp pessoal do dono: só o Business é atendido (22/12/2026).
   if (!isTestMessage && String(body?.messengerPackageName || '').trim() === 'com.whatsapp') return { replies: [] };
@@ -261,7 +324,7 @@ export async function processarAutoResponder(body, env = {}) {
   if (!leva) return { replies: [] };
   let resposta;
   try {
-    resposta = await atender({ telefone, message: leva.textos.join('\n'), textos: leva.textos, chegouOutra: leva.chegouOutra, supabase, chave }, env);
+    resposta = await atender({ telefone, recursos, message: leva.textos.join('\n'), textos: leva.textos, chegouOutra: leva.chegouOutra, supabase, chave }, env);
   } catch (err) {
     await leva.concluir();
     throw err;
@@ -272,7 +335,7 @@ export async function processarAutoResponder(body, env = {}) {
   return resposta;
 }
 
-async function atender({ telefone, message, textos, chegouOutra, supabase, chave }, env) {
+async function atender({ telefone, recursos, message, textos, chegouOutra, supabase, chave }, env) {
   const [conversa, pausadoNoChip] = await Promise.all([
     lerConversa(supabase, chave),
     telefone ? isAgentPausedForPhone(telefone, env) : false,
@@ -378,6 +441,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
   /**
    * Pacote de áudios para o app. Com principal e bônus prontas vão as 4 de uma vez, na mesma ordem e
    * numeração da página (1 e 2 = principal, 3 e 4 = bônus). `soEsta`: o cliente pediu só uma delas.
+   * `videos`: os vídeos já montados dessas canções, conferidos no nosso armazenamento.
    */
   const montarAudioJob = async (pedido, { soEsta = false } = {}) => {
     const outra = soEsta ? null : await outraCancao(pedido);
@@ -391,12 +455,21 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       return { url, label: nome ? `${nome} - Versão ${i + 1}` : `Versão ${i + 1}` };
     }));
     if (!tracks.length) return null;
+    const r2 = String(env?.R2_PUBLIC_URL || process.env.R2_PUBLIC_URL || '').trim();
+    const comVideo = (await Promise.all(cancoes.map(async (p) => (
+      situacaoDoVideo(p) === 'pronto' && await jaTemVideoSalvo(p, env?.nsmusic_media, r2) ? p : null
+    )))).filter(Boolean);
+    const videos = comVideo.map((p, i) => ({
+      url: String(p.videoUrl || p.extras?.videoUrl),
+      label: `Video${comVideo.length > 1 ? ` ${i + 1}` : ''}${nomeDe(p) ? ` - ${nomeDe(p)}` : ''}`,
+    }));
     return {
       orderId: pedido.id,
       orderNumber: pedido.orderNumber || '',
       honoreeName: [...new Set(cancoes.map(nomeDe).filter(Boolean))].join(' e '),
       phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
       tracks,
+      ...(videos.length ? { videos } : {}),
     };
   };
 
@@ -485,6 +558,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       esperandoComprovante: String(conversa.aguardando || '').startsWith('comprovante'),
       proposta: conversa.proposta || null,
       telefone,
+      recursos,
     }, env, {
       // Achou um: traz todos os do mesmo número junto, para ela poder listar.
       procurarPedido: async (ref) => {
@@ -525,9 +599,17 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
       ...(r.pedido ? { pedidoId: r.pedido.id } : {}),
       ...(/comprovante/i.test(r.resposta) || String(conversa.aguardando || '').startsWith('comprovante') ? { aguardando: 'comprovante' } : {}),
     };
+    // Tem gravação andando: o app pergunta de minuto em minuto e avisa o cliente quando ficar pronta.
+    const emGravacao = recursos.includes('acompanhar') ? [r.pedido, ...pedidos].find((p) => p && gravandoVersaoNova(p)) : null;
+    const acompanhar = emGravacao ? { acompanhar: true } : null;
+    if (emGravacao && conversa.acompanhando?.pedidoId === emGravacao.id && !conversa.acompanhando.aviso && !r.gravou) {
+      extra.acompanhando = conversa.acompanhando;
+    } else {
+      extra.acompanhando = emGravacao ? { pedidoId: emGravacao.id, desde: new Date().toISOString(), antes: assinaturaAudio(emGravacao) } : null;
+    }
     if (r.acao === 'silencio') {
-      await gravarConversa(supabase, chave, { ...conversa, nota: r.nota, proposta: r.proposta || null, historico: historicoComCliente });
-      return { replies: [] };
+      await gravarConversa(supabase, chave, { ...conversa, nota: r.nota, proposta: r.proposta || null, acompanhando: extra.acompanhando, historico: historicoComCliente });
+      return { replies: [], ...(acompanhar || {}) };
     }
     // Despedida: a fala é dela; o Instagram e a dica do tema entram 1 vez a cada 6 h.
     if (r.acao === 'despedida' && !recente(conversa.agradeceuEm, INTERVALO_AGRADECIMENTO_MS)) {
@@ -536,7 +618,7 @@ async function atender({ telefone, message, textos, chegouOutra, supabase, chave
     }
     if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra, null, r.motivo || r.duvida || `Ele disse: ${mensagens.join(' / ').slice(0, 140)}`, r.pedido);
     if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: await montarAudioJob(r.pedido, { soEsta: r.soEsta }) });
-    const saida = await responder(r.resposta, { ...extra, ...(r.acao === 'mandar_letra' ? { anotar: ` ${LETRA_ENVIADA}` } : {}) });
+    const saida = await responder(r.resposta, { ...extra, ...(r.acao === 'mandar_letra' ? { anotar: ` ${LETRA_ENVIADA}` } : {}) }, acompanhar);
     if (r.letraNova) saida.replies.push({ message: r.letraNova.slice(0, 3500) });
     if (r.acao === 'mandar_letra') saida.replies.push({ message: String(r.pedido.lyrics).trim().slice(0, 3500) });
     return saida;
