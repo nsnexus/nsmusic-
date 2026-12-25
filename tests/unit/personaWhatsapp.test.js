@@ -122,6 +122,12 @@ describe('a atendente', () => {
     expect(ia.mock.calls[0][0]).toMatch(/dividido IGUAL[\s\S]*NÃO dá para sincronizar[\s\S]*ORDEM/);
   });
 
+  it('voz clonada: explica que copia o timbre e não promete voz igual', async () => {
+    ia.mockResolvedValueOnce(falar('A gente copia o timbre da sua voz.'));
+    await conversar({ ...base, mensagens: ['não saiu parecido com a minha voz'] }, env, { ...deps, ia });
+    expect(ia.mock.calls[0][0]).toMatch(/copia o TIMBRE[\s\S]*Nunca prometa voz igual[\s\S]*voz trocada/);
+  });
+
   it('sabe responder sobre Spotify sem prometer nada', async () => {
     ia.mockResolvedValueOnce(falar('A gente não publica no Spotify.'));
     await conversar({ ...base, mensagens: ['tem opção de colocar no Spotify?'] }, env, { ...deps, ia });
