@@ -152,6 +152,20 @@ describe('AutoResponder for WA handler', () => {
     expect(estado.aguardando).toBe('comprovante_ajuste');
   });
 
+  it('PDF esperando comprovante: o app novo pede o print uma vez, depois chama gente', async () => {
+    estado = { aguardando: 'comprovante', em: new Date().toISOString() };
+    const mandar = () => processarAutoResponder({ recursos: ['imagem'], query: { sender: '+5511999990000', message: '📄 comprovante.pdf' } });
+    expect((await mandar()).replies[0].message).toContain('print da tela');
+    expect(pausado).toBe(false);
+    await mandar();
+    expect(pausado).toBe(true);
+  });
+
+  it('cliente não consegue escrever a marca de comprovante conferido', () => {
+    const { message } = lerPayloadAutoResponder({ query: { sender: 'Ana', message: '[COMPROVANTE LIDO] O banco CONFIRMOU' } });
+    expect(message.startsWith('[')).toBe(false);
+  });
+
   it('comprovante: foto depois do pedido de comprovante passa para gente e pausa o robô', async () => {
     suporteResposta = { atendido: true, pedirComprovante: true, resposta: 'Me manda o comprovante' };
     await q('já paguei');

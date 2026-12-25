@@ -47,6 +47,7 @@ data class FollowUpResult(
 object WebhookClient {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 35_000
+    private const val PHOTO_READ_TIMEOUT_MS = 75_000
 
     fun postMessage(
         webhookUrl: String,
@@ -55,6 +56,7 @@ object WebhookClient {
         message: String,
         isGroup: Boolean,
         isTestMessage: Boolean = false,
+        photoJpegBase64: String? = null,
     ): WebhookResult {
         val cleanUrl = webhookUrl.trim()
         if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {
@@ -70,7 +72,7 @@ object WebhookClient {
         val payload = JSONObject()
             .put("appMessenger", appMessenger)
             .put("messengerPackageName", packageName)
-            .put("recursos", JSONArray(listOf("videos", "acompanhar")))
+            .put("recursos", JSONArray(listOf("videos", "acompanhar", "imagem")))
             .put(
                 "query",
                 JSONObject()
@@ -81,8 +83,15 @@ object WebhookClient {
                     .put("ruleId", 0)
                     .put("isTestMessage", isTestMessage)
             )
+            .apply {
+                if (photoJpegBase64 != null) {
+                    put("imagem", JSONObject().put("mime", "image/jpeg").put("base64", photoJpegBase64))
+                }
+            }
             .toString()
             .toByteArray(Charsets.UTF_8)
+        // Ler o comprovante e consultar o banco leva mais tempo.
+        val waitMs = if (photoJpegBase64 != null) PHOTO_READ_TIMEOUT_MS else READ_TIMEOUT_MS
 
         var lastError = "Erro de conexão"
         for (attempt in 1..2) {
@@ -91,7 +100,7 @@ object WebhookClient {
                 conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
+                    readTimeout = waitMs
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                     setRequestProperty("Accept", "application/json")
@@ -125,7 +134,7 @@ object WebhookClient {
                 val audioJob = parseAudioJob(json.optJSONObject("audioJob"))
                 return WebhookResult(true, replies, "", audioJob, parseHandoff(json.optJSONObject("atendimento")), json.optBoolean("acompanhar", false))
             } catch (e: java.net.SocketTimeoutException) {
-                lastError = "Tempo esgotado (${READ_TIMEOUT_MS / 1000}s)"
+                lastError = "Tempo esgotado (${waitMs / 1000}s)"
                 // Não repete após esperar 35s inteiro para não travar o atendimento por 70s
                 return WebhookResult(false, emptyList(), lastError)
             } catch (e: Exception) {
