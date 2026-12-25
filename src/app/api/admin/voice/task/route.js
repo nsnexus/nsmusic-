@@ -200,6 +200,8 @@ export async function GET(req) {
       return NextResponse.json({ ok: true, status: failed ? 'FAILED' : completed && legacyTracks.length ? 'COMPLETED' : 'PROCESSING', tracks: completed ? legacyTracks : [], failMsg: job.failMsg });
     }
     const voz = await consultarCriacaoDeVoz(taskId, key, { jobInicial: job, conferirGravacao: type === 'job' });
+    // O cliente vê uma explicação simples; o motivo exato da Kie fica no log.
+    if (/fail/.test(String(voz.state))) console.warn(`[voice/task] leitura recusada pela Kie: ${String(voz.failMsg || 'sem motivo').slice(0, 200)}`);
     return NextResponse.json({
       ok: true, state: voz.state, progress: voz.job.progress, failMsg: voz.failMsg,
       phrase: job.phrase, verifyPhraseId: voz.job.verifyPhraseId,

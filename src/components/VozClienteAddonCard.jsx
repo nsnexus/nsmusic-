@@ -7,6 +7,7 @@ import EscolhaGeneroVoz from './EscolhaGeneroVoz';
 import { copiarTexto } from '@/lib/copiarTexto';
 import { useWhatsappSuporte, linkWhatsapp } from '@/lib/useWhatsappSuporte';
 import { converterParaWavBlob, obterDuracaoAudioSegundos } from '@/lib/audioWav';
+import { pedirFrase, mensagemDeVoz, motivoDaRecusa, FraseRecusada, COMO_LER, MAX_SEGUNDOS_FRASE } from '@/lib/fraseDeVoz';
 
 const MAX_PIX_ATTEMPTS = 3;
 const PIX_POLLING_MAX_ATTEMPTS = 150; // ~10min
@@ -279,6 +280,12 @@ export default function VozClienteAddonCard({ orderId, order }) {
     }
   };
 
+  // A frase é curta: para sozinha, senão a pessoa segue gravando e a Kie recusa.
+  useEffect(() => {
+    if (gravando && etapaGravacao === 2 && segundos >= MAX_SEGUNDOS_FRASE) pararGravacao();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gravando, etapaGravacao, segundos]);
+
   // A primeira etapa exige 30 segundos cantados; a frase de confirmação é outra gravação.
   const handleEnviarAmostra = async () => {
     if (!amostraBlob) return;
@@ -302,40 +309,16 @@ export default function VozClienteAddonCard({ orderId, order }) {
       setAmostraR2Url(upData.url);
       setStatusMsg('Gerando frase de segurança personalizada...');
 
-      // 2. Solicita frase na Kie.ai
-      const phraseRes = await fetch('/api/admin/voice/task', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'request_phrase', voiceUrl: upData.url, vocalStart: 0, vocalEnd: 30, language: 'pt' })
-      });
-      const pData = await phraseRes.json();
-      if (!phraseRes.ok || !pData.taskId) throw new Error(pData.error || 'Erro ao gerar frase de segurança.');
-
-      setPhraseTaskId(pData.taskId);
-
-      // Polling rápido para pegar a frase retornada
-      setStatusMsg('Obtendo frase de validação...');
-      let fraseObtida = '';
-      for (let i = 0; i < 15; i++) {
-        await new Promise(r => setTimeout(r, 2000));
-        const checkRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(pData.taskId)}&type=phrase`);
-        if (!checkRes.ok) throw new Error((await checkRes.json()).error || 'Não foi possível consultar a frase de validação.');
-        if (checkRes.ok) {
-          const cData = await checkRes.json();
-          if (cData.state === 'fail') throw new Error(cData.failMsg || 'A IA não conseguiu analisar a amostra de voz.');
-          if (cData.phrase) {
-            fraseObtida = cData.phrase;
-            break;
-          }
-        }
-      }
-
-      if (!fraseObtida) throw new Error('A frase de validação ainda não ficou pronta. Tente novamente em instantes.');
-      setFraseValidacao(fraseObtida);
+      // 2. Frase de confirmação da Kie.ai
+      const { taskId, frase } = await pedirFrase(upData.url);
+      setPhraseTaskId(taskId);
+      setFraseValidacao(frase);
+      setVerificacaoBlob(null);
+      setSegundos(0);
       setEtapaGravacao(2);
     } catch (err) {
       console.warn('[voz] falha no processamento:', err?.message);
-      setErroVoz('Não foi possível processar sua voz agora. Tente novamente em instantes.');
+      setErroVoz(mensagemDeVoz(err));
     } finally {
       setProcessandoVoz(false);
       setStatusMsg('');
@@ -434,6 +417,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
       setErroVoz('Marque se a sua voz é feminina ou masculina para continuar.');
       return;
     }
+    setErroVoz('');
     setProcessandoVoz(true);
     setStatusMsg('Sintetizando seu timbre de voz com Inteligência Artificial...');
 
@@ -460,6 +444,8 @@ export default function VozClienteAddonCard({ orderId, order }) {
       });
       const cData = await createRes.json();
       if (!createRes.ok || !cData.taskId) {
+        // 422: a Kie não quis esta leitura (ou a tarefa já foi usada). Só uma frase nova resolve.
+        if (createRes.status === 422) throw new FraseRecusada(motivoDaRecusa());
         throw new Error(cData.error || 'Falha ao iniciar criação do timbre na IA.');
       }
 
@@ -470,7 +456,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
       let validationFailed = false;
       let failReason = '';
 
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 52; i++) {
         await new Promise(r => setTimeout(r, 2500));
         const pRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(cData.taskId)}&type=job`);
         if (!pRes.ok) throw new Error((await pRes.json()).error || 'Não foi possível consultar a validação da voz.');
@@ -489,12 +475,16 @@ export default function VozClienteAddonCard({ orderId, order }) {
         }
       }
 
-      if (validationFailed || !createdVoiceId) {
-        throw new Error(
-          failReason
-            ? `Validação de voz recusada pela IA: ${failReason}. Certifique-se de ler a frase exata da tela em voz alta, sem cantar outra música.`
-            : 'A IA não conseguiu concluir a validação no tempo limite. Por favor, leia a frase da tela e tente novamente.'
-        );
+      if (validationFailed) throw new FraseRecusada(motivoDaRecusa(failReason));
+      if (!createdVoiceId) throw new Error('A IA está demorando para confirmar sua voz. Espere um minuto e toque no botão de novo, sem gravar outra vez.');
+
+      // A tarefa fica "success" antes de a voz existir de verdade: espera a Kie liberar o uso.
+      setStatusMsg('Confirmando sua voz...');
+      for (let i = 0; i < 20; i++) {
+        const vozRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(createdVoiceId)}&type=voz`).catch(() => null);
+        const voz = vozRes?.ok ? await vozRes.json().catch(() => ({})) : {};
+        if (voz.disponivel === true) break;
+        await new Promise((r) => setTimeout(r, 2500));
       }
 
       const finalVoiceId = createdVoiceId;
@@ -525,7 +515,22 @@ export default function VozClienteAddonCard({ orderId, order }) {
       await iniciarGeracaoComVoz(finalVoiceId, createdRecordId);
     } catch (err) {
       console.warn('[voz] falha no processamento:', err?.message);
-      setErroVoz('Não foi possível processar sua voz agora. Tente novamente em instantes.');
+      if (err instanceof FraseRecusada) {
+        setVerificacaoBlob(null);
+        setSegundos(0);
+        try {
+          setStatusMsg('Preparando uma frase nova...');
+          const { taskId, frase } = await pedirFrase(amostraR2Url);
+          setPhraseTaskId(taskId);
+          setFraseValidacao(frase);
+          setErroVoz(`${err.message} Já trocamos a frase: grave esta nova. ${COMO_LER}`);
+        } catch (e) {
+          setEtapaGravacao(1);
+          setErroVoz(`${err.message} ${mensagemDeVoz(e)}`);
+        }
+      } else {
+        setErroVoz(mensagemDeVoz(err));
+      }
     } finally {
       setProcessandoVoz(false);
       setStatusMsg('');
@@ -943,7 +948,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
             {etapaGravacao === 2 && (
               <div>
                 <p style={{ fontSize: '0.88rem', color: '#fef08a', marginBottom: '14px', lineHeight: 1.5, background: 'rgba(234, 179, 8, 0.1)', padding: '10px 14px', borderRadius: '10px', border: '1px solid rgba(234, 179, 8, 0.3)' }}>
-                  ⚠️ <strong>Passo Obrigatório de Validação:</strong> Para a IA ativar o seu modelo vocal, leia <u>exatamente a frase abaixo em voz alta</u> com a sua voz natural (não cante outra música aqui):
+                  ⚠️ <strong>Passo Obrigatório de Validação:</strong> Para a IA ativar o seu modelo vocal, leia <u>exatamente a frase abaixo em voz alta</u>, uma vez só, falando normal. <strong>Não cante aqui</strong> e pare a gravação quando terminar:
                 </p>
 
                 <div style={{
@@ -968,6 +973,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
                     <button
                       type="button"
                       onClick={iniciarGravacao}
+                      disabled={processandoVoz}
                       style={{
                         background: '#3b82f6',
                         color: '#fff',
@@ -999,6 +1005,8 @@ export default function VozClienteAddonCard({ orderId, order }) {
                   )}
                 </div>
 
+                {/* Depois de uma recusa não há gravação ainda: o aviso precisa aparecer mesmo assim. */}
+                {!verificacaoBlob && !gravando && (processandoVoz ? statusMsg : erroVoz) && <p role={processandoVoz ? 'status' : 'alert'} style={{ margin: '0 0 10px', padding: '10px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.9rem', lineHeight: 1.4 }}>{processandoVoz ? statusMsg : erroVoz}</p>}
                 {verificacaoBlob && !gravando && (
 <>
                   <EscolhaGeneroVoz valor={generoVoz} aoEscolher={setGeneroVoz} escuro desabilitado={processandoVoz} />
