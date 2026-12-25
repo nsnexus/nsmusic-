@@ -323,7 +323,9 @@ export async function processarAutoResponder(body, env = {}) {
       telefone ? isAgentPausedForPhone(telefone, env) : false,
     ]);
     if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return avisoDeEspera(antes, telefone, message);
-    if (ehRepetida(message, antes.historico)) return { replies: [] };
+    // Já pedimos o print e veio o mesmo PDF: ele não entendeu, não é notificação repetida.
+    const mesmoPdf = antes.pediuPrint && tipoDeMidia(message) === 'arquivo';
+    if (!mesmoPdf && ehRepetida(message, antes.historico)) return { replies: [] };
   }
   const imagem = tipoDeMidia(message) === 'arquivo' ? imagemDoApp(body) : null;
   if (imagem) message = await textoDaFoto(imagem, { telefone, supabase, chave }, env) || message;
