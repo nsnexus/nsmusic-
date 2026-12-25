@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
     private val queueReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            updatePermissionStatus()
             renderWaiting()
             renderQueue()
             renderLogs()
@@ -98,7 +99,7 @@ class MainActivity : AppCompatActivity() {
 
         // Cabeçalho
         root.addView(TextView(this).apply {
-            text = "NS Responder v1.9"
+            text = "NS Responder v${packageManager.getPackageInfo(packageName, 0).versionName}"
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
@@ -340,6 +341,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        if (isNotificationListenerEnabled() && !WhatsAppNotificationListener.connected) {
+            WhatsAppNotificationListener.reconnect(this)
+            listenerStatusText.postDelayed({ if (!isDestroyed) updatePermissionStatus() }, 4_000L)
+        }
         renderWaiting()
         renderQueue()
         renderMuted()
@@ -655,12 +660,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePermissionStatus() {
         val granted = isNotificationListenerEnabled()
-        listenerStatusText.text = if (granted) {
-            "Acesso às notificações: ATIVO"
-        } else {
-            "Acesso às notificações: PENDENTE (toque abaixo para ativar)"
+        val connected = WhatsAppNotificationListener.connected
+        val noUrl = AppConfig.load(this).webhookUrl.isBlank()
+        val lastSeen = WhatsAppNotificationListener.lastSeenAt(this)
+        listenerStatusText.text = buildString {
+            append(
+                when {
+                    !granted -> "Acesso às notificações: PENDENTE (toque abaixo para ativar)"
+                    !connected -> "Leitor de mensagens: DESLIGADO pelo Android. Toque abaixo, desligue e ligue o NS Responder."
+                    noUrl -> "Falta a URL do Webhook: ninguém está sendo respondido."
+                    else -> "Leitor de mensagens: LIGADO"
+                }
+            )
+            if (lastSeen > 0L) {
+                append("\nÚltimo aviso do WhatsApp: ")
+                append(SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(lastSeen)))
+            }
         }
-        listenerStatusText.setTextColor(if (granted) green else red)
+        listenerStatusText.setTextColor(if (granted && connected && !noUrl) green else red)
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoring = pm?.isIgnoringBatteryOptimizations(packageName) == true
