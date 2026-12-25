@@ -116,6 +116,12 @@ describe('a atendente', () => {
     expect((await conversar(base, env, { ...deps, ia })).falhou).toBe(true);
   });
 
+  it('sabe responder sobre Spotify sem prometer nada', async () => {
+    ia.mockResolvedValueOnce(falar('A gente não publica no Spotify.'));
+    await conversar({ ...base, mensagens: ['tem opção de colocar no Spotify?'] }, env, { ...deps, ia });
+    expect(ia.mock.calls[0][0]).toMatch(/SPOTIFY[\s\S]*NÃO publica[\s\S]*Nunca prometa/);
+  });
+
   it('não manda música de pedido não pago', async () => {
     ia.mockResolvedValueOnce(falar('Vou mandar!', { acao: { nome: 'mandar_musicas' } })).mockResolvedValueOnce(falar('Ela libera depois do Pix.'));
     const r = await conversar({ ...base, pedidos: [{ ...pedido, paymentStatus: 'AGUARDANDO_PAGAMENTO' }] }, env, { ...deps, ia });
