@@ -301,18 +301,31 @@ function avisoDeEspera(conversa, telefone, message) {
   };
 }
 
+/**
+ * WhatsApp PESSOAL do dono (liberado em 25/12/2026, com os números do Business suspensos): a atendente
+ * só fala com cliente. Família e amigos ficam sem resposta automática.
+ */
+async function ehClienteNoPessoal({ telefone, message, supabase, chave }, env) {
+  if (/vim do chat de suporte|\bns ?music\b|nsmusic\.ia\.br|\bNS-[A-Z0-9]{4,}/i.test(message)) return true;
+  // Número fora da agenda (na agenda, o app só recebe o nome) falando do nosso assunto.
+  if (telefone && /m[úu]sica|\bpedido\b|\bletra\b|homenagem/i.test(message)) return true;
+  const conversa = await lerConversa(supabase, chave);
+  if (Array.isArray(conversa.historico) && conversa.historico.length) return true;
+  return telefone ? (await findOrdersByPhone(telefone, env, 1)).length > 0 : false;
+}
+
 export async function processarAutoResponder(body, env = {}) {
   const { sender, telefone, message: recebida, isGroup, isTestMessage, recursos } = lerPayloadAutoResponder(body);
   let message = recebida;
   if (isGroup || !message || ehReacao(message)) return { replies: [] };
-  // O mesmo celular pode ter o WhatsApp pessoal do dono: só o Business é atendido (22/12/2026).
-  if (!isTestMessage && String(body?.messengerPackageName || '').trim() === 'com.whatsapp') return { replies: [] };
   if (isTestMessage) {
     return { replies: [{ message: 'Conexão com o servidor da NS Music funcionando! 🎵' }] };
   }
 
   const supabase = getSupabaseEdge(env);
   const chave = chaveConversa(telefone, sender);
+  if (String(body?.messengerPackageName || '').trim() === 'com.whatsapp'
+    && !(await ehClienteNoPessoal({ telefone, message, supabase, chave }, env))) return { replies: [] };
 
   // Pedaços de um mesmo recado viram uma resposta só. "menu" e "1".."6" respondem na hora.
   // Conversa que está com o dono: sai logo, sem segurar o app esperando (só agradecimento e "menu" seguem).

@@ -70,10 +70,20 @@ describe('AutoResponder for WA handler', () => {
     expect(await processarAutoResponder({ query: { sender: '+5511999990000', message: 'ok 👍', isGroup: false } })).toEqual({ replies: [] });
   });
 
-  it('responde só o WhatsApp Business, nunca o pessoal', async () => {
-    const de = (messengerPackageName) => processarAutoResponder({ messengerPackageName, query: { sender: '+5511999990000', message: 'meu pedido é NS-AUTO1' } });
-    expect(await de('com.whatsapp')).toEqual({ replies: [] });
-    expect((await de('com.whatsapp.w4b')).replies).toHaveLength(1);
+  it('no WhatsApp pessoal responde cliente e fica quieto com os outros contatos', async () => {
+    const de = async (sender, message, messengerPackageName = 'com.whatsapp') => {
+      estado = {};
+      return (await processarAutoResponder({ messengerPackageName, query: { sender, message } })).replies.length;
+    };
+    const semPedido = '+5511900000000';
+    expect(await de('+5511999990000', 'oi, tudo bem?')).toBe(1); // tem pedido
+    expect(await de(semPedido, 'Olá! Vim do chat de suporte do site. Pedido NS-AUTO1')).toBe(1);
+    expect(await de('Dona Eliane', 'Olá! Vim do chat de suporte do site. Pedido NS-AUTO1')).toBe(1);
+    expect(await de(semPedido, 'quero fazer uma música')).toBe(1);
+    expect(await de(semPedido, 'oi, tudo bem?')).toBe(0);
+    expect(await de('Mãe', 'oi filho')).toBe(0);
+    expect(await de('Mãe', 'que música linda essa')).toBe(0);
+    expect(await de(semPedido, 'oi, tudo bem?', 'com.whatsapp.w4b')).toBe(1); // Business segue igual
   });
 
   it('responde mensagem de teste do app', async () => {
