@@ -24,6 +24,9 @@ export const saveTask = async (taskId, status, result = null, orderId = null, ex
 import { extractAudioTracks } from './audioTracks.js';
 export { extractAudioTracks };
 
+// Depois disso a segunda gravação é dada como perdida (a normal leva uns 5 min).
+const ESPERA_SEGUNDA_MS = 20 * 60 * 1000;
+
 export const updateTaskResult = async (taskId, result, overrideOrderId = null, env = {}) => {
   try {
     let orderId = overrideOrderId;
@@ -81,7 +84,23 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
       const foiSubstituida = (Array.isArray(orderData.tarefasSubstituidas) ? orderData.tarefasSubstituidas : [])
         .includes(taskId);
 
-      if (ehGravacaoDeAjuste) {
+      // Substituída, mas o pedido ainda não tem música nenhuma: ela entra, senão o cliente paga e fica
+      // em "Preparando os arquivos" se a segunda gravação não vier (25/12/2026, dois pedidos pagos).
+      // Com a segunda em andamento ela é provisória: `sunoTaskId` e o status continuam da segunda,
+      // que troca a música quando chegar. Se a segunda já entregou, vale a dela.
+      let provisoria = false;
+      let salvaSemMusica = false;
+      if (foiSubstituida && !jaTemAudioAtivo && !ehGravacaoDeAjuste) {
+        const segunda = orderData.sunoTaskId && orderData.sunoTaskId !== taskId
+          ? await getSunoTask(orderData.sunoTaskId, env).catch(() => null)
+          : null;
+        salvaSemMusica = !(segunda?.status === 'COMPLETED' && extractAudioTracks(segunda.result).length > 0);
+        provisoria = salvaSemMusica
+          && (orderData.productionStatus === 'GERANDO_AUDIO' || Boolean(orderData.gerandoNovaVersao))
+          && Date.now() - (Date.parse(orderData.sunoRequestedAt || '') || 0) < ESPERA_SEGUNDA_MS;
+      }
+
+      if (ehGravacaoDeAjuste || salvaSemMusica) {
         isOlderTask = false;
       } else if (foiSubstituida) {
         isOlderTask = true;
@@ -154,8 +173,8 @@ export const updateTaskResult = async (taskId, result, overrideOrderId = null, e
         audioFiles: isMesmaMusicaJaArquivada ? orderData.audioFiles : audioFiles,
         audioIds: audioIds.length > 0 ? audioIds : (orderData.audioIds || []),
         audioHistory: updatedHistory,
-        productionStatus: 'AUDIO_GERADO',
-        sunoTaskId: taskId,
+        productionStatus: provisoria ? 'GERANDO_AUDIO' : 'AUDIO_GERADO',
+        sunoTaskId: provisoria ? orderData.sunoTaskId : taskId,
         updatedAt: new Date().toISOString()
       };
 
