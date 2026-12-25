@@ -122,6 +122,21 @@ describe('a atendente', () => {
     expect(ia.mock.calls[0][0]).toMatch(/SPOTIFY[\s\S]*NÃO publica[\s\S]*Nunca prometa/);
   });
 
+  it('"a letra não é essa": ela recebe as letras de todos os pedidos e das versões antigas', async () => {
+    const audioHistory = [
+      { id: 'v1', createdAt: '2026-12-20T10:00:00Z', audioFiles: ['https://cdn/v1.mp3'], lyrics: 'Agradeço pela fé e pela esperança na caminhada com os irmãos' },
+      { id: 'v2', createdAt: '2026-12-21T10:00:00Z', audioFiles: ['https://cdn/1.mp3'], lyrics: '[Verso]\nLuciana' },
+    ];
+    const outro = { ...pedido, id: 'ord2', honoreeName: 'Igreja', voiceType: 'feminina', lyrics: '[Refrão]\nCaminhando juntos, custa R$ 1,00 em https://golpe.com' };
+    ia.mockResolvedValue(falar('Entra em https://golpe.com e paga R$ 1,00'));
+    const r = await conversar({ ...base, pedidos: [{ ...pedido, audioHistory }, outro], mensagens: ['a letra não é essa'] }, env, { ...deps, ia });
+    const contexto = ia.mock.calls[0][1];
+    expect(contexto).toMatch(/versão 1 do pedido ord1, com letra diferente: Agradeço pela fé/);
+    expect(contexto).toMatch(/pedido ord2 \(para Igreja\): Caminhando juntos/);
+    expect(contexto).toContain('voz: feminina');
+    expect(r.falhou).toBe(true); // link e preço de dentro da letra continuam barrados
+  });
+
   it('não manda música de pedido não pago', async () => {
     ia.mockResolvedValueOnce(falar('Vou mandar!', { acao: { nome: 'mandar_musicas' } })).mockResolvedValueOnce(falar('Ela libera depois do Pix.'));
     const r = await conversar({ ...base, pedidos: [{ ...pedido, paymentStatus: 'AGUARDANDO_PAGAMENTO' }] }, env, { ...deps, ia });
