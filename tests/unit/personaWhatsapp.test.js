@@ -106,6 +106,27 @@ describe('a atendente', () => {
     expect(r.resposta).toContain('caiu');
   });
 
+  // Caso José/Lena (24/12/2026): pagou o 1º pedido e citava o 2º.
+  it('Pix caiu no outro pedido da mesma pessoa: entrega o pago, sem perguntar código', async () => {
+    const citado = { ...pedido, id: 'segundo', orderNumber: 'NS-BBB-2041-2026', honoreeName: 'Lena', paymentStatus: 'AGUARDANDO_PAGAMENTO', createdAt: '2026-12-25T01:33:00Z' };
+    const quitado = { ...pedido, id: 'primeiro', orderNumber: 'NS-AAA-2111-2026', honoreeName: 'Lena', createdAt: '2026-12-25T01:21:00Z', paidAt: '2026-12-25T01:44:00Z' };
+    const conferirPagamento = vi.fn(async () => ({ ok: true, estado: 'ainda_nao_pago' }));
+    ia.mockResolvedValueOnce({ resposta: '', acao: { nome: 'conferir_pagamento' }, pedido: 'segundo' })
+      .mockResolvedValueOnce(falar('Você pagou o NS-BBB-2041-2026 ou o NS-AAA-2111-2026?'))
+      .mockResolvedValueOnce({ resposta: 'Achei seu pagamento! Já te mando as músicas da Lena.', acao: { nome: 'mandar_musicas' }, pedido: 'primeiro' });
+    const r = await conversar({ ...base, mensagens: ['Já foi feito o pagamento'], pedidos: [citado, quitado], pedidoId: 'segundo' }, env, { ...deps, ia, conferirPagamento });
+    expect(ia.mock.calls[0][1]).toContain('PAGAMENTO EM OUTRO PEDIDO');
+    expect(ia.mock.calls[1][1]).toMatch(/ACHEI\. O Pix caiu no pedido primeiro .* em 24\/12.*22:44/);
+    expect(r).toMatchObject({ acao: 'mandar_musicas', pedido: { id: 'primeiro' } });
+  });
+
+  it('nunca faz o cliente escolher entre códigos', async () => {
+    ia.mockResolvedValueOnce(falar('É o NS-BBB-2041-2026 ou o NS-AAA-2111-2026?')).mockResolvedValueOnce(falar('É a música da Lena ou a da Ana?'));
+    const r = await conversar(base, env, { ...deps, ia });
+    expect(ia.mock.calls[1][1]).toContain('comparar códigos');
+    expect(r.resposta).toBe('É a música da Lena ou a da Ana?');
+  });
+
   it('barra pagamento, preço e link inventados', async () => {
     expect(problemaNaResposta('Seu pagamento foi confirmado!', '', false)).toMatch(/pagamento/);
     expect(problemaNaResposta('O Pix ainda não caiu, tá?', '', false)).toBe('');

@@ -504,8 +504,8 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       if (tentativas >= 2) return passarParaGente('Ainda não consegui achar seu pedido. 😕 Vou deixar uma pessoa da equipe te ajudar por aqui, tá? 🙏', { tentativasPedido: 0 }, null, 'Não achei o pedido dele');
       return responder(
         tentativas === 0
-          ? 'Não achei seu pedido por este contato. 🤔 Me manda o *código do pedido* (começa com NS-) ou o *número de WhatsApp* que você usou no site, que eu procuro aqui.'
-          : 'Ainda não achei. 😕 Confere o código (começa com NS-) ou o telefone que você colocou no site e me manda de novo?',
+          ? 'Não achei seu pedido por este contato. 🤔 Qual foi o *número de WhatsApp* que você colocou no site? Me manda com o DDD que eu procuro aqui.'
+          : 'Ainda não achei. 😕 Confere o telefone que você colocou no site e me manda de novo, com o DDD? Se tiver o link da sua música, pode colar aqui também.',
         { aguardando: 'pedido', pendente: opcao, tentativasPedido: tentativas + 1 }
       );
     }
@@ -773,8 +773,8 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
     return passarParaGente('Vou deixar uma pessoa da nossa equipe te responder por aqui, tá? 🙏', {}, null, `Ele disse: ${message.slice(0, 140)}`);
   }
   return responderHumano(
-    'Cumprimente de forma natural e diga que não achou o pedido por este contato ainda; peça o código do pedido (NS-) ou o WhatsApp usado na compra para ajudar. Sem menu numerado.',
-    'Oi! Ainda não achei seu pedido por este contato. Me manda o código do pedido (NS-) ou o número que você usou no site que eu já vejo pra você.',
+    'Cumprimente de forma natural e diga que não achou o pedido por este contato ainda; pergunte o número de WhatsApp que a pessoa colocou no site (não peça código). Sem menu numerado.',
+    'Oi! Ainda não achei seu pedido por este contato. Me manda o número de WhatsApp que você colocou no site, com o DDD, que eu já vejo pra você.',
     'Sem pedido localizado ainda.',
     { aguardando: 'pedido', pendente: 'musicas', menuEm: new Date().toISOString() },
   );

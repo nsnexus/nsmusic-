@@ -1,3 +1,4 @@
+import { pagoNoLugar } from './pagoNoLugar.js';
 import { comGeracaoRegistrada } from './origemVersao.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
 import { findRecentOrderByPhone, findOrdersByPhone } from './orderLookup.js';
@@ -170,22 +171,12 @@ export async function listarMusicasPagas(phone, env = {}) {
 /**
  * O cliente diz que pagou o pedido X, a Efí diz que X não foi pago — mas muitas vezes ele criou um
  * pedido NOVO pelo mesmo número e pagou esse (caso de 20/12/2026: "Para Genilson" não pago de 19/12,
- * "Para Théo" pago em 20/12). Devolve esse outro pedido pago (criado depois deste, até 7 dias), ou null.
+ * "Para Théo" pago em 20/12). Devolve esse outro pedido pago (regra em pagoNoLugar.js), ou null.
  */
 export async function outroPedidoPago(pedido, env = {}) {
   if (!pedido?.id || !pedido?.customerPhone) return null;
   try {
-    const desde = Date.parse(pedido.createdAt || '') || 0;
-    const pedidos = await findOrdersByPhone(pedido.customerPhone, env, 10);
-    const candidatos = pedidos
-      .filter((p) => p?.id && p.id !== pedido.id)
-      .filter((p) => p.paymentStatus === 'PAGAMENTO_APROVADO' || p.paymentStatus === 'PAGO')
-      .filter((p) => {
-        const criado = Date.parse(p.createdAt || '') || 0;
-        return criado >= desde && criado - desde <= 7 * 24 * 60 * 60 * 1000;
-      })
-      .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
-    return candidatos[0] || null;
+    return pagoNoLugar(pedido, await findOrdersByPhone(pedido.customerPhone, env, 10));
   } catch (e) {
     console.warn('[agentTools] Falha ao procurar outro pedido pago:', e?.message);
     return null;
