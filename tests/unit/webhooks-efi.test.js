@@ -209,5 +209,14 @@ describe('POST /api/webhooks/efi', () => {
       expect.anything()
     );
   });
+
+  it('pagou e o banco falhou ao gravar: tenta de novo até liberar', async () => {
+    process.env.EFI_WEBHOOK_SECRET = 'segredo-correto';
+    getChargeStatusMock.mockResolvedValue({ status: 'CONCLUIDA', valor: { original: '9.99' } });
+    applyPaymentApprovalMock.mockResolvedValueOnce({ applied: false, reason: 'order_not_found' });
+    const res = await POST(makeReq('https://x/api/webhooks/efi?secret=segredo-correto', { pix: [{ txid: 'TXID1' }] }));
+    expect(res.status).toBe(200);
+    expect(applyPaymentApprovalMock).toHaveBeenCalledTimes(2);
+  });
 });
 

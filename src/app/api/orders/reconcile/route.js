@@ -5,6 +5,9 @@ import { mapSupabaseOrderToFirestore } from '@/lib/supabaseSync';
 import { getTask, updateTaskResult, extractAudioTracks } from '@/lib/db';
 import { applyPaymentApproval } from '@/lib/payments';
 import { getChargeStatus } from '@/lib/efi';
+import { aprovacaoNaoGravada } from '@/lib/aprovacaoGravada';
+import { escolherParaConferir } from '@/lib/filaConferenciaPix';
+import { opcoesDeAprovacao } from '@/lib/segundoPlano';
 import { SKU_AJUSTE, AJUSTES_CONFERIDOS_DESDE } from '@/lib/ajustePago';
 import { requireAdmin } from '@/lib/auth';
 import { resolveLatestTaskId, maybeAutoRetrySunoFailure, recordSunoFailure, PROVIDER_KIE, PROVIDER_SALPX, motivoDaKie, falhaJaTratadaPorOutraVia } from '@/lib/suno';
@@ -253,11 +256,14 @@ async function checkAndApplyCharge(orderId, txid, env, result) {
   try {
     const charge = await getChargeStatus(txid, env);
     if (charge?.status === 'CONCLUIDA') {
-      await applyPaymentApproval(orderId, txid, {
+      const r = await applyPaymentApproval(orderId, txid, {
         status: 'approved',
         transaction_amount: Number(charge.valor?.original),
-      }, env);
-      result.approved++;
+      }, env, opcoesDeAprovacao());
+      if (aprovacaoNaoGravada(r)) {
+        console.warn('[reconcile] Pix pago mas aprovação não gravada:', r.reason);
+        result.naoGravados = (result.naoGravados || 0) + 1;
+      } else result.approved++;
     } else {
       result.stillPending++;
     }
@@ -284,7 +290,6 @@ const ADDON_ACCESS = {
 // 28/11/2026: o PIX passou a valer 24 h (PIX_VALIDADE_SEGUNDOS) — a janela acompanha: validade +
 // 1 h de folga. O teto de 30 consultas por passada continua limitando a carga na Efí.
 const JANELA_PIX_MINUTOS = 25 * 60;
-const MAX_PIX_CONSULTADOS = 30;
 const LOTE_CONSULTA_EFI = 5;
 
 // Antes: pegava só os 10 pedidos AGUARDANDO_PAGAMENTO com updated_at mais recente e descartava os
@@ -317,7 +322,7 @@ async function reconcilePendingPayments(env) {
       .gte('created_at', desde)
       .lte('created_at', ate)
       .order('created_at', { ascending: false })
-      .limit(300);
+      .limit(500);
     if (intentsErr) throw new Error(intentsErr.message);
 
     // Ajustes em consulta própria: com centenas de Pix por hora, os 300 mais novos cobrem poucas
@@ -337,13 +342,21 @@ async function reconcilePendingPayments(env) {
 
     const orderIds = [...new Set(intents.map((i) => i.order_id).filter(Boolean))];
     const pedidos = new Map();
-    for (let i = 0; i < orderIds.length; i += 80) {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('id,payment_status,deleted_at,has_video_access,has_playback_access,has_carta_access,has_retrospectiva_access,has_karaoke_access,extras')
-        .in('id', orderIds.slice(i, i + 80));
-      if (error) throw new Error(error.message);
-      for (const row of data || []) pedidos.set(row.id, row);
+    // Só os campos usados (extras inteiro é pesado) e em paralelo: com o banco lento, em fila, a
+    // rodada passava dos 60 s que o agendador espera e morria antes de conferir alguém.
+    const camposExtras = ['pixCopiedAt', 'ajustePaymentIds', ...Object.values(ADDON_ACCESS).map(([, campo]) => campo)];
+    const colunas = `id,payment_status,deleted_at,has_video_access,has_playback_access,has_carta_access,has_retrospectiva_access,has_karaoke_access,${camposExtras.map((c) => `x_${c}:extras->${c}`).join(',')}`;
+    const partes = [];
+    for (let i = 0; i < orderIds.length; i += 80) partes.push(orderIds.slice(i, i + 80));
+    const lidos = await Promise.all(partes.map((ids) => supabase.from('orders').select(colunas).in('id', ids)));
+    // Um pedaço que falhou não pode impedir a conferência dos outros.
+    const falhas = lidos.filter((l) => l.error);
+    if (falhas.length === lidos.length) throw new Error(falhas[0]?.error?.message || 'pedidos indisponíveis');
+    if (falhas.length) result.pedidosNaoLidos = falhas.length;
+    for (const { data } of lidos) {
+      for (const row of data || []) {
+        pedidos.set(row.id, { ...row, extras: Object.fromEntries(camposExtras.map((c) => [c, row[`x_${c}`]])) });
+      }
     }
 
     const vistos = new Set();
@@ -364,8 +377,7 @@ async function reconcilePendingPayments(env) {
         if (Date.parse(intent.created_at) < Date.parse(AJUSTES_CONFERIDOS_DESDE)) continue;
         const aplicados = Array.isArray(extras.ajustePaymentIds) ? extras.ajustePaymentIds.map((t) => String(t).toUpperCase()) : [];
         if (aplicados.includes(txid.toUpperCase())) continue;
-        // Cliente que já pagou a música e pediu ajuste quase sempre paga: vai na frente.
-        candidatos.push({ orderId: pedido.id, txid, copiou: true });
+        candidatos.push({ orderId: pedido.id, txid, copiou: true, ajuste: true });
         continue;
       }
 
@@ -379,11 +391,9 @@ async function reconcilePendingPayments(env) {
       candidatos.push({ orderId: pedido.id, txid, copiou: Boolean(extras.pixCopiedAt) });
     }
 
-    // Quem copiou o PIX tem muito mais chance de ter pago: vai na frente (ordem estável por data).
-    candidatos.sort((a, b) => Number(b.copiou) - Number(a.copiou));
     result.candidatos = candidatos.length;
 
-    const aConsultar = candidatos.slice(0, MAX_PIX_CONSULTADOS);
+    const aConsultar = escolherParaConferir(candidatos, agora);
     for (let i = 0; i < aConsultar.length; i += LOTE_CONSULTA_EFI) {
       const lote = aConsultar.slice(i, i + LOTE_CONSULTA_EFI);
       await Promise.all(lote.map(async (c) => {
@@ -463,6 +473,13 @@ async function cleanupAbandonedWhatsAppSessions(env) {
 }
 
 export async function POST(req) {
+  const trabalho = executar(req);
+  // O agendador desiste em 60 s; sem isto a Cloudflare cortava a rodada no meio.
+  opcoesDeAprovacao().emSegundoPlano?.(trabalho);
+  return trabalho;
+}
+
+async function executar(req) {
   try {
     let env = {};
     try {

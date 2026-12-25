@@ -4,6 +4,7 @@ import { findOrderByIdOrNumber } from '@/lib/orderLookup';
 import { opcoesDeAprovacao } from '@/lib/segundoPlano';
 import { applyPaymentApproval } from '@/lib/payments';
 import { getChargeStatus } from '@/lib/efi';
+import { aprovacaoNaoGravada } from '@/lib/aprovacaoGravada';
 
 export const runtime = 'edge';
 
@@ -134,12 +135,13 @@ export async function GET(req) {
             return jsonNoCache({ status: "pending", error: "session_mismatch" });
           }
           const transactionAmount = (session.amount_total || 0) / 100;
-          await applyPaymentApproval(orderId, session.id, {
+          const resultado = await applyPaymentApproval(orderId, session.id, {
             status: 'approved',
             transaction_amount: transactionAmount,
             method: 'stripe',
             gateway: 'stripe',
           }, env, opcoesDeAprovacao());
+          if (aprovacaoNaoGravada(resultado)) return jsonNoCache({ status: "pending" });
           return jsonNoCache({ status: "approved" });
         }
         return jsonNoCache({ status: "pending" });
@@ -203,7 +205,7 @@ export async function GET(req) {
           if (checkRes.paid) {
             const targetId = orderId || orderData?.id || orderData?.orderNumber;
             const transactionAmount = checkRes.paidAmount || (orderData?.expectedAmount || 0);
-            await applyPaymentApproval(targetId, txid || `inf_${slug}`, {
+            const resultado = await applyPaymentApproval(targetId, txid || `inf_${slug}`, {
               status: 'approved',
               transaction_amount: transactionAmount,
               method: checkRes.captureMethod || 'credit_card',
@@ -211,6 +213,7 @@ export async function GET(req) {
               clientIp,
               clientUserAgent,
             }, env, opcoesDeAprovacao());
+            if (aprovacaoNaoGravada(resultado)) return jsonNoCache({ status: "pending" });
             return jsonNoCache({ status: "approved" });
           }
         }
@@ -301,12 +304,17 @@ export async function GET(req) {
       const txidBelongsToOrder = txidMatchesInMemory || belongsViaIntentsTable;
       if (txidBelongsToOrder) {
         const transactionAmount = Number(charge.valor?.original);
-        await applyPaymentApproval(orderId, txid, {
+        const resultado = await applyPaymentApproval(orderId, txid, {
           status: 'approved',
           transaction_amount: transactionAmount,
           clientIp,
           clientUserAgent,
         }, env, opcoesDeAprovacao());
+        // Pago, mas o banco não gravou: a tela continua perguntando e a próxima consulta grava.
+        if (aprovacaoNaoGravada(resultado)) {
+          console.warn(`[PaymentStatus] Pix pago mas aprovação não gravada: ${resultado.reason}`);
+          return jsonNoCache({ status: "pending" });
+        }
         return jsonNoCache({ status: "approved" });
       }
       console.warn('[PaymentStatus] txid consultado não corresponde ao paymentIntentId do pedido; ignorando aprovação.');
