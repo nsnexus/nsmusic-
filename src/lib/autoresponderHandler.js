@@ -35,6 +35,7 @@ import { anotarDuvida } from './personaConfig.js';
 import { jaTemVideoSalvo } from './acessoVideo.js';
 import { situacaoDoVideo } from './videoPronto.js';
 import { abrirLeva } from './rajadaMensagens.js';
+import { imagemDoApp, precisaLerFoto, lerFotoDoCliente, MARCA_COMPROVANTE, MARCA_FOTO } from './comprovanteWhatsapp.js';
 import { resolveCriarUrl } from './whatsapp.js';
 
 const VALIDADE_ESPERA_MS = 2 * 60 * 60 * 1000;
@@ -79,7 +80,8 @@ async function gravarConversa(supabase, chave, valor) {
 export function lerPayloadAutoResponder(body) {
   const q = body?.query && typeof body.query === 'object' ? body.query : {};
   const sender = String(q.sender || '').trim();
-  const message = String(q.message || '').trim();
+  // As marcas são nossas: escritas por um cliente, não valem.
+  const message = String(q.message || '').replace(/\[\s*(?=comprovante|foto)/gi, '(').trim();
   const isGroup = q.isGroup === true || String(q.isGroup).toLowerCase() === 'true';
   const isTestMessage = q.isTestMessage === true || String(q.isTestMessage).toLowerCase() === 'true';
   const digitos = sender.replace(/\D/g, '');
@@ -128,6 +130,8 @@ const MIDIA_EM_PALAVRAS = {
   arquivo: '[o cliente mandou uma FOTO ou ARQUIVO, que você não consegue abrir. Com pedido NÃO PAGO, costuma ser o comprovante do Pix]',
   figurinha: '[o cliente mandou uma figurinha]',
 };
+
+const PDF_EM_PALAVRAS = '[o cliente mandou um PDF, que você não consegue abrir. Com pedido NÃO PAGO, costuma ser o comprovante: use conferir_pagamento e, se não achar, peça um PRINT DA TELA do comprovante inteiro, que print você consegue ler]';
 
 const AJUSTE_EM_PALAVRAS = {
   gravando: 'o ajuste está pago e a versão nova está sendo gravada (uns 5 minutos); aparece na página do pedido.',
@@ -298,7 +302,8 @@ function avisoDeEspera(conversa, telefone, message) {
 }
 
 export async function processarAutoResponder(body, env = {}) {
-  const { sender, telefone, message, isGroup, isTestMessage, recursos } = lerPayloadAutoResponder(body);
+  const { sender, telefone, message: recebida, isGroup, isTestMessage, recursos } = lerPayloadAutoResponder(body);
+  let message = recebida;
   if (isGroup || !message || ehReacao(message)) return { replies: [] };
   // O mesmo celular pode ter o WhatsApp pessoal do dono: só o Business é atendido (22/12/2026).
   if (!isTestMessage && String(body?.messengerPackageName || '').trim() === 'com.whatsapp') return { replies: [] };
@@ -320,6 +325,8 @@ export async function processarAutoResponder(body, env = {}) {
     if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return avisoDeEspera(antes, telefone, message);
     if (ehRepetida(message, antes.historico)) return { replies: [] };
   }
+  const imagem = tipoDeMidia(message) === 'arquivo' ? imagemDoApp(body) : null;
+  if (imagem) message = await textoDaFoto(imagem, { telefone, supabase, chave }, env) || message;
   const leva = imediata ? await abrirLeva(null, chave, message) : await abrirLeva(supabase, chave, message);
   if (!leva) return { replies: [] };
   let resposta;
@@ -333,6 +340,22 @@ export async function processarAutoResponder(body, env = {}) {
   if (!resposta) return { replies: [] };
   await leva.concluir();
   return resposta;
+}
+
+/** Foto que veio do app: vira o resultado da conferência no banco. '' = trata como foto que não abriu. */
+async function textoDaFoto(imagem, { telefone, supabase, chave }, env) {
+  try {
+    const conversa = await lerConversa(supabase, chave);
+    const informado = conversa.pedidoId ? await findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null) : null;
+    const tel = telefone || informado?.customerPhone;
+    const doNumero = tel ? await findOrdersByPhone(tel, env, 10).catch(() => []) : [];
+    const pedidos = informado ? [informado, ...doNumero.filter((p) => p.id !== informado.id)] : doNumero;
+    if (!precisaLerFoto(pedidos, String(conversa.aguardando || '').startsWith('comprovante'))) return '';
+    return await lerFotoDoCliente(imagem, pedidos, env, { supabase });
+  } catch (e) {
+    console.warn('[autoresponder] Falha ao conferir a foto:', e?.name);
+    return '';
+  }
 }
 
 async function atender({ telefone, recursos, message, textos, chegouOutra, supabase, chave }, env) {
@@ -628,13 +651,20 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
   const tipos = textos.map(tipoDeMidia);
   if (tipos.every((t) => t === 'figurinha')) return { replies: [] };
   const temArquivo = tipos.includes('arquivo');
-  if (temArquivo && String(conversa.aguardando || '').startsWith('comprovante')) {
+  const fotoLida = textos.some((t) => t.startsWith(MARCA_COMPROVANTE) || t.startsWith(MARCA_FOTO));
+  // PDF não vem na notificação; o print dele, sim. Pede uma vez; se vier PDF de novo, vai para gente.
+  const pdf = recursos.includes('imagem') && textos.some((t) => /^📄|\.pdf\b/i.test(t));
+  if (pdf && !fotoLida && String(conversa.aguardando || '').startsWith('comprovante') && !conversa.pediuPrint) {
+    return responder('Recebi! 🙏 PDF eu não consigo abrir por aqui. Abre ele aí e me manda um *print da tela*, com o comprovante inteiro, que eu confiro na hora?', { aguardando: 'comprovante', pediuPrint: true });
+  }
+  if (temArquivo && !fotoLida && String(conversa.aguardando || '').startsWith('comprovante')) {
     // O arquivo não chega ao servidor: só quem está com o celular consegue ver. Nada é liberado aqui.
     return passarParaGente('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.', {}, null, 'Mandou o comprovante do Pix: conferir e liberar');
   }
-  if (tipos.some(Boolean)) {
-    const r = await personaResponde(textos.map((t, i) => MIDIA_EM_PALAVRAS[tipos[i]] || t));
+  if (tipos.some(Boolean) || fotoLida) {
+    const r = await personaResponde(textos.map((t, i) => (pdf && tipos[i] === 'arquivo' ? PDF_EM_PALAVRAS : MIDIA_EM_PALAVRAS[tipos[i]]) || t));
     if (r !== undefined) return r;
+    if (fotoLida) return passarParaGente('Recebi! 🙏 Vou passar pra equipe conferir e te respondem por aqui mesmo.', {}, null, 'Mandou uma foto (parece comprovante do Pix): conferir');
   }
   const midia = tipos.every(Boolean) ? tipos.find((t) => t !== 'figurinha') : '';
   if (midia === 'audio') return responder(PEDE_TEXTO, conversa.aguardando ? { aguardando: conversa.aguardando, ...(conversa.pendente ? { pendente: conversa.pendente } : {}) } : {});

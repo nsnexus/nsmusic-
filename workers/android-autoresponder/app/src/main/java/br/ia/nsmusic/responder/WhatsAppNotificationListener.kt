@@ -108,11 +108,14 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
         // Evita responder duplicado quando o WhatsApp reatualiza a mesma notificação
         val bucket = sbn.postTime / 6_000L
-        val dedupKey = "$pkg|$sender|$message|$bucket"
+        val isPhoto = ChatPhoto.isPhoto(message)
+        // Foto: a notificação volta igual quando o download termina; a hora da mensagem não muda.
+        val moment = if (isPhoto) ChatPhoto.timestamp(notification).takeIf { it > 0L } ?: bucket else bucket
+        val dedupKey = "$pkg|$sender|$message|$moment"
         synchronized(recentKeys) {
             val now = System.currentTimeMillis()
             val prev = recentKeys[dedupKey]
-            if (prev != null && now - prev < 15_000L) return
+            if (prev != null && now - prev < (if (isPhoto) 60_000L else 15_000L)) return
             recentKeys[dedupKey] = now
         }
 
@@ -123,6 +126,8 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                     Thread.sleep(config.replyDelayMs)
                 }
 
+                val photo = if (isPhoto) waitForPhoto(sbn) else null
+
                 val result = WebhookClient.postMessage(
                     webhookUrl = config.webhookUrl,
                     packageName = pkg,
@@ -130,6 +135,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                     message = message,
                     isGroup = isGroup,
                     isTestMessage = false,
+                    photoJpegBase64 = photo,
                 )
 
                 if (!result.ok) {
@@ -179,6 +185,24 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 notifyUi()
             }
         }
+    }
+
+    /** A foto costuma chegar uns segundos depois do aviso "📷 Foto", na mesma notificação. */
+    private fun waitForPhoto(sbn: StatusBarNotification): String? {
+        val moment = ChatPhoto.timestamp(sbn.notification)
+        ChatPhoto.read(this, sbn.notification)?.let { return it }
+        for (attempt in 1..6) {
+            Thread.sleep(1_500L)
+            val current = try {
+                getActiveNotifications(arrayOf(sbn.key))?.firstOrNull()?.notification
+            } catch (_: Exception) {
+                null
+            } ?: return null
+            // Já chegou outra mensagem: a última da notificação não é mais esta foto.
+            if (ChatPhoto.timestamp(current) != moment) return null
+            ChatPhoto.read(this, current)?.let { return it }
+        }
+        return null
     }
 
     /** A versão nova saiu (ou travou): responde na conversa. Sem caminho de resposta, avisa o dono. */

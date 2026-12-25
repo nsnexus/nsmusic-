@@ -32,14 +32,18 @@ export function isValidE2eIdFormat(e2eId) {
 const SYSTEM_PROMPT =
   'Você extrai dados de comprovantes de pagamento Pix brasileiros. ' +
   'Responda SOMENTE com um JSON no formato exato ' +
-  '{"valor": number|null, "e2eId": string|null, "dataHora": string|null, "recebedor": string|null, "identificador": string|null}. ' +
+  '{"valor": number|null, "e2eId": string|null, "dataHora": string|null, "recebedor": string|null, "pagador": string|null, "agendado": boolean, "identificador": string|null}. ' +
   'identificador: o campo "Identificador" / "Identificador da cobrança" / "txid", se aparecer (26 a 35 letras e números, pode vir quebrado em duas linhas); copie sem espaços. ' +
   'valor: quantia paga em reais, como número (ex: 9.99). ' +
   'e2eId: o ID da transação / identificador Pix / "ID Fim a Fim" / "E2E ID" — geralmente começa ' +
   'com a letra E seguida de 31 dígitos/letras, total 32 caracteres. Copie exatamente como aparece, ' +
   'sem espaços. Se não encontrar esse campo específico, use null — não invente nem aproxime. ' +
   'dataHora: data e hora do pagamento no formato ISO 8601 se possível. ' +
-  'recebedor: nome ou chave Pix de quem recebeu o pagamento, como aparece no comprovante. ' +
+  'recebedor: nome de quem RECEBEU (bloco "Destino", "Para", "Recebedor", "Quem recebeu"), como aparece no comprovante. ' +
+  'pagador: nome de quem PAGOU (bloco "Origem", "De", "Pagador", "Quem pagou"). ' +
+  'Nunca troque os dois: no comprovante do Nubank o bloco de baixo é a Origem (pagador) e o de cima é o Destino (recebedor). ' +
+  'Se só aparece um nome e não dá para saber de qual bloco ele é, deixe recebedor e pagador como null. ' +
+  'agendado: true só se for um agendamento que ainda não foi pago. ' +
   'Se o conteúdo não for um comprovante Pix legível, retorne todos os campos como null.';
 
 async function callOpenAiJson(userContent, env) {
@@ -64,7 +68,7 @@ async function callOpenAiJson(userContent, env) {
       temperature: 0,
       max_tokens: 300,
     }),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(20000),
   });
 
   if (!res.ok) {
@@ -92,6 +96,8 @@ async function callOpenAiJson(userContent, env) {
     e2eId: typeof parsed.e2eId === 'string' ? parsed.e2eId.trim() : null,
     dataHora: typeof parsed.dataHora === 'string' ? parsed.dataHora : null,
     recebedor: typeof parsed.recebedor === 'string' ? parsed.recebedor : null,
+    pagador: typeof parsed.pagador === 'string' ? parsed.pagador : null,
+    agendado: parsed.agendado === true,
     identificador: typeof parsed.identificador === 'string' ? parsed.identificador.replace(/\s+/g, '') : null,
   };
 }
