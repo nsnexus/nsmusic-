@@ -7,7 +7,7 @@
 // Devolve sempre 24 posições (0..23), em reais. Contas Meta em dólar são convertidas e ficam fora
 // da base dos 13,8% de imposto, como no gasto diário (src/lib/adsSpend.js).
 import { readEnvValue } from './envValue.js';
-import { getUsdToBrlRate, normalizeMetaAccountIds } from './adsSpend.js';
+import { getUsdAdCostRate, normalizeMetaAccountIds } from './adsSpend.js';
 
 const vazio = () => Array(24).fill(0);
 const cache = new Map();
@@ -61,7 +61,7 @@ export async function fetchMetaHourlySpend(dia, env = {}, fetchImpl = fetch) {
           if (h === null) continue;
           const usd = String(row.account_currency || 'BRL').toUpperCase() === 'USD';
           let gasto = Number(row.spend) || 0;
-          if (usd) gasto *= await getUsdToBrlRate();
+          if (usd) gasto *= await getUsdAdCostRate();
           porHora[h] += gasto;
           if (!usd) tributavelPorHora[h] += gasto;
         }

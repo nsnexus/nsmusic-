@@ -33,6 +33,15 @@ export async function getUsdToBrlRate() {
   return cachedUsdRate.rate || 5.20;
 }
 
+// Conta de anúncios em dólar é compra internacional no cartão: paga IOF. 3,5% é o que veio na fatura
+// de dezembro/2026 (cobrança de R$ 588,31 com IOF de R$ 20,59). Fica fora dos 13,8% da Meta.
+export const IOF_COMPRA_INTERNACIONAL = 0.035;
+
+/** Quanto US$ 1 gasto em anúncio custa em reais no cartão. */
+export async function getUsdAdCostRate() {
+  return (await getUsdToBrlRate()) * (1 + IOF_COMPRA_INTERNACIONAL);
+}
+
 function getCacheKey(channel, since, until) {
   return `${channel}_${since}_${until}`;
 }
@@ -135,7 +144,7 @@ export async function fetchMetaDailySpend({ since, until }, env = {}) {
                 let spend = Number(row.spend) || 0;
                 const isUsd = currency === 'USD';
                 if (isUsd) {
-                  const usdRate = await getUsdToBrlRate();
+                  const usdRate = await getUsdAdCostRate();
                   spend = spend * usdRate;
                 }
                 if (dateKey) {
@@ -323,7 +332,7 @@ export async function fetchMetaAdLevelInsights({ since, until }, env = {}) {
                 let spend = Number(row.spend) || 0;
                 let cpc = Number(row.cpc) || 0;
                 if (currency === 'USD') {
-                  const usdRate = await getUsdToBrlRate();
+                  const usdRate = await getUsdAdCostRate();
                   spend = spend * usdRate;
                   cpc = cpc * usdRate;
                 }

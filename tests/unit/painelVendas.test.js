@@ -9,12 +9,14 @@ const { obterPainel } = await import('../../src/lib/painelVendas.js');
 
 let config;
 let metricas;
+let custos = null;
 function banco() {
   return {
     from: (tabela) => {
       const q = {
         select: () => q,
         eq: () => q,
+        in: async () => (custos ? { data: custos, error: null } : { data: null, error: { message: 'fora' } }),
         limit: async () => ({ data: config ? [{ valor: config }] : [], error: null }),
         upsert: async (linha) => {
           if (tabela === 'config') config = linha.valor;
@@ -37,6 +39,7 @@ const painel = (atualizadoEm, fat = 100) => ({
 
 beforeEach(() => {
   config = null;
+  custos = null;
   metricas = [];
   montar.mockReset();
   gastoAds.mockReset();
@@ -98,6 +101,18 @@ describe('obterPainel', () => {
     expect(r).toMatchObject({ atualizando: false, hoje: { faturamento: 95 } });
     expect(montar).not.toHaveBeenCalled();
     expect(emSegundoPlano).not.toHaveBeenCalled();
+  });
+
+  it('lucro desconta Kie e WhatsApp; dia ainda sem conta fica marcado', async () => {
+    const p = painel(agora.toISOString());
+    p.mes.dias.push({ dia: '2026-12-02', faturamento: 50, vendas: 3 });
+    montar.mockResolvedValue(p);
+    gastoAds.mockResolvedValue({ meta: { byDate: { '2026-12-03': 40, '2026-12-02': 20 } } });
+    custos = [{ dia: '2026-12-03', gasto_kie: 10, gasto_whatsapp: 2 }, { dia: '2026-12-02', gasto_kie: 0, gasto_whatsapp: 0 }];
+    const r = await obterPainel({}, banco(), { agora, forcar: true });
+    expect(r.mes.dias).toMatchObject([{ anuncios: 40, kie: 10, whatsapp: 2, lucro: 48 }, { anuncios: 20, kie: null, lucro: 30 }]);
+    expect(r.anuncios).toMatchObject({ hoje: 40, mes: 60, lucroHoje: 48, lucroMes: 78 });
+    expect(r.custos).toEqual({ hoje: { kie: 10, whatsapp: 2 }, mes: { kie: 10, whatsapp: 2, diasSemConta: 1 } });
   });
 
   it('quando a API de anúncios falha, preserva os últimos gastos e recalcula o lucro com as vendas novas', async () => {

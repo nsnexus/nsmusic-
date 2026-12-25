@@ -28,6 +28,44 @@ async function anunciosPorDia(env, supabase, since, until) {
     + (Number(ads?.google?.byDate?.[d]) || 0));
 }
 
+/**
+ * Kie e WhatsApp de cada dia, já guardados em metricas_diarias pelo Dashboard. Não recalcula: contar
+ * hoje aqui estoura o tempo com o movimento alto. Dia com venda e Kie zerada ainda não foi contado.
+ */
+async function custosPorDia(supabase, dias) {
+  const porDia = new Map();
+  try {
+    const { data, error } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp').in('dia', dias.map((d) => d.dia));
+    if (error) throw new Error(error.message);
+    for (const l of data || []) {
+      if (Number(l.gasto_kie) > 0) porDia.set(String(l.dia).slice(0, 10), { kie: r2(l.gasto_kie), whatsapp: r2(l.gasto_whatsapp) });
+    }
+  } catch (e) {
+    console.warn('[painelVendas] Custos de Kie/WhatsApp indisponíveis:', e?.message);
+  }
+  return porDia;
+}
+
+/** Lucro = vendas − anúncios − Kie − WhatsApp (24/12/2026: antes a tabela só tirava os anúncios). */
+function comLucro(vendas, anuncios, custos) {
+  if (!anuncios) return { anuncios, custos: null };
+  vendas.mes.dias = vendas.mes.dias.map((d) => {
+    const c = custos.get(d.dia);
+    return { ...d, kie: c?.kie ?? null, whatsapp: c?.whatsapp ?? null, lucro: r2(d.faturamento - (d.anuncios || 0) - (c?.kie || 0) - (c?.whatsapp || 0)) };
+  });
+  const somar = (campo) => r2(vendas.mes.dias.reduce((a, d) => a + (Number(d[campo]) || 0), 0));
+  const hoje = custos.get(vendas.hoje.dia) || null;
+  const mes = { kie: somar('kie'), whatsapp: somar('whatsapp'), diasSemConta: vendas.mes.dias.filter((d) => d.kie === null && d.vendas > 0).length };
+  return {
+    anuncios: {
+      ...anuncios,
+      lucroHoje: r2(anuncios.lucroHoje - (hoje?.kie || 0) - (hoje?.whatsapp || 0)),
+      lucroMes: r2(anuncios.lucroMes - mes.kie - mes.whatsapp),
+    },
+    custos: { hoje, mes },
+  };
+}
+
 /** Conta tudo de novo (vendas + anúncios + lucro). Lança se as vendas falharem. */
 export async function montarPainel(env, supabase, agora = new Date(), opcoes = {}) {
   const { anterior = null, ...opcoesVendas } = opcoes;
@@ -72,7 +110,7 @@ export async function montarPainel(env, supabase, agora = new Date(), opcoes = {
       }
     }
   }
-  return { ...vendas, anuncios };
+  return { ...vendas, ...comLucro(vendas, anuncios, await custosPorDia(supabase, vendas.mes.dias)) };
 }
 
 /** Guarda o painel e grava hoje/ontem na metricas_diarias. Falha de gravação não derruba nada. */
