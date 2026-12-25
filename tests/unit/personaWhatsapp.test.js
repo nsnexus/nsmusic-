@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Banco em memória com a tabela `config`.
 const linhas = new Map();
@@ -44,14 +44,14 @@ vi.mock('@/lib/whatsappAgent.js', () => ({
 
 const { conversar, problemaNaResposta } = await import('@/lib/personaWhatsapp.js');
 const { abrirLeva } = await import('@/lib/rajadaMensagens.js');
-const { processarAutoResponder, devolverParaAtendente, ehRepetida, ehReacao } = await import('@/lib/autoresponderHandler.js');
+const { processarAutoResponder, devolverParaAtendente, acompanharGravacao, ehRepetida, ehReacao } = await import('@/lib/autoresponderHandler.js');
 const { ensinar, lerTreino, PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
 
 const env = { OPENAI_API_KEY: 'x' };
 const base = { mensagens: ['oi'], pedidos, pedidoId: 'ord1' };
 const deps = { persona: PERSONA_PADRAO, conhecimento: 'Música: R$ 9,99' };
 const falar = (resposta, resto = {}) => ({ resposta, acao: null, pedido: 'ord1', nota: '', duvida: '', ...resto });
-const mandar = (message) => processarAutoResponder({ messengerPackageName: 'com.whatsapp.w4b', query: { sender: '+5511999990000', message } }, env);
+const mandar = (message, recursos = ['videos', 'acompanhar']) => processarAutoResponder({ recursos, messengerPackageName: 'com.whatsapp.w4b', query: { sender: '+5511999990000', message } }, env);
 
 beforeEach(() => { linhas.clear(); ia.mockReset(); pausado = false; pedidos = [pedido]; vi.useRealTimers(); });
 
@@ -161,6 +161,64 @@ describe('ligação com o app', () => {
     expect(pausado).toBe(true);
   });
 
+  describe('avisa quando a versão nova fica pronta', () => {
+    const naoPago = { ...pedido, honoreeName: 'Renata', paymentStatus: 'AGUARDANDO_PAGAMENTO' };
+    const gravando = { ...naoPago, gerandoNovaVersao: true, sunoRequestedAt: new Date().toISOString() };
+    const perguntar = (min = 1) => acompanharGravacao({ query: { sender: '+5511999990000' } }, env, Date.now() + min * 60000);
+    const comecar = async () => {
+      pedidos = [gravando];
+      ia.mockResolvedValue(falar('Está gravando, te aviso aqui quando ficar pronta!'));
+      return rapido('ficou pronta?');
+    };
+
+    it('espera, avisa com o link e chama para pagar; pergunta repetida devolve o mesmo aviso', async () => {
+      expect((await comecar()).acompanhar).toBe(true);
+      expect(ia.mock.calls[0][1]).toContain('AVISO AUTOMÁTICO LIGADO');
+      expect(await perguntar()).toEqual({ replies: [], fim: false });
+      pedidos = [{ ...naoPago, audioFiles: ['https://cdn/nova.mp3'] }];
+      const r = await perguntar(4);
+      expect(r.fim).toBe(true);
+      expect(r.replies[0].message).toMatch(/música para Renata ficou pronta[\s\S]*https:\/\/[\s\S]*faz o Pix/);
+      expect(await perguntar(5)).toEqual(r);
+    });
+    it('já paga: não fala em pagar', async () => {
+      await comecar();
+      pedidos = [{ ...pedido, audioFiles: ['https://cdn/nova.mp3'] }];
+      expect((await perguntar(4)).replies[0].message).not.toMatch(/Pix/);
+    });
+    it('não saiu: pede desculpa e passa para o dono, sem dizer que ficou pronta', async () => {
+      await comecar();
+      expect((await perguntar(19)).fim).toBe(false);
+      const r = await perguntar(21);
+      expect(r.atendimento.motivo).toMatch(/não ficou pronta/);
+      expect(r.replies[0].message).not.toMatch(/ficou pronta!/);
+      expect(pausado).toBe(true);
+    });
+    it('gravação que falhou (voltou a mesma música) não vira aviso de pronta', async () => {
+      await comecar();
+      pedidos = [naoPago];
+      expect((await perguntar(2)).fim).toBe(false);
+      expect((await perguntar(4)).atendimento).toBeTruthy();
+    });
+    it('dono assumiu a conversa: fica quieta', async () => {
+      await comecar();
+      const [chave, linha] = [...linhas].find(([k]) => k.startsWith('autoresponder_conversa_'));
+      linhas.set(chave, { ...linha, valor: { ...linha.valor, pausadoEm: new Date().toISOString() } });
+      pedidos = [{ ...naoPago, audioFiles: ['https://cdn/nova.mp3'] }];
+      expect(await perguntar(4)).toEqual({ replies: [], fim: true });
+    });
+    it('app antigo: não promete aviso', async () => {
+      pedidos = [gravando];
+      ia.mockResolvedValue(falar('Está gravando!'));
+      vi.useFakeTimers();
+      const p = mandar('ficou pronta?', []);
+      await vi.advanceTimersByTimeAsync(7000);
+      vi.useRealTimers();
+      expect((await p).acompanhar).toBeUndefined();
+      expect(ia.mock.calls[0][1]).not.toContain('AVISO AUTOMÁTICO');
+    });
+  });
+
   describe('principal e bônus juntas', () => {
     const principal = { ...pedido, honoreeName: 'Rosa', audioFiles: ['https://cdn/1.mp3', 'https://cdn/2.mp3'], segundaGeracaoOrderId: 'bon' };
     const bonus = { ...pedido, id: 'bon', honoreeName: 'José', paymentStatus: 'AGUARDANDO_PAGAMENTO', isSecondGeneration: true, parentOrderId: 'ord1', audioFiles: ['https://cdn/3.mp3', 'https://cdn/4.mp3'] };
@@ -175,6 +233,52 @@ describe('ligação com o app', () => {
       expect(job.tracks.map((t) => t.url)).toEqual([1, 2, 3, 4].map((n) => `https://cdn/${n}.mp3`));
       expect(job.tracks.map((t) => t.label)).toEqual(['Musica 1 - Rosa', 'Musica 2 - Rosa', 'Musica 3 - José', 'Musica 4 - José']);
       expect(job.honoreeName).toBe('Rosa e José');
+    });
+    describe('vídeos', () => {
+      const r2 = 'https://r2.nsmusic';
+      const comVideo = (p, arquivo = 'video_1798000000000.mp4') => ({ ...p, videoUrl: `${r2}/videos/${p.id}/${arquivo}` });
+      const existe = { head: async () => ({ size: 1 }) };
+      beforeEach(() => { env.R2_PUBLIC_URL = r2; env.nsmusic_media = existe; });
+      afterEach(() => { delete env.R2_PUBLIC_URL; delete env.nsmusic_media; });
+
+      it('os 2 montados: vão as 4 músicas e os 2 vídeos', async () => {
+        pedidos = [comVideo(principal), comVideo(bonus)];
+        const job = await pedir('ord1');
+        expect(job.tracks).toHaveLength(4);
+        expect(job.videos).toEqual([
+          { url: `${r2}/videos/ord1/video_1798000000000.mp4`, label: 'Video 1 - Rosa' },
+          { url: `${r2}/videos/bon/video_1798000000000.mp4`, label: 'Video 2 - José' },
+        ]);
+        expect(ia.mock.calls[0][1]).toContain('vídeo: PRONTO');
+      });
+      it('só um montado: vai um', async () => {
+        pedidos = [comVideo(principal), bonus];
+        expect((await pedir('ord1')).videos).toEqual([expect.objectContaining({ label: 'Video - Rosa' })]);
+      });
+      it('não manda link de fora, arquivo que sumiu, webm nem vídeo de outro pedido', async () => {
+        const casos = [
+          { ...principal, videoUrl: 'https://golpe.com/videos/ord1/video_1798000000000.mp4' },
+          comVideo(principal, 'video_1798000000000.webm'),
+          { ...principal, videoUrl: `${r2}/videos/outro/video_1798000000000.mp4` },
+        ];
+        for (const p of casos) {
+          pausado = false; linhas.clear(); pedidos = [p];
+          expect((await pedir('ord1')).videos).toBeUndefined();
+        }
+        pausado = false; linhas.clear(); pedidos = [comVideo(principal)]; env.nsmusic_media = { head: async () => null };
+        expect((await pedir('ord1')).videos).toBeUndefined();
+      });
+      it('vídeo feito antes da música ser regravada não vai, e ela fica sabendo', async () => {
+        const audioHistory = [
+          { id: 'v1', taskId: 'v1', createdAt: new Date(1797000000000).toISOString(), audioFiles: ['https://cdn/velha.mp3'] },
+          { id: 'v2', taskId: 'v2', createdAt: new Date(1799000000000).toISOString(), audioFiles: principal.audioFiles },
+        ];
+        pedidos = [{ ...comVideo(principal), audioHistory }];
+        const job = await pedir('ord1');
+        expect(job.tracks).toHaveLength(2);
+        expect(job.videos).toBeUndefined();
+        expect(ia.mock.calls[0][1]).toContain('versão ANTIGA');
+      });
     });
     it('pediu pela bônus: também vão as 4', async () => {
       pedidos = [{ ...bonus, paymentStatus: 'PAGO' }, principal];

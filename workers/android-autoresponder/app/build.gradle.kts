@@ -11,8 +11,8 @@ android {
         applicationId = "br.ia.nsmusic.responder"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 10
+        versionName = "1.9.0"
     }
 
     buildTypes {

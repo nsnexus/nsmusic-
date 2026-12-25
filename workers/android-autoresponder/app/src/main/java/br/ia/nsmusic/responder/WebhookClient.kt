@@ -1,5 +1,6 @@
 package br.ia.nsmusic.responder
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -15,6 +16,7 @@ data class WebhookAudioJob(
     val honoreeName: String,
     val phone: String,
     val tracks: List<AudioTrack>,
+    val videos: List<AudioTrack> = emptyList(), // vídeos com fotos já montados
 )
 
 /** Cliente que precisa do dono. `isNew` = acabou de ser passado; false = escreveu de novo enquanto espera. */
@@ -33,6 +35,13 @@ data class WebhookResult(
     val error: String = "",
     val audioJob: WebhookAudioJob? = null,
     val handoff: WebhookHandoff? = null,
+    val followRecording: Boolean = false, // tem versão nova gravando: perguntar de novo até sair
+)
+
+data class FollowUpResult(
+    val finished: Boolean,
+    val replies: List<String>,
+    val handoff: WebhookHandoff?,
 )
 
 object WebhookClient {
@@ -61,6 +70,7 @@ object WebhookClient {
         val payload = JSONObject()
             .put("appMessenger", appMessenger)
             .put("messengerPackageName", packageName)
+            .put("recursos", JSONArray(listOf("videos", "acompanhar")))
             .put(
                 "query",
                 JSONObject()
@@ -113,7 +123,7 @@ object WebhookClient {
                 }
 
                 val audioJob = parseAudioJob(json.optJSONObject("audioJob"))
-                return WebhookResult(true, replies, "", audioJob, parseHandoff(json.optJSONObject("atendimento")))
+                return WebhookResult(true, replies, "", audioJob, parseHandoff(json.optJSONObject("atendimento")), json.optBoolean("acompanhar", false))
             } catch (e: java.net.SocketTimeoutException) {
                 lastError = "Tempo esgotado (${READ_TIMEOUT_MS / 1000}s)"
                 // Não repete após esperar 35s inteiro para não travar o atendimento por 70s
@@ -133,6 +143,41 @@ object WebhookClient {
             }
         }
         return WebhookResult(false, emptyList(), lastError)
+    }
+
+    /** A versão nova deste cliente já saiu? null = não deu para saber agora. Fora da thread da tela. */
+    fun checkRecording(webhookUrl: String, sender: String): FollowUpResult? {
+        val cleanUrl = webhookUrl.trim()
+        if (!cleanUrl.startsWith("https://") || sender.isBlank()) return null
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            val payload = JSONObject()
+                .put("acao", "acompanhar")
+                .put("query", JSONObject().put("sender", sender))
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+            conn.outputStream.use { it.write(payload) }
+            if (conn.responseCode !in 200..299) return null
+            val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val arr = json.optJSONArray("replies")
+            val replies = mutableListOf<String>()
+            for (i in 0 until (arr?.length() ?: 0)) {
+                val msg = arr?.optJSONObject(i)?.optString("message")?.trim() ?: ""
+                if (msg.isNotEmpty()) replies.add(msg)
+            }
+            FollowUpResult(json.optBoolean("fim", false), replies, parseHandoff(json.optJSONObject("atendimento")))
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /** Devolve a conversa para a atendente automática. Chamar fora da thread da tela. */
@@ -178,15 +223,7 @@ object WebhookClient {
 
     private fun parseAudioJob(obj: JSONObject?): WebhookAudioJob? {
         if (obj == null) return null
-        val tracksArr = obj.optJSONArray("tracks") ?: return null
-        val tracks = mutableListOf<AudioTrack>()
-        for (i in 0 until tracksArr.length()) {
-            val t = tracksArr.optJSONObject(i) ?: continue
-            val url = t.optString("url").trim()
-            if (url.startsWith("https://") || url.startsWith("http://")) {
-                tracks.add(AudioTrack(url = url, label = t.optString("label").trim()))
-            }
-        }
+        val tracks = parseFiles(obj.optJSONArray("tracks"))
         if (tracks.isEmpty()) return null
         return WebhookAudioJob(
             orderId = obj.optString("orderId").trim(),
@@ -194,6 +231,20 @@ object WebhookClient {
             honoreeName = obj.optString("honoreeName").trim(),
             phone = obj.optString("phone").trim(),
             tracks = tracks,
+            videos = parseFiles(obj.optJSONArray("videos")),
         )
+    }
+
+    private fun parseFiles(arr: JSONArray?): List<AudioTrack> {
+        if (arr == null) return emptyList()
+        val files = mutableListOf<AudioTrack>()
+        for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i) ?: continue
+            val url = t.optString("url").trim()
+            if (url.startsWith("https://") || url.startsWith("http://")) {
+                files.add(AudioTrack(url = url, label = t.optString("label").trim()))
+            }
+        }
+        return files
     }
 }

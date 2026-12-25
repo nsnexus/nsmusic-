@@ -38,6 +38,9 @@ data class AudioQueueItem(
     val status: String, // "pendente", "baixando", "pronto", "erro"
     val localPaths: List<String>,
     val trackUrls: List<String>,
+    val videoStatus: String, // "" = sem vídeo; "baixando", "pronto", "erro"
+    val videoPaths: List<String>,
+    val videoUrls: List<String>,
 )
 
 data class WaitingClient(
@@ -187,6 +190,7 @@ object ResponderStore {
         honoreeName: String = "",
         status: String = "pendente",
         trackUrls: List<String> = emptyList(),
+        videoUrls: List<String> = emptyList(),
     ): String {
         val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
         val arr = try {
@@ -214,6 +218,9 @@ object ResponderStore {
                 .put("status", status)
                 .put("localPaths", JSONArray())
                 .put("trackUrls", urlsJson)
+                .put("videoUrls", JSONArray(videoUrls))
+                .put("videoPaths", JSONArray())
+                .put("videoStatus", if (videoUrls.isEmpty()) "" else "baixando")
         )
         for (i in 0 until arr.length()) {
             if (next.length() >= MAX_QUEUE) break
@@ -258,6 +265,25 @@ object ResponderStore {
         prefs.edit().putString(KEY_AUDIO_QUEUE, next.toString()).apply()
     }
 
+    /** Os vídeos andam separados dos MP3: demoram mais, e um vídeo que falha não pode travar as músicas. */
+    @Synchronized
+    fun updateQueueVideos(context: Context, id: String, videoStatus: String, videoPaths: List<String> = emptyList()) {
+        val prefs = context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(prefs.getString(KEY_AUDIO_QUEUE, "[]") ?: "[]")
+        } catch (_: Exception) {
+            return
+        }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) {
+                o.put("videoStatus", videoStatus)
+                o.put("videoPaths", JSONArray(videoPaths))
+            }
+        }
+        prefs.edit().putString(KEY_AUDIO_QUEUE, arr.toString()).apply()
+    }
+
     @Synchronized
     fun getAudioQueueItem(context: Context, id: String): AudioQueueItem? {
         return getAudioQueue(context).firstOrNull { it.id == id }
@@ -288,6 +314,9 @@ object ResponderStore {
                     status = o.optString("status", "pendente"),
                     localPaths = localPaths,
                     trackUrls = trackUrls,
+                    videoStatus = o.optString("videoStatus"),
+                    videoPaths = jsonArrayToList(o.optJSONArray("videoPaths")),
+                    videoUrls = jsonArrayToList(o.optJSONArray("videoUrls")),
                 )
             )
         }

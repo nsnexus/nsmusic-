@@ -14,6 +14,7 @@ import java.net.URL
 
 object AudioShareHelper {
     private const val MAX_FILE_BYTES = 25L * 1024L * 1024L // 25 MB
+    private const val MAX_VIDEO_BYTES = 85L * 1024L * 1024L // o site aceita vídeo de até 80 MB
     private const val MAX_AGE_MS = 24L * 60L * 60L * 1000L // 24 h
     private const val FOLDER_NAME = "shared_audios"
 
@@ -42,15 +43,21 @@ object AudioShareHelper {
         return count
     }
 
-    fun downloadMp3(context: Context, audioUrl: String, fileLabel: String = "musica"): File {
-        val cleanUrl = audioUrl.trim()
+    fun downloadMp3(context: Context, audioUrl: String, fileLabel: String = "musica"): File =
+        download(context, audioUrl, fileLabel, "mp3", MAX_FILE_BYTES)
+
+    fun downloadVideo(context: Context, videoUrl: String, fileLabel: String = "video"): File =
+        download(context, videoUrl, fileLabel, "mp4", MAX_VIDEO_BYTES)
+
+    private fun download(context: Context, fileUrl: String, fileLabel: String, ext: String, maxBytes: Long): File {
+        val cleanUrl = fileUrl.trim()
         if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {
-            throw IllegalArgumentException("Link do áudio inválido (precisa começar com https://).")
+            throw IllegalArgumentException("Link do arquivo inválido (precisa começar com https://).")
         }
         cleanupOldFiles(context)
 
         val safeName = fileLabel.replace(Regex("[^A-Za-z0-9_-]"), "_").take(36).ifEmpty { "musica" }
-        val outFile = File(audioDir(context), "${safeName}_${System.currentTimeMillis()}.mp3")
+        val outFile = File(audioDir(context), "${safeName}_${System.currentTimeMillis()}.$ext")
 
         val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -61,7 +68,7 @@ object AudioShareHelper {
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("Falha ao baixar áudio (HTTP $code).")
+                throw IllegalStateException("Falha ao baixar (HTTP $code).")
             }
             var total = 0L
             conn.inputStream.use { input ->
@@ -71,8 +78,8 @@ object AudioShareHelper {
                         val read = input.read(buf)
                         if (read <= 0) break
                         total += read
-                        if (total > MAX_FILE_BYTES) {
-                            throw IllegalStateException("Arquivo maior que 25 MB.")
+                        if (total > maxBytes) {
+                            throw IllegalStateException("Arquivo maior que ${maxBytes / (1024 * 1024)} MB.")
                         }
                         output.write(buf, 0, read)
                     }
@@ -106,10 +113,11 @@ object AudioShareHelper {
         phoneDigits: String = "",
         preferBusiness: Boolean = true,
         fallbackLabel: String = "",
+        mimeType: String = "audio/mpeg",
     ) {
         val validFiles = files.filter { it.exists() && it.length() > 0L }
         if (validFiles.isEmpty()) {
-            throw IllegalStateException("Nenhum arquivo MP3 encontrado no cache.")
+            throw IllegalStateException("Nenhum arquivo encontrado no cache.")
         }
 
         val uris = ArrayList<Uri>(validFiles.map { file ->
@@ -118,12 +126,12 @@ object AudioShareHelper {
 
         val baseIntent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
-                type = "audio/mpeg"
+                type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uris[0])
             }
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "audio/mpeg"
+                type = mimeType
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             }
         }
@@ -158,7 +166,7 @@ object AudioShareHelper {
             baseIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             context.startActivity(baseIntent)
         } else {
-            val chooser = Intent.createChooser(baseIntent, "Enviar MP3 pelo WhatsApp").apply {
+            val chooser = Intent.createChooser(baseIntent, "Enviar pelo WhatsApp").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

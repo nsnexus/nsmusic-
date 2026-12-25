@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRequestContext } from '@cloudflare/next-on-pages';
 import { carregarFrota } from '@/lib/frotaWhatsapp';
-import { processarAutoResponder, devolverParaAtendente } from '@/lib/autoresponderHandler';
+import { processarAutoResponder, devolverParaAtendente, acompanharGravacao } from '@/lib/autoresponderHandler';
 
 export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
@@ -47,6 +47,14 @@ export async function POST(req, { params }) {
       return { ok: false };
     });
     return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Não deu para devolver agora.' }, { status: 503 });
+  }
+
+  // App NS Responder 1.9: "a versão nova deste cliente já saiu?"
+  if (body.acao === 'acompanhar') {
+    return NextResponse.json(await acompanharGravacao(body, env).catch((err) => {
+      console.warn('[autoresponder] Falha ao acompanhar a gravação:', err?.message);
+      return { replies: [], fim: false };
+    }));
   }
 
   try {

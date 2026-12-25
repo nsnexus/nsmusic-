@@ -19,6 +19,21 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
     private val executor = Executors.newFixedThreadPool(12) // cada mensagem espera uns 6 s no servidor
     private val downloadExecutor = Executors.newFixedThreadPool(2)
+    private var followUps: RecordingFollowUps? = null
+
+    // Caminho de resposta mais novo de cada conversa: é por ele que o aviso sai minutos depois.
+    private val replyTargets = object : LinkedHashMap<String, Pair<Notification.Action, RemoteInput>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Notification.Action, RemoteInput>>?): Boolean {
+            return size > 150
+        }
+    }
+
+    private fun senderKey(sender: String) = sender.trim().lowercase(Locale.ROOT)
+
+    override fun onCreate() {
+        super.onCreate()
+        followUps = RecordingFollowUps(applicationContext) { sender, result -> deliverFollowUp(sender, result) }
+    }
     private val recentKeys = object : LinkedHashMap<String, Long>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
             return size > 200
@@ -31,6 +46,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         // "_v2": o Android não deixa tirar a bolinha de um canal que já existe.
         const val CHANNEL_HUMAN_ID = "ns_responder_humano_v2"
         private const val OLD_CHANNEL_HUMAN_ID = "ns_responder_humano"
+        const val EXTRA_AUTO_SHARE_VIDEO_ID = "auto_share_video_id"
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
 
         fun waitingNotificationId(waitingId: String): Int = ("espera:" + waitingId).hashCode()
@@ -57,6 +73,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     override fun onDestroy() {
         executor.shutdownNow()
         downloadExecutor.shutdownNow()
+        followUps?.shutdown()
         super.onDestroy()
     }
 
@@ -83,6 +100,8 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
         // Guarda o atalho original da conversa para abrir com 1 toque na Atividade recente
         putChatIntent(sender, notification.contentIntent)
+        synchronized(replyTargets) { replyTargets[senderKey(sender)] = replyTarget }
+        followUps?.runOverdue()
 
         // Contato silenciado manualmente pelo dono: bloqueia antes de chamar o servidor
         if (ResponderStore.isSenderMuted(this, sender)) return
@@ -118,6 +137,8 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                     notifyUi()
                     return@execute
                 }
+
+                if (result.followRecording) followUps?.start(sender)
 
                 val handoff = result.handoff
                 if (handoff != null) {
@@ -160,6 +181,33 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         }
     }
 
+    /** A versão nova saiu (ou travou): responde na conversa. Sem caminho de resposta, avisa o dono. */
+    private fun deliverFollowUp(sender: String, result: FollowUpResult) {
+        val config = AppConfig.load(this)
+        if (!config.enabled || ResponderStore.isSenderMuted(this, sender)) return
+        val target = synchronized(replyTargets) { replyTargets[senderKey(sender)] }
+        var allSent = true
+        for (text in result.replies) {
+            val sent = target != null && sendRemoteReply(target.first, target.second, text)
+            if (!sent) allSent = false
+            ResponderStore.addLog(this, sender, "(versão nova)", if (sent) text else "Não consegui avisar: $text", sent)
+        }
+        val handoff = result.handoff ?: if (allSent) null else WebhookHandoff(
+            isNew = true,
+            reason = "A versão nova ficou pronta e não consegui avisar. Mande o link da página para o cliente.",
+            customerName = "",
+            honoreeName = "",
+            orderNumber = "",
+            phone = "",
+        )
+        if (handoff != null) {
+            val (client, _) = ResponderStore.upsertWaiting(this, sender, result.replies.firstOrNull() ?: "", handoff)
+            showWaitingNotification(client, alert = true)
+            WaitingBadge.update(this)
+        }
+        notifyUi()
+    }
+
     private fun handleAudioJob(
         sender: String,
         incoming: String,
@@ -177,6 +225,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             honoreeName = job.honoreeName,
             status = "baixando",
             trackUrls = urls,
+            videoUrls = job.videos.map { it.url },
         )
         notifyUi()
 
@@ -190,7 +239,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 }
                 ResponderStore.updateAudioQueueItem(this, itemId, "pronto", paths)
                 notifyUi()
-                showAudioReadyNotification(itemId, job, sender, paths.size)
+                showReadyNotification(itemId, job, sender, paths.size, isVideo = false)
             } catch (e: Exception) {
                 ResponderStore.updateAudioQueueItem(
                     this,
@@ -201,15 +250,35 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 )
                 notifyUi()
             }
+            if (job.videos.isNotEmpty()) downloadVideos(itemId, job, sender)
         }
     }
 
-    private fun showAudioReadyNotification(
+    /** Depois das músicas, para elas não esperarem o vídeo, que é bem maior. */
+    private fun downloadVideos(itemId: String, job: WebhookAudioJob, sender: String) {
+        try {
+            val paths = job.videos.mapIndexed { idx, v ->
+                AudioShareHelper.downloadVideo(this, v.url, v.label.ifBlank { "video_${idx + 1}" }).absolutePath
+            }
+            ResponderStore.updateQueueVideos(this, itemId, "pronto", paths)
+            notifyUi()
+            showReadyNotification(itemId, job, sender, paths.size, isVideo = true)
+        } catch (_: Exception) {
+            // O cartão mostra "Baixar e enviar" para tentar de novo.
+            ResponderStore.updateQueueVideos(this, itemId, "erro")
+            notifyUi()
+        }
+    }
+
+    private fun showReadyNotification(
         itemId: String,
         job: WebhookAudioJob,
         sender: String,
-        trackCount: Int
+        fileCount: Int,
+        isVideo: Boolean,
     ) {
+        // Um aviso para as músicas e outro para os vídeos: cada toque abre o envio do seu.
+        val notifId = (if (isVideo) "video:$itemId" else itemId).hashCode()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
@@ -222,16 +291,16 @@ class WhatsAppNotificationListener : NotificationListenerService() {
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_AUTO_SHARE_ID, itemId)
+            putExtra(if (isVideo) EXTRA_AUTO_SHARE_VIDEO_ID else EXTRA_AUTO_SHARE_ID, itemId)
         }
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val pendingIntent = PendingIntent.getActivity(this, itemId.hashCode(), openIntent, piFlags)
+        val pendingIntent = PendingIntent.getActivity(this, notifId, openIntent, piFlags)
 
         val nome = job.honoreeName.ifBlank { sender }
-        val text = "$nome · $trackCount faixa(s) já baixada(s). Toque para abrir no WhatsApp."
+        val text = "$nome · $fileCount ${if (isVideo) "vídeo(s)" else "faixa(s)"} no celular. Toque para abrir no WhatsApp."
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Música pronta p/ enviar")
+            .setContentTitle(if (isVideo) "Vídeo pronto p/ enviar" else "Música pronta p/ enviar")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -240,7 +309,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             .build()
 
         try {
-            nm.notify(itemId.hashCode(), notif)
+            nm.notify(notifId, notif)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS não concedida no Android 13+
         }
