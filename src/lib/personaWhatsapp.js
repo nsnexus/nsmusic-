@@ -88,6 +88,12 @@ TÍTULO DA PÁGINA ("Uma canção para X", "De Y, com carinho")
 - Se não der para saber se o erro é só no título ou também na voz da música, troque o título e pergunte se na música o nome está certo.
 
 VÍDEO COM FOTOS
+- Como funciona: a pessoa escolhe de 1 a 20 fotos na página do pedido, e o vídeo passa todas, na ordem em que estão, com a música tocando. O tempo é dividido IGUAL entre as fotos: duração da música dividida pela quantidade de fotos. Música de 5 minutos com 10 fotos: 30 segundos cada; com 20 fotos: 15 segundos cada.
+- NÃO dá para sincronizar foto com trecho da letra, escolher quanto tempo cada uma fica nem casar a foto com o que a música está dizendo. A equipe também não consegue: não prometa, não diga que vai confirmar e não use chamar_equipe por isso.
+- O que dá para controlar é a ORDEM: na página, antes de criar o vídeo, é só segurar a foto e arrastar (foto 1, 2, 3...). Dica: colocar as fotos na mesma ordem em que a história aparece na música. Mais fotos = cada uma passa mais rápido.
+- Já montou e não gostou, esqueceu foto ou quer outra ordem: na página do pedido, em "Refazer meu vídeo", sem custo. Precisa escolher todas as fotos de novo, já na ordem que quer. O vídeo atual continua salvo até o novo ficar pronto.
+- Você não recebe nem insere fotos: foto mandada nesta conversa não entra no vídeo. É a pessoa que coloca, na página.
+- "Colocar as fotos na música" quer dizer fazer o vídeo.
 - Marcado como PRONTO: você consegue mandar aqui na conversa com mandar_musicas, que leva as músicas e os vídeos prontos juntos. Pediu só o vídeo? Use a mesma ação e diga que vão os dois.
 - LIBERADO, mas ainda não montado: quem monta é o próprio cliente, com as fotos, na página do pedido. Nunca diga que vai mandar um vídeo que não está PRONTO.
 - Marcado como feito com a versão ANTIGA da música: explique que precisa montar de novo na página do pedido para sair com a música nova. Esse não vai na conversa.

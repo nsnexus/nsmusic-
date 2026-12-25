@@ -116,6 +116,12 @@ describe('a atendente', () => {
     expect((await conversar(base, env, { ...deps, ia })).falhou).toBe(true);
   });
 
+  it('explica como o vídeo distribui as fotos e que não dá para sincronizar', async () => {
+    ia.mockResolvedValueOnce(falar('O vídeo divide o tempo igual entre as fotos.'));
+    await conversar({ ...base, mensagens: ['as fotos ficaram fora de contexto da música'] }, env, { ...deps, ia });
+    expect(ia.mock.calls[0][0]).toMatch(/dividido IGUAL[\s\S]*NÃO dá para sincronizar[\s\S]*ORDEM/);
+  });
+
   it('sabe responder sobre Spotify sem prometer nada', async () => {
     ia.mockResolvedValueOnce(falar('A gente não publica no Spotify.'));
     await conversar({ ...base, mensagens: ['tem opção de colocar no Spotify?'] }, env, { ...deps, ia });
