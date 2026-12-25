@@ -4,7 +4,7 @@ import { readEnvValue } from '@/lib/envValue';
 import { extractAudioTracks, saveTask, getTask, updateTaskResult } from '@/lib/db';
 import { resolverSiteUrl } from '@/lib/siteUrl';
 import { updateOrder } from '@/lib/supabaseDb';
-import { readKieJob, readKieSongTracks, buildVoiceSongPayload } from '@/lib/kieVoice';
+import { readKieJob, readKieSongTracks, buildVoiceSongPayload, generoValido } from '@/lib/kieVoice';
 import { kieRequest, getJob, consultarCriacaoDeVoz, checarVozDisponivel, regenerarFrase } from '@/lib/kieVoiceApi';
 import { getVoiceInvite } from '@/lib/voiceInvites';
 
@@ -135,8 +135,17 @@ export async function POST(req) {
       await updateOrder(body.orderId, {
         productionStatus: 'GERANDO_AUDIO', sunoTaskId: createdTaskId, sunoProvider: 'kie',
         customVoiceId: body.voiceId, isCustomVoice: true, voiceType: 'minha_voz',
+        ...(generoValido(body.generoVoz) ? { generoVoz: body.generoVoz } : {}),
         sunoRequestedAt: new Date().toISOString(), sunoError: null,
       }, env);
+      if (generoValido(body.generoVoz)) {
+        try {
+          const [{ getOrder }, { lembrarGeneroDaVoz }] = await Promise.all([import('@/lib/supabaseDb'), import('@/lib/customerVoices')]);
+          await lembrarGeneroDaVoz((await getOrder(body.orderId, env))?.customerPhone, body.voiceId, body.generoVoz, env);
+        } catch (e) {
+          console.warn('[voice/task] Não guardou o gênero da voz para as próximas músicas:', e?.message);
+        }
+      }
     }
     // Poll the ORIGINAL validation task, not the create-voice acknowledgement.
     return NextResponse.json({ ok: true, taskId: body.action === 'create_voice' ? body.phraseTaskId : createdTaskId, submissionTaskId: createdTaskId });

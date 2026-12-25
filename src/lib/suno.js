@@ -9,7 +9,7 @@ import { saveTask, getTask } from './db.js';
 import { buildSunoPayload } from './sunoPayload.js';
 import { resolverSiteUrl } from './siteUrl.js';
 import { readEnvValue } from './envValue.js';
-import { buildVoiceSongPayload } from './kieVoice.js';
+import { buildVoiceSongPayload, generoValido } from './kieVoice.js';
 import { PROVIDER_SALPX, chaveSalpx, enviarParaSalpx } from './salpx.js';
 import { fetchKie } from './kieFetch.js';
 
@@ -504,8 +504,12 @@ async function gerarPelaKie({ orderId, prompt, tags, useCustomVoice = true }, en
       if (!explicitlyDisabled && vId && (order?.isCustomVoice || order?.voiceType === 'minha_voz' || order?.extras?.isCustomVoice)) {
         const { lerFidelidadeVoz } = await import('./vozFidelidade.js');
         const fid = await lerFidelidadeVoz(env);
+        const { generoDaVozSalva } = await import('./customerVoices.js');
+        const generoVoz = generoValido(order.generoVoz || order.extras?.generoVoz)
+          || await generoDaVozSalva(order.customerPhone, vId, env);
         customVoicePayload = buildVoiceSongPayload({
           voiceId: vId,
+          generoVoz,
           prompt,
           style: tags,
           title: `Pedido ${orderId.substring(0, 8)}`,

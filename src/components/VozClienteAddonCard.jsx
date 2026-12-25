@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { requestPixCharge } from '@/lib/pixCheckout';
 import PixQrCode from './PixQrCode';
+import EscolhaGeneroVoz from './EscolhaGeneroVoz';
 import { copiarTexto } from '@/lib/copiarTexto';
 import { useWhatsappSuporte, linkWhatsapp } from '@/lib/useWhatsappSuporte';
 import { converterParaWavBlob, obterDuracaoAudioSegundos } from '@/lib/audioWav';
@@ -53,6 +54,8 @@ export default function VozClienteAddonCard({ orderId, order }) {
     const gerando = String(order?.productionStatus || '').toUpperCase().includes('GERANDO');
     return pedidoDeVoz && !novoFluxo && !falhou && !gerando ? (order?.audioUrl || '') : '';
   });
+  const generoSalvo = order?.generoVoz || order?.extras?.generoVoz || '';
+  const [generoVoz, setGeneroVoz] = useState(generoSalvo);
   const [baixandoMp3, setBaixandoMp3] = useState(false);
 
   const baixarMusicaVoz = async (url) => {
@@ -345,6 +348,10 @@ export default function VozClienteAddonCard({ orderId, order }) {
       setErroVoz('Não encontramos sua voz salva. Grave uma nova amostra para continuar.');
       return;
     }
+    if (!generoVoz) {
+      setErroVoz('Marque se a sua voz é feminina ou masculina para continuar.');
+      return;
+    }
     setErroVoz('');
     setProcessandoVoz(true);
     setStatusMsg('Iniciando composição com o seu timbre de voz...');
@@ -357,6 +364,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
           action: 'generate_song',
           orderId: order?.id || orderId,
           voiceId: targetVoiceId,
+          generoVoz,
           voiceRecordingId: optionalRecordingId || customVoiceData?.voiceRecordingId || undefined,
           phraseTaskId: phraseTaskId || undefined,
           prompt: order?.lyrics || '',
@@ -422,6 +430,10 @@ export default function VozClienteAddonCard({ orderId, order }) {
   // Envia a frase lida e finaliza a criação da voz
   const handleFinalizarCriacao = async () => {
     if (!verificacaoBlob || !phraseTaskId) return;
+    if (!generoVoz) {
+      setErroVoz('Marque se a sua voz é feminina ou masculina para continuar.');
+      return;
+    }
     setProcessandoVoz(true);
     setStatusMsg('Sintetizando seu timbre de voz com Inteligência Artificial...');
 
@@ -496,6 +508,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
           phone: customerPhone,
           customerName: order?.customerName || 'Cliente',
           voiceId: finalVoiceId,
+          generoVoz,
           voiceRecordingId: createdRecordId,
           sampleAudioUrl: amostraR2Url || upData.url,
           verifyAudioUrl: upData.url
@@ -610,6 +623,17 @@ export default function VozClienteAddonCard({ orderId, order }) {
               >
                 {baixandoMp3 ? '⏳ Baixando MP3...' : '⬇️ Baixar MP3 Cantado por Mim'}
               </button>
+              {/* Feita antes de perguntarmos o tipo de voz: antes daqui não havia como refazer e a
+                  cliente pagava de novo (24/12/2026). */}
+              {!generoSalvo && !generoVoz && (
+                <button
+                  type="button"
+                  onClick={() => setMusicaGeradaUrl('')}
+                  style={{ display: 'block', margin: '14px auto 0', minHeight: '44px', background: 'transparent', border: 'none', color: '#92400e', textDecoration: 'underline', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer' }}
+                >
+                  A voz saiu trocada? Refazer sem custo
+                </button>
+              )}
             </div>
           ) : (
             <div>
@@ -636,6 +660,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '340px', margin: '0 auto' }}>
                     {erroVoz && <p role="alert" style={{ margin: '0 0 10px', padding: '10px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.9rem', lineHeight: 1.4 }}>{erroVoz}</p>}
+                    <EscolhaGeneroVoz valor={generoVoz} aoEscolher={setGeneroVoz} desabilitado={processandoVoz} />
                     <button
                       type="button"
                       onClick={() => iniciarGeracaoComVoz(customVoiceData.voiceId, customVoiceData.voiceRecordingId)}
@@ -976,6 +1001,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
 
                 {verificacaoBlob && !gravando && (
 <>
+                  <EscolhaGeneroVoz valor={generoVoz} aoEscolher={setGeneroVoz} escuro desabilitado={processandoVoz} />
                   {erroVoz && <p role="alert" style={{ margin: '0 0 10px', padding: '10px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.9rem', lineHeight: 1.4 }}>{erroVoz}</p>}
                     <button
                     type="button"

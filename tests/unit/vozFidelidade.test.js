@@ -34,6 +34,14 @@ describe('fidelidade da voz clonada', () => {
 });
 
 describe('tags da voz clonada (10/12/2026)', () => {
+  it('o que o cliente disse da própria voz vale mais que as tags da música antiga', () => {
+    const p = (generoVoz, style = 'Sertanejo, male lead vocal') => buildVoiceSongPayload({ voiceId: 'v', prompt: 'letra', style, generoVoz }, 'cb').input.vocal_gender;
+    expect(p('feminina')).toBe('f');
+    expect(p('feminina', 'Sertanejo')).toBe('f');
+    expect(p('masculina', 'Sertanejo, female lead vocal')).toBe('m');
+    expect(p('qualquer coisa', 'Sertanejo')).toBeUndefined();
+  });
+
   it('tira as tags que descrevem outra voz ou efeitos, mantém o estilo e o gênero vai no campo nativo', async () => {
     const { tagsParaVozClonada, NEGATIVE_TAGS_VOZ_CLONADA } = await import('../../src/lib/kieVoice.js');
     const style = 'Forró, piseiro, joyful swing, emotional, touching, heartfelt, cinematic build, male lead vocal, man singing, brazilian portuguese, powerful vocals, autotune';

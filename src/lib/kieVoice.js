@@ -55,13 +55,19 @@ export function tagsParaVozClonada(style = '') {
   return out;
 }
 
-export function buildVoiceSongPayload({ voiceId, prompt, style = 'Acoustic Pop', title = 'Música com minha voz' }, callBackUrl, fidelidade = null) {
+/** 'feminina' | 'masculina' | null, só o que o cliente marcou. */
+export const generoValido = (v) => (['feminina', 'masculina'].includes(v) ? v : null);
+
+export function buildVoiceSongPayload({ voiceId, prompt, generoVoz = null, style = 'Acoustic Pop', title = 'Música com minha voz' }, callBackUrl, fidelidade = null) {
   const fid = fidelidade || { audioWeight: 0.85, styleWeight: 0.85, weirdness: 0.20 };
   // Se o admin marcou Feminina/Masculina nas Tags, reforçar essa preferência no campo
   // nativo da KIE. Não inferir gênero de nome ou de idade; sem marcação, omitir.
   const femaleRequested = /\bfemale\s+(?:lead\s+)?(?:vocal(?:s|ist)?|singer)\b/i.test(style);
   const maleRequested = /\bmale\s+(?:lead\s+)?(?:vocal(?:s|ist)?|singer)\b/i.test(style);
-  const vocalGender = femaleRequested && !maleRequested ? 'f' : maleRequested && !femaleRequested ? 'm' : null;
+  // O que o cliente disse da própria voz vale mais que as tags, que podem ser da música antiga
+  // cantada por outra pessoa (24/12/2026: cliente mulher recebeu voz de homem).
+  const marcado = generoValido(generoVoz);
+  const vocalGender = marcado ? (marcado === 'feminina' ? 'f' : 'm') : femaleRequested && !maleRequested ? 'f' : maleRequested && !femaleRequested ? 'm' : null;
   return {
     model: 'ai-music-api/generate', callBackUrl,
     input: {
