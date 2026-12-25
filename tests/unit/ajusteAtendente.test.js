@@ -207,6 +207,12 @@ describe('na conversa', () => {
     expect(descreverPedido(ha(20))).toContain('DEMORANDO DEMAIS');
     expect(descreverPedido(pago)).toContain('PRONTA');
   });
+  it('acabou de mandar gravar: conta do zero, não da gravação antiga', async () => {
+    const antigo = { ...naoPago, sunoRequestedAt: new Date(Date.now() - 180 * 60000).toISOString() };
+    const { ia } = await chamar([ag('propor_ajuste', ritmo), ag('gravar_ajuste'), fala('Prontinho!')], { pedidos: [antigo] });
+    expect(ia.mock.calls[2][1]).toContain('VERSÃO NOVA GRAVANDO há 0 min');
+    expect(ia.mock.calls[2][1]).not.toContain('DEMORANDO DEMAIS');
+  });
   it('não pago: ela vê que o cliente só ouve a prévia', () => {
     expect(descreverPedido(naoPago)).toContain('NÃO PAGO (só ouve a PRÉVIA de 60 segundos)');
     expect(descreverPedido(pago)).not.toContain('PRÉVIA');
