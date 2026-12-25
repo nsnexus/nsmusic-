@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -41,6 +42,25 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        /** O Android ligou mesmo o leitor. A permissão pode estar ativa com ele desligado. */
+        @Volatile
+        var connected = false
+            private set
+
+        private const val KEY_LAST_SEEN = "last_whatsapp_seen_at"
+
+        fun lastSeenAt(context: Context): Long =
+            context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_LAST_SEEN, 0L)
+
+        /** Pede ao Android para religar o leitor. */
+        fun reconnect(context: Context) {
+            try {
+                NotificationListenerService.requestRebind(ComponentName(context, WhatsAppNotificationListener::class.java))
+            } catch (_: Exception) {
+                // sem permissão: a tela já mostra PENDENTE
+            }
+        }
+
         const val CHANNEL_ID = "ns_responder_audio"
         const val EXTRA_AUTO_SHARE_ID = "auto_share_id"
         // "_v2": o Android não deixa tirar a bolinha de um canal que já existe.
@@ -71,6 +91,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        connected = false
         executor.shutdownNow()
         downloadExecutor.shutdownNow()
         followUps?.shutdown()
@@ -83,6 +104,10 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         if (pkg != AppConfig.PKG_WHATSAPP_BUSINESS && pkg != AppConfig.PKG_WHATSAPP_PERSONAL) return
 
         val config = AppConfig.load(this)
+        if (pkg == AppConfig.PKG_WHATSAPP_BUSINESS || !config.onlyBusiness) {
+            getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putLong(KEY_LAST_SEEN, System.currentTimeMillis()).apply()
+        }
         if (!config.enabled || config.webhookUrl.isBlank()) return
         if (config.onlyBusiness && pkg != AppConfig.PKG_WHATSAPP_BUSINESS) return
 
@@ -342,7 +367,17 @@ class WhatsAppNotificationListener : NotificationListenerService() {
     /** Depois de reiniciar o celular as notificações somem: repõe a bolinha de quem ainda espera. */
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected = true
         WaitingBadge.update(this)
+        notifyUi()
+    }
+
+    /** O Android às vezes desliga o leitor sozinho (depois de atualizar o app, por exemplo). */
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        connected = false
+        reconnect(applicationContext)
+        notifyUi()
     }
 
     /** Avisa que um cliente precisa do dono. Tocar abre a conversa no WhatsApp. */
