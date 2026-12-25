@@ -137,8 +137,9 @@ export async function retomarAjuste(orderId, txid, valorPago, env = {}, deps = {
   const r = await regerar(pedido, {
     novoEstilo: ritmo ? ajuste.estilo : null,
     novoClima: ritmo ? ajuste.clima || null : null,
+    novaVoz: ajuste.tipo === 'voz' ? ajuste.voz || null : null,
     pago: true,
-    manterBatida: !ritmo,
+    manterBatida: ajuste.tipo === 'letra',
   }, env);
   const atual = (await getOrder(orderId, env)) || pedido;
   await updateOrder(orderId, {

@@ -110,7 +110,7 @@ const PROVEDOR = { kie: 'Kie', salpx: 'Salpx', unifically: 'Unifically', suno_lo
 // cliente escreveu no chat antes de pagar.
 function InfoDoAjuste({ pedido, ajuste, chamarApi }) {
   const [estado, setEstado] = useState({ carregando: false, dados: null, erro: '' });
-  const local = ajuste.tipo === 'ritmo' || ajuste.instrucao;
+  const local = ajuste.tipo === 'ritmo' || ajuste.tipo === 'voz' || ajuste.instrucao;
 
   React.useEffect(() => {
     if (local || !chamarApi) return undefined;
@@ -131,6 +131,14 @@ function InfoDoAjuste({ pedido, ajuste, chamarApi }) {
       <div style={caixa}>
         <span style={rotulo}>Ritmo que o cliente pediu</span>
         {ajuste.estilo || '—'}{ajuste.clima ? `\nClima: ${ajuste.clima}` : ''}
+      </div>
+    );
+  }
+  if (ajuste.tipo === 'voz') {
+    return (
+      <div style={caixa}>
+        <span style={rotulo}>Voz que o cliente pediu</span>
+        {ajuste.voz || '—'}{ajuste.instrucao ? `\nLetra: ${ajuste.instrucao}` : ''}
       </div>
     );
   }

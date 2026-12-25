@@ -32,6 +32,7 @@ const FERRAMENTAS = `FERRAMENTAS (use no máximo UMA por resposta, no campo "fer
 - conferir_pagamento {} → confere no banco o Pix do pedido aberto; libera sozinho se caiu.
 - pagar_pedido {} → mostra o Pix para pagar o pedido aberto.
 - trocar_ritmo {"estilo": "descrição do ritmo como o cliente pediu (não limite a uma lista: pode ser 'Sertanejo', 'gospel mais emocionante', 'bachata lenta', etc.)", "clima": "manter" | descrição do clima, "musica": "principal" | "bonus"} → troca o ritmo (Pix de ${PRECO_AJUSTE}, grava sozinho quando pagar). Sem estilo, mostra as opções de ritmo. Sem clima, mostra o clima atual da música e pergunta se o cliente quer manter ou mudar — só passe "clima" quando o cliente já tiver respondido isso.
+- trocar_voz {"voz": "feminina" | "masculina" | "dueto", "musica": "principal" | "bonus"} → troca quem canta (Pix de ${PRECO_AJUSTE}, grava sozinho quando pagar). Sem voz, mostra as opções. Nunca chame atendente para isso.
 - ajustar_letra {"instrucao": "o que mudar, nas palavras do cliente", "musica": "principal" | "bonus"} → reescreve a letra e mostra para o cliente aprovar. Sem instrução, pergunta o que mudar.
 - gravar_letra_ajustada {"musica": "principal" | "bonus"} → cliente aprovou a letra ajustada: gera o Pix de ${PRECO_AJUSTE}.
 - fazer_video {} → vídeo da homenagem (fazer, trocar foto, onde está o vídeo, não consegue fazer o vídeo): se o vídeo está liberado, oferece montar o vídeo aqui no chat com as fotos que o cliente mandar; senão, manda o link da página do pedido.

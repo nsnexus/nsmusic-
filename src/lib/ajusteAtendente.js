@@ -15,7 +15,7 @@ import { runGeminiWithFailover } from './gemini.js';
 import { getSupabaseEdge } from './supabase-edge.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
 import { numeroDoDono } from './ownerPhone.js';
-import { limparEstilo } from './ajustePago.js';
+import { limparEstilo, limparVoz, temVozClonada } from './ajustePago.js';
 
 const PREFIXO_TRAVA = 'ajuste_atendente_';
 export const VALIDADE_PROPOSTA_MS = 24 * 60 * 60 * 1000;
@@ -138,6 +138,9 @@ export async function proporAjuste(pedido, args = {}, env = {}, { anterior = nul
     proposta.resumo = proposta.estilo
       ? `ritmo ${proposta.estilo}${proposta.clima ? `, clima ${proposta.clima}` : ''}`
       : `clima ${proposta.clima}, no mesmo ritmo (${pedido.musicStyle || 'atual'})`;
+  } else if (tipo === 'voz') {
+    if (!limparVoz(args.voz)) return { ok: false, motivo: 'falta_voz' };
+    proposta.resumo = '';
   } else if (tipo === 'letra') {
     proposta.instrucao = String(args.instrucao || '').trim().slice(0, 800);
     if (proposta.instrucao.length < 3) return { ok: false, motivo: 'falta_instrucao' };
@@ -145,6 +148,16 @@ export async function proporAjuste(pedido, args = {}, env = {}, { anterior = nul
     proposta.resumo = `letra: ${proposta.instrucao.slice(0, 150)}`;
   } else {
     return { ok: false, motivo: 'tipo_invalido' };
+  }
+  // Quem canta pode mudar junto com qualquer outro ajuste, na mesma gravação.
+  const voz = limparVoz(args.voz);
+  if (voz) {
+    if (temVozClonada(pedido)) return { ok: false, motivo: 'voz_clonada' };
+    // O pedido já era com essa voz: se está pago e saiu outra, o erro é nosso e não se cobra.
+    if (tipo === 'voz' && pedidoFoiPago(pedido) && limparVoz(pedido.voiceType) === voz) return { ok: false, motivo: 'voz_saiu_errada' };
+    proposta.voz = voz;
+    const emPalavras = voz === 'dueto' ? 'dueto (homem e mulher)' : `voz ${voz}`;
+    proposta.resumo += `${proposta.resumo ? ', ' : ''}${emPalavras}`;
   }
   // Letra (ou nome) e ritmo juntos: uma gravação só.
   if (tipo !== 'ritmo') {
@@ -221,7 +234,7 @@ export async function gravarAjuste(proposta, env = {}, { regerar = regerarMusica
 
   const antes = {
     lyrics: pedido.lyrics, honoreeName: pedido.honoreeName, musicStyle: pedido.musicStyle, musicMood: pedido.musicMood,
-    sunoPrompt: pedido.sunoPrompt || null, correcaoNomeGratisEm: pedido.correcaoNomeGratisEm || null,
+    voiceType: pedido.voiceType, sunoPrompt: pedido.sunoPrompt || null, correcaoNomeGratisEm: pedido.correcaoNomeGratisEm || null,
   };
   let r;
   try {
@@ -235,9 +248,10 @@ export async function gravarAjuste(proposta, env = {}, { regerar = regerarMusica
     r = await regerar({ ...pedido, ...mudancas }, {
       novoEstilo: proposta.estilo || null,
       novoClima: proposta.clima || null,
+      novaVoz: proposta.voz || null,
       manterBatida: Boolean(proposta.letra),
       cotaConferida: true,
-      registro: { tipo: proposta.tipo === 'ritmo' ? 'ritmo' : 'letra', pedido: `WhatsApp: ${proposta.resumo}` },
+      registro: { tipo: ['ritmo', 'voz'].includes(proposta.tipo) ? proposta.tipo : 'letra', pedido: `WhatsApp: ${proposta.resumo}` },
     }, env);
   } catch (err) {
     console.warn('[ajusteAtendente] Falha ao gravar:', err?.message);

@@ -342,7 +342,7 @@ export const MAX_REGERACOES_PELO_BOT = 2;
 /**
  * Regera a música — por mudança de estilo, ou depois de a letra ser ajustada e aprovada.
  */
-export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, pago = false, manterBatida = false, registro = null, cotaConferida = false } = {}, env = {}) {
+export async function regerarMusica(pedido, { novoEstilo = null, novoClima = null, novaVoz = null, pago = false, manterBatida = false, registro = null, cotaConferida = false } = {}, env = {}) {
   if (!pedido?.id) return { ok: false, motivo: 'sem_pedido' };
 
   // `pago`: ajuste cobrado (chat de suporte). O teto existe para regeração de graça; a paga
@@ -364,8 +364,9 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
     const estilo = novoEstilo ? (estiloDoCatalogo(novoEstilo) || novoEstilo) : null;
     // Clima escolhido junto com o ritmo novo (o chat pergunta se mantém o atual ou troca).
     const clima = novoClima ? (climaDoCatalogo(novoClima) || novoClima) : null;
-    if (estilo || clima) {
+    if (estilo || clima || novaVoz) {
       await updateOrder(pedido.id, {
+        ...(novaVoz ? { voiceType: novaVoz } : {}),
         ...(estilo ? { musicStyle: estilo } : {}),
         ...(clima ? { musicMood: clima } : {}),
         updatedAt: new Date().toISOString(),
@@ -374,18 +375,23 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
 
     // Relê o pedido para montar o payload com a letra/estilo já atualizados por este mesmo turno.
     const lido = (await getOrder(pedido.id, env)) || pedido;
-    const atual = { ...lido, ...(estilo ? { musicStyle: estilo } : {}), ...(clima ? { musicMood: clima } : {}) };
+    const atual = { ...lido, ...(estilo ? { musicStyle: estilo } : {}), ...(clima ? { musicMood: clima } : {}), ...(novaVoz ? { voiceType: novaVoz } : {}) };
 
     // Mudança de estilo/clima com texto livre passa pelo GPT para gerar as melhores tags em inglês
     // pra Suno; ajuste só de letra mantém as tags atuais para não mudar o arranjo nem gastar latência.
     const payload = (estilo || clima)
       ? await montarTagsSuno(atual, env)
       : buildSunoPayload(atual);
+    // Só a voz muda: mantém as tags que gravaram a música atual, trocando apenas quem canta.
+    if (novaVoz && !estilo && !clima && String(atual.sunoPrompt || '').trim()) {
+      const { trocarVozNasTags } = await import('./vozTags.js');
+      payload.tags = trocarVozNasTags(atual.sunoPrompt, novaVoz);
+    }
 
     // O robô local (local-worker/suno-payload.js) usa o `sunoPrompt` guardado no pedido ANTES do
     // estilo — e ele fica gravado quando o pedido já foi regerado pelo painel. Sem trocar aqui, a
     // "nova versão em reggae" saía de novo no estilo antigo (relatado em 28/11/2026).
-    if (estilo || clima) {
+    if (estilo || clima || novaVoz) {
       await updateOrder(pedido.id, { sunoPrompt: payload.tags, updatedAt: new Date().toISOString() }, env);
     }
     // Ajuste só de letra: tenta regravar em cima do áudio atual (mesma batida). Voz clonada fica de
@@ -393,7 +399,8 @@ export async function regerarMusica(pedido, { novoEstilo = null, novoClima = nul
     let resultado = null;
     const audioBase = atual.homenagemMusicaUrl || (Array.isArray(atual.audioFiles) ? atual.audioFiles.find(Boolean) : '') || atual.audioUrl || '';
     const vozClonada = Boolean(atual.isCustomVoice || atual.voiceType === 'minha_voz' || atual.extras?.isCustomVoice);
-    if (manterBatida && !estilo && !clima && audioBase && !vozClonada) {
+    // Voz nova também: o cover parte do áudio atual, com o cantor antigo.
+    if (manterBatida && !estilo && !clima && !novaVoz && audioBase && !vozClonada) {
       const cover = await requestSunoCover({ orderId: pedido.id, prompt: payload.prompt, tags: payload.tags, uploadUrl: audioBase }, env);
       if (cover.ok) resultado = cover;
       else console.warn('[agentTools] Cover indisponível, gerando do zero:', cover.error);

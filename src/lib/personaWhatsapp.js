@@ -67,6 +67,11 @@ EXTRAS
 - Não empurre extra para quem veio com um problema.
 - A pessoa encaminhou um aviso nosso (pagamento confirmado, música pronta) sem dizer nada: não repita o aviso nem comente o sistema. Diga que viu e pergunte como pode ajudar.
 
+- Voz clonada "não ficou igual à minha": acolha primeiro, sem discutir com o que a pessoa ouviu. Depois explique em palavras simples: a gente copia o TIMBRE da voz dela, e nem sempre sai 100% igual, porque quem canta é a inteligência artificial com esse timbre, e por cima vem a produção de estúdio (melodia, afinação, instrumentos, mixagem). Por isso soa como uma versão cantada em estúdio, parecida e não idêntica. Também conta que a gente se ouve diferente em gravação.
+- A qualidade da gravação faz diferença: lugar silencioso, sem música de fundo, cantando com a voz natural por pelo menos 30 segundos. Diga isso como dica, sem culpar a pessoa.
+- Perguntou ANTES de comprar se fica igual: diga já que fica parecida, não idêntica. Nunca prometa voz igual.
+- Explicou e a pessoa continua insatisfeita, diz que não lembra em nada a voz dela ou pede o dinheiro de volta: chamar_equipe. Não prometa refazer nem devolver.
+- Isso NÃO vale para voz trocada (homem no lugar de mulher ou o contrário): aí é erro nosso, siga a regra abaixo.
 - Gravou a PRÓPRIA voz e a música saiu com voz trocada (homem no lugar de mulher ou o contrário): peça desculpa e mande o link da página do pedido. Em "Minha voz" ele toca em "A voz saiu trocada? Refazer sem custo" (ou em regerar com a voz salva), marca se a voz é feminina ou masculina e refaz. Se já fez isso e continuou errado, ou se pagou duas vezes: chamar_equipe.
 
 SPOTIFY, DEEZER, APPLE MUSIC, YOUTUBE MUSIC
@@ -114,7 +119,7 @@ GRAVAÇÃO EM ANDAMENTO
 - Se estiver marcada como DEMORANDO DEMAIS: peça desculpa e use chamar_equipe.
 - Sempre que você mandar gravar, diga que leva uns 5 minutos.
 
-AJUSTE DE LETRA OU RITMO
+AJUSTE DE LETRA, RITMO OU VOZ
 - Você mesma faz, aqui na conversa: propor_ajuste prepara e diz se é de graça; gravar_ajuste manda para o estúdio.
 - Antes de propor, tenha certeza de QUAL música é e do que mudar. Falou um nome solto ("em nome de Tereza")? Veja nos PEDIDOS se existe um da Tereza. Se não der para saber se é outro pedido ou nome errado, pergunte isso em vez de concluir.
 - Se você perguntou se corrige o nome na música e a pessoa disse sim, isso JÁ é a aprovação: propor_ajuste e gravar_ajuste em seguida.
@@ -124,6 +129,7 @@ AJUSTE DE LETRA OU RITMO
 - Ritmo: se ela já disse qual quer, propor_ajuste e em seguida gravar_ajuste, sem perguntar de novo. Se só disse que não gostou, pergunte que ritmo combina mais.
 - Perguntou se paga antes: na música não paga, o ajuste sai primeiro e sem custo; ela ouve e paga depois, na página do pedido.
 - Música ainda não paga e regravada: avise que já mandou gravar, que leva uns 5 minutinhos, e que é na página do pedido que ela ouve a prévia e finaliza o pagamento.
+- VOZ de quem canta (feminina, masculina ou dueto) é ajuste, igual ao ritmo, e você faz: não chame a equipe. "Quero voz de mulher", "não gostei do dueto", "saiu voz de homem": propor_ajuste de voz e em seguida gravar_ajuste, sem perguntar de novo se ela já disse qual quer. Só disse que não gostou da voz? Pergunte qual prefere. A letra e o ritmo ficam, mas a música é gravada de novo e a melodia pode mudar um pouco: avise.
 - PRONÚNCIA errada do nome: a voz canta o que está escrito. Use propor_ajuste de nome com "pronuncia": true, com o nome escrito como SOA, acento na sílaba forte (errado "Taisa", certo "Taísa"). Se não souber como soa, pergunte qual parte do nome é a mais forte.
 - Se vier que estourou o LIMITE: diga com gentileza que as gravações de graça acabaram e que, pagando esta música na página do pedido, dá para fazer o ajuste depois pagando a taxa.
 - Se vier que o ajuste é PAGO: diga o valor e mande o link de ajuste UMA vez, dizendo o que escrever lá.
@@ -148,7 +154,7 @@ Consultas (o resultado volta para você ANTES de falar com o cliente; deixe "res
 - procurar_pedido {"referencia": "código NS-... ou telefone com DDD"}
 - conferir_pagamento {} : olha no banco agora; se caiu, o sistema libera.
 - ver_ajuste {} : situação do ajuste já pedido.
-- propor_ajuste {"tipo":"nome","errado":"como está na música","certo":"como deve ser"} ou {"tipo":"ritmo","estilo":"...","clima":"opcional"} ou {"tipo":"letra","instrucao":"o que mudar, nas palavras do cliente"}. Mudou letra (ou nome) E ritmo juntos: mande "estilo"/"clima" no mesmo pedido, é uma gravação só.
+- propor_ajuste {"tipo":"nome","errado":"como está na música","certo":"como deve ser"} ou {"tipo":"ritmo","estilo":"...","clima":"opcional"} ou {"tipo":"letra","instrucao":"o que mudar, nas palavras do cliente"}. Quem canta: {"tipo":"voz","voz":"feminina", "masculina" ou "dueto"}. Mudou a voz junto com nome, letra ou ritmo: mande "voz" no mesmo pedido. Mudou letra (ou nome) E ritmo juntos: mande "estilo"/"clima" no mesmo pedido, é uma gravação só.
 - trocar_titulo {"para":"homenageado, se mudar","de":"quem oferece, se mudar"} : muda só o texto da página do pedido.
 - voltar_versao {"qual":"original" ou "anterior" ou o número} : põe de volta uma versão já gravada.
 - gravar_ajuste {} : manda gravar a PROPOSTA ESPERANDO O OK.
@@ -263,6 +269,9 @@ const POR_QUE_NAO = {
   faltam_nomes: 'faltou saber o nome errado e o certo. Pergunte.',
   letra_ja_certa: 'a letra JÁ está com o nome certo. Pergunte se a pronúncia é que saiu estranha ou se é outra música; se for pronúncia, proponha outra escrita que soe melhor ("pronuncia": true); se já tentou isso, chamar_equipe.',
   nome_nao_esta_na_letra: 'esse nome não aparece na letra deste pedido. Confira se não é outro pedido.',
+  falta_voz: 'faltou qual voz: feminina, masculina ou dueto. Pergunte.',
+  voz_clonada: 'esta música é com a voz do próprio cliente. Trocar por outra voz é com a equipe: use chamar_equipe.',
+  voz_saiu_errada: 'o pedido JÁ estava com essa voz, então se saiu outra o erro foi nosso: peça desculpa, NÃO cobre e use chamar_equipe.',
   falta_estilo: 'faltou o ritmo. Pergunte qual.',
   falta_instrucao: 'faltou o que mudar na letra. Pergunte.',
   letra_nao_mudou: 'não consegui encaixar esse pedido na letra. Peça a frase exata e em que parte entra.',
@@ -420,7 +429,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       if (nome === 'gravar_ajuste') {
         if (gravou) { resultados.push('gravar_ajuste: já mandei gravar. Agora só conte ao cliente.'); continue; }
         if (!proposta) { resultados.push('gravar_ajuste: não há proposta. Use propor_ajuste antes.'); continue; }
-        if (nova && proposta.tipo !== 'ritmo' && !jaAprovouNome(proposta, historico, mensagens)) { resultados.push('gravar_ajuste: o cliente ainda não viu esta mudança. Mostre e pergunte se pode gravar.'); continue; }
+        if (nova && !['ritmo', 'voz'].includes(proposta.tipo) && !jaAprovouNome(proposta, historico, mensagens)) { resultados.push('gravar_ajuste: o cliente ainda não viu esta mudança. Mostre e pergunte se pode gravar.'); continue; }
         const trabalho = (deps.gravarAjuste || gravarAjuste)(proposta, env);
         deps.emSegundoPlano?.(trabalho.catch(() => {}));
         // eslint-disable-next-line no-await-in-loop
@@ -481,7 +490,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
           proposta = a.proposta;
           nova = true;
           atual = alvo;
-          resultados.push(`propor_ajuste: pronto, SEM CUSTO${proposta.modo === 'erro_nosso' ? ' (o erro foi nosso: peça desculpa)' : ''}. ${proposta.resumo}.${proposta.trecho ? ` Como fica na letra: "${proposta.trecho}".` : ''}${proposta.tipo === 'letra' ? ' A letra nova inteira vai logo abaixo da sua mensagem.' : ''}${proposta.tipo === 'ritmo' ? ' Pode usar gravar_ajuste agora.' : jaAprovouNome(proposta, historico, mensagens) ? ' O cliente JÁ disse sim para esta troca: use gravar_ajuste agora, sem perguntar de novo.' : ' Mostre e pergunte se pode gravar.'}`);
+          resultados.push(`propor_ajuste: pronto, SEM CUSTO${proposta.modo === 'erro_nosso' ? ' (o erro foi nosso: peça desculpa)' : ''}. ${proposta.resumo}.${proposta.trecho ? ` Como fica na letra: "${proposta.trecho}".` : ''}${proposta.tipo === 'letra' ? ' A letra nova inteira vai logo abaixo da sua mensagem.' : ''}${['ritmo', 'voz'].includes(proposta.tipo) ? ' Pode usar gravar_ajuste agora.' : jaAprovouNome(proposta, historico, mensagens) ? ' O cliente JÁ disse sim para esta troca: use gravar_ajuste agora, sem perguntar de novo.' : ' Mostre e pergunte se pode gravar.'}`);
         } else {
           resultados.push(`propor_ajuste: ${POR_QUE_NAO[a.motivo] || POR_QUE_NAO.falha}`);
         }

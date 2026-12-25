@@ -125,6 +125,18 @@ describe('regerarMusica', () => {
     expect(requestSunoGenerationMock).toHaveBeenCalledWith(expect.objectContaining({ tags: esperado }), {});
   });
 
+  it('só a voz muda: mantém as tags da música e troca quem canta', async () => {
+    requestSunoGenerationMock.mockResolvedValue({ ok: true, taskId: 't4' });
+    getOrderMock.mockResolvedValueOnce({ id: 'ped4', musicStyle: 'Forró', voiceType: 'dueto', lyrics: 'x', sunoPrompt: 'forró, accordion, duet male and female vocalists, alternating verses, harmonized chorus, brazilian portuguese lyrics' });
+    const r = await regerarMusica({ id: 'ped4' }, { novaVoz: 'feminina', pago: true }, {});
+    expect(r.ok).toBe(true);
+    const { tags } = requestSunoGenerationMock.mock.calls.at(-1)[0];
+    expect(tags).toBe('forró, accordion, female lead vocal, woman singing, brazilian portuguese lyrics');
+    const gravacoes = updateOrderMock.mock.calls.map(([, d]) => d);
+    expect(gravacoes).toContainEqual(expect.objectContaining({ voiceType: 'feminina' }));
+    expect(gravacoes).toContainEqual(expect.objectContaining({ sunoPrompt: tags }));
+  });
+
   it('recusa depois do limite — cada geração custa crédito e acontece antes de pagar', async () => {
     const r = await regerarMusica({ id: 'ped1', regeracoesPeloBot: MAX_REGERACOES_PELO_BOT }, { novoEstilo: 'rock' }, {});
 
