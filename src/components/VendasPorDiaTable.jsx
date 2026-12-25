@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { custoKiePorGeracao } from '@/lib/dolarCartao';
 import { usePedidosDoMes } from '@/lib/usePedidosDoMes';
 import { calcularVendasPorDia, PRODUTOS_VENDAS } from '@/lib/dashboardAgregados';
 
@@ -48,7 +49,6 @@ export default function VendasPorDiaTable({
       })
       : calcularVendasPorDia(pedidos, ano, mesNum);
 
-    const KIE_COST_PER_GENERATION = 0.30;
     const totaisCalc = porDiaList.reduce((acc, linha) => {
       // Dias guardados antes das colunas Voz clonada / Pacote Família não têm esses campos.
       for (const { chave } of PRODUTOS) acc[chave] += Number(linha[chave]) || 0;
@@ -60,8 +60,8 @@ export default function VendasPorDiaTable({
       acc.pedidosComMusica = (acc.pedidosComMusica || 0) + (linha.pedidosComMusica || 0);
       acc.pedidosPagos += linha.pedidosPagos;
       acc.faturamento += linha.faturamento;
-      acc.gasto += (linha.geracoesKie || 0) * KIE_COST_PER_GENERATION;
-      acc.economiaBot = (acc.economiaBot || 0) + ((linha.geracoesBot || 0) * KIE_COST_PER_GENERATION);
+      acc.gasto += (linha.geracoesKie || 0) * (linha.custoKie || custoKiePorGeracao());
+      acc.economiaBot = (acc.economiaBot || 0) + ((linha.geracoesBot || 0) * (linha.custoKie || custoKiePorGeracao()));
       return acc;
     }, { musicas: 0, videos: 0, playbacks: 0, cartas: 0, retrospectivas: 0, vozes: 0, familias: 0, ajustes: 0, ajustesValor: 0, geracoes: 0, geracoesBot: 0, geracoesKie: 0, pedidosCriados: 0, pedidosComMusica: 0, pedidosPagos: 0, faturamento: 0, gasto: 0, economiaBot: 0 });
 

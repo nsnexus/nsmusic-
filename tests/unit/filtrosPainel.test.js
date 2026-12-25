@@ -27,7 +27,7 @@ describe('filtros do painel no banco', () => {
 
 describe('resumo do painel', () => {
   it('traduz a conta do banco', () => {
-    expect(traduzirResumo(bruto)).toMatchObject({ faturamentoTotal: 100, faturamentoLiquido: 97.6, cardFees: 2.4, cardBlocked: 27.6, vendasCount: 8, gastoKie: 3, contagens: { ALL: { ALL: 14, NEW: 1 }, US: { ALL: 2 }, BR: { FINISHED: 3 } } });
+    expect(traduzirResumo(bruto, 0.3)).toMatchObject({ faturamentoTotal: 100, faturamentoLiquido: 97.6, cardFees: 2.4, cardBlocked: 27.6, vendasCount: 8, gastoKie: 3, contagens: { ALL: { ALL: 14, NEW: 1 }, US: { ALL: 2 }, BR: { FINISHED: 3 } } });
   });
   it('sem a função no banco usa a conta antiga; banco lento dá erro em vez de pesar mais', async () => {
     const com = (message) => ({ rpc: async () => ({ data: null, error: { message } }) });

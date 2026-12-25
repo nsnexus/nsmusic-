@@ -10,6 +10,7 @@
 import { calcularVendas } from './vendasPeriodo';
 import { gastoAnunciosComManual } from './resumoDia';
 import { diaSp } from './relogioSp';
+import { ptaxPorDia, custoKiePorGeracao, KIE_VALOR_GUARDADO } from './dolarCartao';
 import { buscarAjustesPorDia, somarAjustesNoPainel } from './ajustesVendidos';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -26,6 +27,49 @@ async function anunciosPorDia(env, supabase, since, until) {
     + (Number(ads?.meta?.byDateTaxable?.[d]) || 0) * 0.138
     + (Number(ads?.tiktok?.byDate?.[d]) || 0)
     + (Number(ads?.google?.byDate?.[d]) || 0));
+}
+
+/**
+ * Kie e WhatsApp de cada dia, já guardados em metricas_diarias pelo Dashboard. Não recalcula: contar
+ * hoje aqui estoura o tempo com o movimento alto. Dia com venda e Kie zerada ainda não foi contado.
+ */
+async function custosPorDia(supabase, dias) {
+  const porDia = new Map();
+  try {
+    const { data, error } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp').in('dia', dias.map((d) => d.dia));
+    if (error) throw new Error(error.message);
+    const contados = (data || []).filter((l) => Number(l.gasto_kie) > 0);
+    if (!contados.length) return porDia;
+    const datas = contados.map((l) => String(l.dia).slice(0, 10)).sort();
+    const ptax = await ptaxPorDia(datas[0], datas.at(-1));
+    for (const l of contados) {
+      const dia = String(l.dia).slice(0, 10);
+      porDia.set(dia, { kie: r2((l.gasto_kie / KIE_VALOR_GUARDADO) * custoKiePorGeracao(ptax(dia))), whatsapp: r2(l.gasto_whatsapp) });
+    }
+  } catch (e) {
+    console.warn('[painelVendas] Custos de Kie/WhatsApp indisponíveis:', e?.message);
+  }
+  return porDia;
+}
+
+/** Lucro = vendas − anúncios − Kie − WhatsApp (24/12/2026: antes a tabela só tirava os anúncios). */
+function comLucro(vendas, anuncios, custos) {
+  if (!anuncios) return { anuncios, custos: null };
+  vendas.mes.dias = vendas.mes.dias.map((d) => {
+    const c = custos.get(d.dia);
+    return { ...d, kie: c?.kie ?? null, whatsapp: c?.whatsapp ?? null, lucro: r2(d.faturamento - (d.anuncios || 0) - (c?.kie || 0) - (c?.whatsapp || 0)) };
+  });
+  const somar = (campo) => r2(vendas.mes.dias.reduce((a, d) => a + (Number(d[campo]) || 0), 0));
+  const hoje = custos.get(vendas.hoje.dia) || null;
+  const mes = { kie: somar('kie'), whatsapp: somar('whatsapp'), diasSemConta: vendas.mes.dias.filter((d) => d.kie === null && d.vendas > 0).length };
+  return {
+    anuncios: {
+      ...anuncios,
+      lucroHoje: r2(anuncios.lucroHoje - (hoje?.kie || 0) - (hoje?.whatsapp || 0)),
+      lucroMes: r2(anuncios.lucroMes - mes.kie - mes.whatsapp),
+    },
+    custos: { hoje, mes },
+  };
 }
 
 /** Conta tudo de novo (vendas + anúncios + lucro). Lança se as vendas falharem. */
@@ -72,7 +116,7 @@ export async function montarPainel(env, supabase, agora = new Date(), opcoes = {
       }
     }
   }
-  return { ...vendas, anuncios };
+  return { ...vendas, ...comLucro(vendas, anuncios, await custosPorDia(supabase, vendas.mes.dias)) };
 }
 
 /** Guarda o painel e grava hoje/ontem na metricas_diarias. Falha de gravação não derruba nada. */

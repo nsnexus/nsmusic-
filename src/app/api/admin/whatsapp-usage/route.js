@@ -217,8 +217,9 @@ export async function GET(req) {
       ]);
       let taxa = 1;
       if (moeda === 'USD') {
-        const { getUsdToBrlRate } = await import('@/lib/adsSpend');
-        taxa = Number(await getUsdToBrlRate()) || 1;
+        const { ptaxPorDia, dolarNoCartao } = await import('@/lib/dolarCartao');
+        const dia = new Date().toISOString().slice(0, 10);
+        taxa = dolarNoCartao((await ptaxPorDia(dia, dia))(dia));
       }
       const emReais = (r) => ({
         custoBrl: Number((r.custo * taxa).toFixed(2)),

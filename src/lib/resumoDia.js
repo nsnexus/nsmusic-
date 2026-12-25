@@ -6,6 +6,7 @@ import { calcularRitmoDeAgregados } from './ritmoVendas';
 import { obterMetricasDias, linhasParaRitmo, somarDias } from './metricasDiarias';
 import { DESLOCAMENTO_SP_MS, diaSp, paraRelogioSp } from './relogioSp';
 import { calcularVendas } from './vendasPeriodo';
+import { ptaxPorDia, custoKiePorGeracao, KIE_VALOR_GUARDADO } from './dolarCartao';
 
 export { diaSp, paraRelogioSp };
 
@@ -106,7 +107,7 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
   const metaBase = Number(ads?.meta?.byDate?.[dia]) || 0;
   const metaImposto = r2((Number(ads?.meta?.byDateTaxable?.[dia]) || 0) * 0.138);
   const anuncios = r2(metaBase + metaImposto + (Number(ads?.tiktok?.byDate?.[dia]) || 0) + (Number(ads?.google?.byDate?.[dia]) || 0));
-  const kie = r2(hoje.gasto_kie);
+  const kie = r2(((Number(hoje.gasto_kie) || 0) / KIE_VALOR_GUARDADO) * custoKiePorGeracao((await ptaxPorDia(dia, dia))(dia)));
   const whatsapp = r2(hoje.gasto_whatsapp);
   const faturamento = r2(hoje.faturamento);
   const lucro = r2(faturamento - anuncios - kie - whatsapp);

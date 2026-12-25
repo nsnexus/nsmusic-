@@ -3,9 +3,10 @@ import { getRequestContext } from '@cloudflare/next-on-pages';
 import { requireAdmin } from '@/lib/auth';
 import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { obterMetricasDias, linhasParaRitmo, somarDias } from '@/lib/metricasDiarias';
-import { combinarMes } from '@/lib/dashboardAgregados';
+import { combinarMes, comCustoKieDoDia } from '@/lib/dashboardAgregados';
 import { calcularRitmoDeAgregados } from '@/lib/ritmoVendas';
 import { buscarAjustesPorDia } from '@/lib/ajustesVendidos';
+import { ptaxPorDia, custoKiePorGeracao } from '@/lib/dolarCartao';
 import { DESLOCAMENTO_SP_MS, diaSp } from '@/lib/relogioSp';
 
 export const runtime = 'edge';
@@ -79,8 +80,9 @@ export async function GET(req) {
       return NextResponse.json({ ok: true, ritmo, incompleto: pendentes.length > 0 }, { headers });
     }
 
+    const ptax = dias.length ? await ptaxPorDia(dias.slice().sort()[0], dias.slice().sort().at(-1)) : null;
     const detalhes = Object.fromEntries(
-      diasConsultados.filter((data) => linhas[data]?.detalhes).map((data) => [data, linhas[data].detalhes])
+      diasConsultados.filter((data) => linhas[data]?.detalhes).map((data) => [data, comCustoKieDoDia(linhas[data].detalhes, custoKiePorGeracao(ptax(data)))])
     );
     // Sempre o período inteiro (consulta pequena), mesmo quando o mês vem em lotes.
     const ajustesPorDia = dias.length ? await buscarAjustesPorDia(supabase, dias[0], dias[dias.length - 1]) : {};
