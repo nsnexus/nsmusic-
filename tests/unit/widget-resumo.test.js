@@ -1,5 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+// Cotação fixa: teste não depende do Banco Central.
+vi.mock('@/lib/dolarCartao', async (original) => ({ ...(await original()), ptaxPorDia: async () => () => 5.6568 }));
+
+
 process.env.TZ = 'UTC'; // como na Cloudflare
 
 let linhasPedidos = [];
@@ -65,7 +69,7 @@ describe('resumo do dia (mesmas contas do Dashboard)', () => {
     expect(r.vendas).toBe(2);
     expect(r.faturamento).toBeGreaterThan(0);
     expect(r.despesas.anuncios).toBeCloseTo(40 + 10 * 0.138, 2);
-    expect(r.despesas.kie).toBeCloseTo(0.6, 2);
+    expect(r.despesas.kie).toBeCloseTo(0.66, 2);
     expect(r.lucro).toBeCloseTo(r.faturamento - r.despesas.anuncios - r.despesas.kie - r.despesas.whatsapp, 2);
   });
 

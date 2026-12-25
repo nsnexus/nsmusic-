@@ -73,7 +73,10 @@ export default function VendasPainel() {
     );
   }
 
-  const { hoje, ontem, mes, anuncios } = dados;
+  const { hoje, ontem, mes, anuncios, custos } = dados;
+  const semKie = !custos; // painel guardado antes de 24/12/2026: some quando atualizar
+  const lucroDe = (d) => d.lucro ?? d.faturamento - (d.anuncios || 0);
+  const rotuloLucro = semKie ? 'Lucro (vendas − anúncios)' : 'Lucro (vendas − anúncios, Kie e WhatsApp)';
   const lucroCor = (v) => ((Number(v) || 0) >= 0 ? '#047857' : '#b91c1c');
 
   return (
@@ -92,7 +95,9 @@ export default function VendasPainel() {
           <Numero rotulo="Ticket médio" valor={brl(hoje.ticketMedio)} />
           {hoje.ajustes ? <Numero rotulo="Ajustes pagos" valor={ajustesTexto(hoje.ajustes)} /> : null}
           {anuncios ? <Numero rotulo="Anúncios" valor={brl(anuncios.hoje)} /> : null}
-          {anuncios ? <Numero rotulo="Lucro (vendas − anúncios)" valor={brl(anuncios.lucroHoje)} cor={lucroCor(anuncios.lucroHoje)} /> : null}
+          {custos?.hoje ? <Numero rotulo="Kie" valor={brl(custos.hoje.kie)} /> : null}
+          {custos?.hoje ? <Numero rotulo="WhatsApp (estimado)" valor={brl(custos.hoje.whatsapp)} /> : null}
+          {anuncios ? <Numero rotulo={custos?.hoje ? rotuloLucro : 'Lucro (vendas − anúncios)'} valor={brl(anuncios.lucroHoje)} cor={lucroCor(anuncios.lucroHoje)} /> : null}
         </div>
         <p style={s.nota}>
           Ontem: {brl(ontem.faturamento)} em {ontem.vendas} vendas.
@@ -109,8 +114,16 @@ export default function VendasPainel() {
           {mes.ajustes ? <Numero rotulo="Ajustes pagos" valor={ajustesTexto(mes.ajustes)} /> : null}
           <Numero rotulo="Média por dia" valor={mes.dias.length > 1 ? brl(mes.mediaPorDia) : '—'} />
           {anuncios ? <Numero rotulo="Anúncios" valor={brl(anuncios.mes)} /> : null}
-          {anuncios ? <Numero rotulo="Lucro (vendas − anúncios)" valor={brl(anuncios.lucroMes)} cor={lucroCor(anuncios.lucroMes)} /> : null}
+          {custos ? <Numero rotulo="Kie" valor={brl(custos.mes.kie)} /> : null}
+          {custos ? <Numero rotulo="WhatsApp (estimado)" valor={brl(custos.mes.whatsapp)} /> : null}
+          {anuncios ? <Numero rotulo={rotuloLucro} valor={brl(anuncios.lucroMes)} cor={lucroCor(anuncios.lucroMes)} /> : null}
         </div>
+
+        {custos?.mes.diasSemConta ? (
+          <p style={s.nota}>
+            {custos.mes.diasSemConta === 1 ? '1 dia ainda está' : `${custos.mes.diasSemConta} dias ainda estão`} sem a conta de Kie e WhatsApp (—): o lucro desses dias aparece maior do que é.
+          </p>
+        ) : null}
 
         <div style={{ overflowX: 'auto', marginTop: 16 }}>
           <table style={s.tabela}>
@@ -121,6 +134,8 @@ export default function VendasPainel() {
                 {mes.ajustes ? <th style={s.thNum}>Ajustes</th> : null}
                 <th style={s.thNum}>Faturamento</th>
                 {anuncios ? <th style={s.thNum}>Anúncios</th> : null}
+                {custos ? <th style={s.thNum}>Kie</th> : null}
+                {custos ? <th style={s.thNum}>WhatsApp</th> : null}
                 {anuncios ? <th style={s.thNum}>Lucro</th> : null}
               </tr>
             </thead>
@@ -135,7 +150,9 @@ export default function VendasPainel() {
                   {mes.ajustes ? <td style={s.tdNum}>{d.ajustes?.qtd ? ajustesTexto(d.ajustes) : '—'}</td> : null}
                   <td style={s.tdNum}>{brl(d.faturamento)}</td>
                   {anuncios ? <td style={s.tdNum}>{brl(d.anuncios)}</td> : null}
-                  {anuncios ? <td style={{ ...s.tdNum, color: lucroCor(d.faturamento - (d.anuncios || 0)) }}>{brl(d.faturamento - (d.anuncios || 0))}</td> : null}
+                  {custos ? <td style={s.tdNum}>{d.kie == null ? '—' : brl(d.kie)}</td> : null}
+                  {custos ? <td style={s.tdNum}>{d.whatsapp == null ? '—' : brl(d.whatsapp)}</td> : null}
+                  {anuncios ? <td style={{ ...s.tdNum, color: lucroCor(lucroDe(d)) }}>{brl(lucroDe(d))}</td> : null}
                 </tr>
               ))}
             </tbody>

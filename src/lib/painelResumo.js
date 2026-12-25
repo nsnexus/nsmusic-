@@ -1,11 +1,12 @@
+import { custoKiePorGeracao } from './dolarCartao.js';
+
 // Números do topo do painel, do funil e das abas, somados dentro do banco (função painel_resumo,
 // supabase/migrations/20261221_painel_admin.sql).
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(n(v) * 100) / 100;
-const CUSTO_KIE = 0.30;
 
 /** Devolve null se a função ainda não existe no banco ou falhou: quem chama usa a conta antiga. */
-export async function buscarPainelResumo(supabase, { de = null, ate = null } = {}) {
+export async function buscarPainelResumo(supabase, { de = null, ate = null, custoKie } = {}) {
   if (typeof supabase?.rpc !== 'function') return null;
   const { data, error } = await supabase.rpc('painel_resumo', { p_de: de, p_ate: ate }, { timeout: 20000 });
   if (error || !data?.faturamento) {
@@ -13,10 +14,10 @@ export async function buscarPainelResumo(supabase, { de = null, ate = null } = {
     if (error && !/PGRST202|HTTP 404/.test(error.message)) throw new Error(error.message);
     return null;
   }
-  return traduzirResumo(data);
+  return traduzirResumo(data, custoKie);
 }
 
-export function traduzirResumo({ faturamento: f, geracoes: g, funil, mercados }) {
+export function traduzirResumo({ faturamento: f, geracoes: g, funil, mercados }, custoKie = custoKiePorGeracao()) {
   const cartaoLiquido = r2(f.cartao_liquido);
   const mercado = (us) => {
     const m = (mercados || []).find((x) => x.us === us) || {};
@@ -43,9 +44,9 @@ export function traduzirResumo({ faturamento: f, geracoes: g, funil, mercados })
     geracoesTotal: bot + kie,
     geracoesBot: bot,
     geracoesKie: kie,
-    gastoGeracao: r2(kie * CUSTO_KIE),
-    gastoKie: r2(kie * CUSTO_KIE),
-    economiaBot: r2(bot * CUSTO_KIE),
+    gastoGeracao: r2(kie * custoKie),
+    gastoKie: r2(kie * custoKie),
+    economiaBot: r2(bot * custoKie),
     funil: f2,
     contagens: { BR, US, ALL: Object.fromEntries(Object.keys(BR).map((k) => [k, BR[k] + US[k]])) },
     source: 'painel_resumo',

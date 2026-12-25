@@ -5,6 +5,7 @@
 import { getPriceForSku, SKU_PRICES } from './pricing.js';
 import { hasMusicaGerada } from './stats.js';
 import { isStripePayment, calculateStripeFee } from './paymentFees.js';
+import { KIE_VALOR_GUARDADO } from './dolarCartao.js';
 
 export { hasMusicaGerada };
 
@@ -676,7 +677,8 @@ export function calcularFaturamentoPedido(o, diaFiltro = null, mesReferencia = n
  * Suporta filtro por dia específico (diaFiltro: número 1..31 ou 'todos'/null).
  */
 export function calcularMetricasPorPlataforma(pedidos = [], diaFiltro = null, mesReferencia = null) {
-  const KIE_COST_PER_GENERATION = 0.30;
+  // Valor guardado, não o custo real: quem lê converte pelo dólar do dia (src/lib/dolarCartao.js).
+  const KIE_COST_PER_GENERATION = KIE_VALOR_GUARDADO;
   const WHATSAPP_COST_PER_MSG = 0.035; // modelos de UTILIDADE (música pronta, pagamento confirmado)
   // Modelos de MARKETING (recuperação do PIX abandonado): R$ 0,30 por mensagem, informado pelo dono
   // em 21/11/2026. Antes a recuperação não entrava nas despesas e o lucro do dia aparecia maior.
