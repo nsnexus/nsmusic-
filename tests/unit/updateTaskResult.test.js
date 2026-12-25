@@ -276,18 +276,42 @@ describe('updateTaskResult — regeração com o status mascarado na leitura (07
     expect(ativas[0].taskId).toBe('task_funk');
   });
 
-  it('tarefa substituída chega depois e fica só no histórico', async () => {
+  const URL_VELHA = 'https://tempfile.aiquickdraw.com/r/velha.mp3';
+  const URL_NOVA = 'https://tempfile.aiquickdraw.com/r/nova.mp3';
+  const faixa = (audio_url) => ({ data: [{ audio_url }] });
+  const substituida = (extra = {}) => {
     store['task_velha'] = { orderId: 'order_subst' };
+    store['task_atual'] = { orderId: 'order_subst', status: 'PROCESSING' };
     store['order_subst'] = {
-      customerPhone: '5511999999999',
-      productionStatus: 'GERANDO_AUDIO',
-      sunoTaskId: 'task_atual',
-      tarefasSubstituidas: ['task_velha'],
+      customerPhone: '5511999999999', productionStatus: 'GERANDO_AUDIO', sunoTaskId: 'task_atual',
+      sunoRequestedAt: new Date().toISOString(), tarefasSubstituidas: ['task_velha'], ...extra,
     };
+  };
 
-    await updateTaskResult('task_velha', { data: [{ audio_url: 'https://tempfile.aiquickdraw.com/r/velha.mp3' }] });
+  it('substituída com música no pedido fica só no histórico', async () => {
+    substituida({ audioUrl: URL_NOVA, audioFiles: [URL_NOVA], productionStatus: 'AUDIO_GERADO' });
+    await updateTaskResult('task_velha', faixa(URL_VELHA));
+    expect(store['order_subst'].audioUrl).toBe(URL_NOVA);
+  });
 
-    expect(store['order_subst'].sunoTaskId).toBe('task_atual');
+  it('substituída em pedido SEM música entra provisória, e a segunda troca quando chega', async () => {
+    substituida();
+    await updateTaskResult('task_velha', faixa(URL_VELHA));
+    expect(store['order_subst']).toMatchObject({ audioUrl: URL_VELHA, sunoTaskId: 'task_atual', productionStatus: 'GERANDO_AUDIO' });
+    await updateTaskResult('task_atual', faixa(URL_NOVA));
+    expect(store['order_subst']).toMatchObject({ audioUrl: URL_NOVA, sunoTaskId: 'task_atual', productionStatus: 'AUDIO_GERADO' });
+  });
+
+  it('segunda gravação que nunca veio: a primeira fica de vez', async () => {
+    substituida({ productionStatus: 'AUDIO_GERADO', sunoRequestedAt: new Date(Date.now() - 3600e3).toISOString() });
+    await updateTaskResult('task_velha', faixa(URL_VELHA));
+    expect(store['order_subst']).toMatchObject({ audioUrl: URL_VELHA, sunoTaskId: 'task_velha', productionStatus: 'AUDIO_GERADO' });
+  });
+
+  it('segunda já entregou e a primeira chega no mesmo instante: vale a segunda', async () => {
+    substituida();
+    store['task_atual'] = { orderId: 'order_subst', status: 'COMPLETED', result: faixa(URL_NOVA) };
+    await updateTaskResult('task_velha', faixa(URL_VELHA));
     expect(store['order_subst'].audioUrl).toBeUndefined();
   });
 });

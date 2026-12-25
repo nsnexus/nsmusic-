@@ -515,6 +515,16 @@ export async function POST(req) {
         resposta.audio = { checked: 0, completed: 0, retried: 0, stillProcessing: 0, failed: 0, error: `inesperado: ${err.message}` };
       }
 
+      // Pago, com a música gravada e só no histórico: põe no pedido (não grava de novo).
+      try {
+        const { recuperarPagosSemAudio } = await import('@/lib/recuperarMusica');
+        const supabase = getSupabaseEdge(env);
+        if (supabase) resposta.recuperadas = await recuperarPagosSemAudio(env, supabase);
+      } catch (err) {
+        console.error('[reconcile] Falha ao recuperar música do histórico:', err.message);
+        resposta.recuperadas = { error: `inesperado: ${err.message}` };
+      }
+
       // Pedido pago que ficou sem música (geração falhou antes de criar tarefa): tenta de novo.
       try {
         const { gerarPagosSemMusica } = await import('@/lib/pagoSemMusica');
