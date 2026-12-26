@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  parseLyricsLines, toTimedTokens, alignLyricsToTokens, fetchLocalWhisperTimedTokens, getSyncedLyrics,
-} from '../src/lyricsTiming.js';
+  parseLyricsLines, toTimedTokens, alignLyricsToTokens, fetchLocalWhisperTimedTokens, getSyncedLyrics, MAX_LINE_CHARS } from '../src/lyricsTiming.js';
 
 const LETRA = `[Refrão]
 Mãe, sua presença é presente
@@ -79,5 +78,28 @@ describe('lyricsTiming', () => {
     const runImpl = async () => { throw new Error('python3 ausente'); };
     const r = await getSyncedLyrics({ lyrics: LETRA, audioFilePath: AUDIO, config: {}, runImpl });
     assert.deepEqual(r, { lines: [], source: 'indisponivel' });
+  });
+});
+
+describe('linha comprida demais', () => {
+  const paragrafo = 'Foi na década de 70 que eles nasceram, na pequena cidade de Itabirito, Minas Gerais, uai...Era inverno, vinte e quatro de junho nasceu uma menina, a filha do Sr. Geraldo e da Dona Vera. O nome dela é Rosana! E foi no outono, dia vinte de março que nasceu um menino, filho do Sr. José Egídio e da Dona Júlia. O nome dele é José Júlio!';
+  const tokensDe = (t) => t.replace('...', '... ').split(' ').map((w, i) => ({ w, s: 5 + i * 0.4, e: 5.35 + i * 0.4 }));
+
+  test('vira pedaços que cabem na tela, sem perder palavra nem tempo', () => {
+    const out = alignLyricsToTokens(paragrafo, tokensDe(paragrafo));
+    assert.ok(out.length >= 6);
+    for (const l of out) {
+      assert.ok(l.text.length <= MAX_LINE_CHARS, l.text);
+      assert.equal(l.words.map((w) => w.w).join(' '), l.text);
+      assert.doesNotMatch(l.text, /(\bSr\.|\bDona|\bde|\bda|\bdo)$/);
+    }
+    assert.equal(out.map((l) => l.text).join(' '), paragrafo.replace('uai...Era', 'uai... Era'));
+    const palavras = out.flatMap((l) => l.words);
+    palavras.slice(1).forEach((w, i) => assert.ok(w.s >= palavras[i].s));
+  });
+
+  test('linha normal continua igual', () => {
+    const texto = 'Parabéns pra você nesta data querida';
+    assert.deepEqual(alignLyricsToTokens(texto, tokensDe(texto)).map((l) => l.text), [texto]);
   });
 });

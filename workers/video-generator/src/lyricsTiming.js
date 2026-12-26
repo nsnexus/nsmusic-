@@ -35,7 +35,8 @@ export function parseLyricsLines(lyrics) {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !/^\[.*\]$/.test(l) && !/^\(.*\)$/.test(l))
-    .map((l) => l.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim())
+    // "uai...Era" (frases coladas) vira duas palavras.
+    .map((l) => l.replace(/\[[^\]]*\]/g, ' ').replace(/(\p{Ll}[.!?…]+)(?=\p{Lu})/gu, '$1 ').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
     .map((text) => ({ text, words: text.split(' ').filter(Boolean) }));
 }
@@ -166,7 +167,51 @@ export function alignLyricsToTokens(lyrics, tokens) {
     w.e = round2(Math.max(w.e, w.s + 0.08));
     last = w.s;
   });
-  return out.filter((l) => l.words.length);
+  return splitLongLines(out.filter((l) => l.words.length));
+}
+
+// Cabem 3 fileiras no karaokê; mais que isso a letra subia por cima da capa (25/12/2026: cliente
+// que escreveu um parágrafo inteiro numa linha só).
+export const MAX_LINE_CHARS = 60;
+const IDEAL_LINE_CHARS = 42;
+const ABBREVIATION = /^(sr|sra|srta|dr|dra|d|st|sto|sta|prof|profa|pe)\.$/i;
+const GLUED = /^(a|o|e|as|os|um|uma|de|da|do|das|dos|em|na|no|nas|nos|que|com|por|pra|para|se|ao|à|meu|minha|seu|sua|dona|seu|sr\.?|sra\.?)$/i;
+
+/** Quanto custa cortar depois desta palavra: fim de frase e pausa na voz são de graça. */
+function breakCost(word, next) {
+  if (GLUED.test(word.w) || ABBREVIATION.test(word.w)) return 1.5;
+  if (/[.!?…]["”')]*$/.test(word.w)) return 0;
+  if (next.s - word.e > 0.5) return 0.1;
+  if (/[,;:]$/.test(word.w)) return 0.2;
+  return 0.8;
+}
+
+/** Divide linhas compridas em pedaços que cabem na tela, mantendo o tempo de cada palavra. */
+export function splitLongLines(lines, max = MAX_LINE_CHARS) {
+  return lines.flatMap((line) => {
+    if (line.text.length <= max) return [line];
+    const { words } = line;
+    const n = words.length;
+    const best = Array(n + 1).fill(Infinity);
+    const from = Array(n + 1).fill(0);
+    best[0] = 0;
+    for (let end = 1; end <= n; end++) {
+      let len = -1;
+      for (let start = end - 1; start >= 0; start--) {
+        len += words[start].w.length + 1;
+        if (len > max && start < end - 1) break;
+        const cost = best[start] + ((len - IDEAL_LINE_CHARS) / IDEAL_LINE_CHARS) ** 2 * 2
+          + (end < n ? breakCost(words[end - 1], words[end]) : 0);
+        if (cost < best[end]) { best[end] = cost; from[end] = start; }
+      }
+    }
+    const parts = [];
+    for (let end = n; end > 0; end = from[end]) {
+      const piece = words.slice(from[end], end);
+      parts.unshift({ text: piece.map((w) => w.w).join(' '), words: piece });
+    }
+    return parts;
+  });
 }
 
 function round2(n) {

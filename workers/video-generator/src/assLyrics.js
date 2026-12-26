@@ -127,11 +127,14 @@ export function buildSchedule(lines, { lead = 0.35, gapThreshold = 3.5, hold = 1
     const start = lines[i].words[0].s;
     const end = lines[i].words[lines[i].words.length - 1].e;
     const nextStart = i + 1 < lines.length ? lines[i + 1].words[0].s : null;
-    const showFrom = Math.max(0, start - lead);
+    const prev = items[i - 1];
+    const seguida = prev && start - prev.end <= gapThreshold;
+    const showFrom = seguida ? prev.showTo : Math.max(0, start - lead);
     let showTo;
     if (nextStart === null) showTo = end + hold;
     else if (nextStart - end > gapThreshold) showTo = end + hold;
-    else showTo = Math.max(showFrom + 0.3, nextStart - lead);
+    // Não troca antes de a última palavra terminar de ser cantada.
+    else showTo = Math.max(showFrom + 0.3, nextStart - lead, Math.min(end, nextStart));
     items.push({ i, showFrom, showTo, start, end });
   }
   const gaps = [];
