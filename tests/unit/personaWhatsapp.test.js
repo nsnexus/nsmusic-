@@ -149,6 +149,21 @@ describe('a atendente', () => {
     expect(ia.mock.calls[0][0]).toMatch(/copia o TIMBRE[\s\S]*Nunca prometa voz igual[\s\S]*voz trocada/);
   });
 
+  it('cliente que já tem a letra: ela diz que sim e explica onde colar, sem chamar a equipe', async () => {
+    ia.mockResolvedValueOnce(falar('Pode sim! É em https://nsmusic.ia.br/criar'));
+    const r = await conversar({ ...base, pedidos: [], pedidoId: '', mensagens: ['já tenho a letra, posso mandar ela?'] }, env, { ...deps, ia });
+    const regras = ia.mock.calls[0][0];
+    expect(regras).toMatch(/LETRA DO PRÓPRIO CLIENTE[\s\S]*responda na hora que SIM/i);
+    // Os nomes dos botões precisam existir no site.
+    const { readFileSync } = await import('node:fs');
+    const criar = readFileSync('src/app/criar/page.jsx', 'utf8');
+    for (const botao of ['Colar outra letra', 'Salvar e Usar Esta Letra']) {
+      expect(regras).toContain(botao);
+      expect(criar).toContain(botao);
+    }
+    expect(r.resposta).toContain('/criar');
+  });
+
   it('sabe responder sobre Spotify sem prometer nada', async () => {
     ia.mockResolvedValueOnce(falar('A gente não publica no Spotify.'));
     await conversar({ ...base, mensagens: ['tem opção de colocar no Spotify?'] }, env, { ...deps, ia });
