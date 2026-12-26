@@ -1494,9 +1494,9 @@ export default function OrderDetailsAdmin() {
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
                     {audioHistory.map((ver, vIdx) => {
-                      const isCurrentActive = ver.active || (
-                        ver.audioUrl && (ver.audioUrl === audioUrl || (Array.isArray(ver.audioFiles) && ver.audioFiles.includes(audioUrl)))
-                      );
+                      // Uma só: a que toca para o cliente (vale na hora, ao trocar a faixa aqui na tela).
+                      const tocando = audioUrl && audioHistory.find((v) => v.audioUrl === audioUrl || (Array.isArray(v.audioFiles) && v.audioFiles.includes(audioUrl)));
+                      const isCurrentActive = tocando ? ver === tocando : Boolean(ver.active);
                       const formattedDate = ver.createdAt
                         ? new Date(ver.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
                         : 'Data n/d';

@@ -138,17 +138,17 @@ export function buildOrderAudioHistory(order = {}, sunoTasks = []) {
     return da - db;
   });
 
-  // Atribui números de versão sequenciais e determina qual é a versão ativa
+  // Só UMA versão é a ativa: a que o cliente ouve. A última tarefa pedida só decide quando nenhum
+  // áudio bate; antes ela contava junto e, depois de voltar para a versão 1, o painel mostrava a 1 e
+  // a 2 como ativas (26/12/2026).
+  const doMaisNovo = [...list].reverse();
+  const ativa = currentAudioUrl
+    ? doMaisNovo.find((item) => item.audioUrl === currentAudioUrl || (Array.isArray(item.audioFiles) && item.audioFiles.includes(currentAudioUrl)))
+      || (!order.gerandoNovaVersao && order.sunoTaskId ? doMaisNovo.find((item) => item.taskId === order.sunoTaskId) : null)
+    : null;
   list.forEach((item, index) => {
     item.version = index + 1;
-    const isActive = Boolean(
-      currentAudioUrl && (
-        item.audioUrl === currentAudioUrl ||
-        (Array.isArray(item.audioFiles) && item.audioFiles.includes(currentAudioUrl)) ||
-        (!order.gerandoNovaVersao && item.taskId && order.sunoTaskId && item.taskId === order.sunoTaskId)
-      )
-    );
-    item.active = isActive;
+    item.active = item === ativa;
   });
 
   // Se nenhuma foi marcada como ativa mas há itens e há áudio atual, a mais recente é ativa

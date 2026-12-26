@@ -77,6 +77,14 @@ describe('audioHistory', () => {
     expect(history[1].provider).toBe('kie');
   });
 
+  it('voltou para a versão 1: só ela fica ativa, mesmo com a última tarefa sendo a da 2', () => {
+    const versao = (id, dia) => ({ id, taskId: id, createdAt: `2026-12-${dia}T12:00:00Z`, audioUrl: `https://cdn/${id}-1.mp3`, audioFiles: [`https://cdn/${id}-1.mp3`, `https://cdn/${id}-2.mp3`] });
+    const audioHistory = [versao('t2', 23), versao('t1', 21)];
+    const ativas = (p) => buildOrderAudioHistory({ id: 'o', sunoTaskId: 't2', audioHistory, ...p }).filter((v) => v.active).map((v) => v.version);
+    expect(ativas({ audioFiles: audioHistory[1].audioFiles })).toEqual([1]);
+    expect(ativas({ audioFiles: audioHistory[0].audioFiles })).toEqual([2]);
+  });
+
   it('appendAudioHistory adiciona nova versão mantendo anteriores no histórico', () => {
     const orderData = {
       id: 'ord_1',
