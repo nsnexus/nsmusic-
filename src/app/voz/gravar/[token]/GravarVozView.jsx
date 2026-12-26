@@ -4,6 +4,7 @@ import EscolhaGeneroVoz from '@/components/EscolhaGeneroVoz';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { converterParaWavBlob } from '@/lib/audioWav';
+import { pedirFrase, mensagemDeVoz, motivoDaRecusa, FraseRecusada, COMO_LER, MAX_SEGUNDOS_FRASE } from '@/lib/fraseDeVoz';
 
 export default function GravarVozView({ token }) {
   const [carregandoInvite, setCarregandoInvite] = useState(true);
@@ -20,6 +21,7 @@ export default function GravarVozView({ token }) {
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerIntervalRef = useRef(null);
+  const fimAmostraRef = useRef(20); // até onde a Kie ouve a amostra (s)
 
   // Passo 1: Amostra da Voz
   const [amostraBlob, setAmostraBlob] = useState(null);
@@ -142,6 +144,12 @@ export default function GravarVozView({ token }) {
     setGravando(false);
   };
 
+  // A frase é curta: para sozinha, senão a pessoa segue gravando e a Kie recusa.
+  useEffect(() => {
+    if (gravando && etapa === 2 && segundos >= MAX_SEGUNDOS_FRASE) pararGravacao();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gravando, etapa, segundos]);
+
   // Upload e solicitação da frase de validação (Passo 1 -> 2)
   const handleAvancarParaValidacao = async () => {
     if (!amostraBlob) {
@@ -154,6 +162,7 @@ export default function GravarVozView({ token }) {
       return;
     }
 
+    fimAmostraRef.current = Math.min(Math.max(segundos, 10), 20);
     setProcessando(true);
     setErroAcao('');
     setStatusMsg('Enviando amostra da sua voz com segurança...');
@@ -184,7 +193,7 @@ export default function GravarVozView({ token }) {
           action: 'request_phrase',
           voiceUrl: upData.url,
           vocalStart: 0,
-          vocalEnd: Math.min(Math.max(segundos, 10), 20),
+          vocalEnd: fimAmostraRef.current,
           language: 'pt'
         })
       });
@@ -312,6 +321,7 @@ export default function GravarVozView({ token }) {
       });
       const cData = await createRes.json().catch(() => ({}));
       if (!createRes.ok || !cData.taskId) {
+        if (createRes.status === 422) throw new FraseRecusada(motivoDaRecusa());
         throw new Error((cData.error || 'Falha ao iniciar síntese vocal.') + (cData.codigo ? ` (código ${cData.codigo})` : ''));
       }
 
@@ -331,7 +341,7 @@ export default function GravarVozView({ token }) {
       let validationFailed = false;
       let failReason = '';
 
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 52; i++) {
         await new Promise((r) => setTimeout(r, 2500));
         const pRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(cData.taskId)}&type=job`);
         if (!pRes.ok) {
@@ -353,13 +363,8 @@ export default function GravarVozView({ token }) {
         }
       }
 
-      if (validationFailed || !createdVoiceId) {
-        throw new Error(
-          failReason
-            ? `Validação de voz recusada pela IA: ${failReason}. Certifique-se de ler a frase exata da tela em voz alta, sem cantar outra música.`
-            : 'A IA não conseguiu concluir a validação no tempo limite. Por favor, leia a frase da tela e tente novamente.'
-        );
-      }
+      if (validationFailed) throw new FraseRecusada(motivoDaRecusa(failReason));
+      if (!createdVoiceId) throw new Error('A IA está demorando para confirmar sua voz. Espere um minuto e toque em finalizar de novo, sem gravar outra vez.');
 
       const finalVoiceId = createdVoiceId;
 
@@ -372,7 +377,7 @@ export default function GravarVozView({ token }) {
         const jobRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(finalVoiceId)}&type=job`).catch(() => null);
         const job = jobRes?.ok ? await jobRes.json().catch(() => ({})) : {};
         if (job.state === 'fail' || job.state === 'FAILED') {
-          throw new Error(`Validação de voz recusada pela IA: ${job.failMsg || 'a gravação não coincidiu com a frase'}. Leia a frase exata da tela em voz alta e tente de novo.`);
+          throw new FraseRecusada(motivoDaRecusa(job.failMsg));
         }
         const vozRes = await fetch(`/api/admin/voice/task?taskId=${encodeURIComponent(finalVoiceId)}&type=voz`).catch(() => null);
         const voz = vozRes?.ok ? await vozRes.json().catch(() => ({})) : {};
@@ -420,7 +425,29 @@ export default function GravarVozView({ token }) {
       setEtapa(3);
     } catch (err) {
       console.error('Erro no Passo 2:', err);
-      setErroAcao(err.message || 'Erro ao finalizar modelo de voz. Tente novamente.');
+      if (err instanceof FraseRecusada) {
+        setVerificacaoBlob(null);
+        setVerificacaoPreviewUrl('');
+        setSegundos(0);
+        if (renovacao) {
+          // A voz é a mesma: volta ao começo, onde o botão pede uma frase nova.
+          setEtapa(1);
+          setErroAcao(`${err.message} Toque para receber uma frase nova. ${COMO_LER}`);
+        } else {
+          try {
+            setStatusMsg('Preparando uma frase nova...');
+            const { taskId, frase } = await pedirFrase(amostraPublicUrl, fimAmostraRef.current);
+            setPhraseTaskId(taskId);
+            setFraseValidacao(frase);
+            setErroAcao(`${err.message} Já trocamos a frase: grave esta nova. ${COMO_LER}`);
+          } catch (e) {
+            setEtapa(1);
+            setErroAcao(`${err.message} ${mensagemDeVoz(e)}`);
+          }
+        }
+      } else {
+        setErroAcao(mensagemDeVoz(err));
+      }
     } finally {
       setProcessando(false);
       setStatusMsg('');
