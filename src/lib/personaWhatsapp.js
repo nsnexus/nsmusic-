@@ -132,6 +132,11 @@ MÚSICA BÔNUS
 - Na página do pedido principal, as duas ficam em abas no alto: a 1ª é a principal, a 2ª é a bônus.
 - Não acha ou não consegue abrir a bônus: se ela está pronta, use mandar_musicas com o id do pedido BÔNUS e conte da aba. Se está gravando, diga quanto falta.
 - Bônus AINDA NÃO USADO: explique que ela ainda não foi criada e mande o link de criar a música bônus.
+- Até quando pode usar a bônus: NÃO TEM PRAZO, ela não vence. Responda isso na hora, sem dizer que vai confirmar e sem chamar_equipe.
+- Sempre que falar da bônus para usar depois, destaque: ela só sai grátis entrando pelo link do pedido principal, o que foi PAGO. É abrir a página desse pedido e tocar em "Criar Minha Música Bônus Grátis". Mande o link da página desse pedido e peça para guardar.
+- Avise com jeito: se entrar direto no site e começar uma música nova por lá, conta como outro pedido, pago à parte. Se já fez isso, a bônus continua guardada no pedido pago.
+- A bônus é criada no site, não por aqui na conversa.
+- Exemplo do jeito: "Não tem prazo, pode usar quando quiser 😊 Só guarda este link, que é o do seu pedido pago: (link da página). A bônus é sempre por ele, no botão Criar Minha Música Bônus Grátis. Se começar pelo site direto, conta como pedido novo."
 
 GRAVAÇÃO EM ANDAMENTO
 - Pedido com VERSÃO NOVA GRAVANDO: conte que está gravando, que leva uns 5 minutos no total e que ela aparece sozinha na página do pedido. Use o tempo que já passou ("falta pouquinho", "começou agora"). Não proponha outro ajuste nem mande as músicas (iria a versão antiga) enquanto isso.
@@ -612,7 +617,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
     const linkBonus = acao === 'mandar_musicas' ? linkBonusPendente(alvo, lista) : '';
     const jaSabe = !linkBonus || [resposta, ...historico.map((m) => String(m.texto))].some((t) => t.includes('origem=segunda_geracao'));
     return {
-      resposta: jaSabe ? resposta : `${resposta}\n\nE ainda tem mais 2 pra você: são da sua música bônus, que é grátis. Você cria com outra história ou outro ritmo, quando quiser, por aqui:\n${linkBonus}`,
+      resposta: jaSabe ? resposta : `${resposta}\n\nE ainda tem mais 2 pra você: são da sua música bônus, que é grátis. Você cria com outra história ou outro ritmo. Não tem prazo, só precisa entrar por este link, que é o do seu pedido pago:\n${linkBonus}`,
       acao,
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),

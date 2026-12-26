@@ -173,6 +173,17 @@ describe('a atendente', () => {
       expect(usada.resposta).toBe('Aqui estão!');
     });
 
+    it('sabe que a bônus não tem prazo e que é pelo link do pedido pago', async () => {
+      ia.mockResolvedValueOnce(falar('Não tem prazo!'));
+      await conversar({ ...base, mensagens: ['Até quando posso usar, peço por aqui mesmo?'] }, env, { ...deps, ia });
+      const [regras, dados] = ia.mock.calls[0];
+      expect(regras).toContain('NÃO TEM PRAZO');
+      expect(regras).toMatch(/link do pedido principal, o que foi PAGO/);
+      expect(dados).toContain('/entrega?orderId=ord1');
+      const { readFileSync } = await import('node:fs');
+      expect(readFileSync('src/components/delivery/SecondSongOffer.jsx', 'utf8')).toContain('Criar Minha Música Bônus Grátis');
+    });
+
     it('bônus começada e não gravada: o link continua aquela', () => {
       const pai = { ...pedido, segundaGeracaoOrderId: 'bon' };
       expect(linkBonusPendente(pai, [pai, { id: 'bon', parentOrderId: 'ord1' }])).toContain('criar?orderId=bon&orderRef=ord1');
