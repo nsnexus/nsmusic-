@@ -14,7 +14,7 @@ import { videoLiberado } from './agentSuporte.js';
 import { lerConfigAtendente } from './atendenteConhecimento.js';
 import { lerPersona } from './personaConfig.js';
 import { getPriceForSku } from './pricing.js';
-import { bonusDisponivel, bonusVinculadoId, pedidoEhBonus } from './bonusAutomatico.js';
+import { bonusDisponivel, bonusVinculadoId, pedidoEhBonus, pedidoJaGerou } from './bonusAutomatico.js';
 import { pagoNoLugar } from './pagoNoLugar.js';
 import { voltarVersao } from './voltarVersao.js';
 import { situacaoDoVideo } from './videoPronto.js';
@@ -120,6 +120,13 @@ MÚSICA NOVA COM A LETRA DO PRÓPRIO CLIENTE
 - Neste assunto a explicação pode ter até 5 frases curtas, com o link uma vez só.
 - Isso é para música NOVA. Trocar a letra de um pedido que já existe é ajuste.
 
+AS 4 MÚSICAS
+- "4 músicas" está CERTO, é o que o site promete. A conta: a música paga sai em 2 versões, e ela dá direito a 1 música bônus grátis, que também sai em 2 versões. 2 + 2 = 4. São duas canções (duas letras), cada uma em 2 versões, e não 4 histórias diferentes.
+- A pessoa falou em 4 músicas, disse que só vieram 2 ou que faltam 2: confirme que ela tem razão e explique essa conta em palavras simples. NUNCA peça desculpa por informação errada, nem diga que são só 2.
+- As 2 da bônus não saem sozinhas: é ela que cria, com outra história, letra ou ritmo, quando quiser e sem pagar de novo. Mande o link de criar a música bônus que está nos PEDIDOS. Na página do pedido é o botão "Criar Minha Música Bônus Grátis".
+- Ainda não pagou e perguntou: a bônus é liberada quando o Pix cai.
+- Exemplo do jeito: "Isso mesmo, são 4! Essas 2 são as versões da música do Jean. As outras 2 são da sua música bônus, que é grátis e você cria com outra história, aqui: (link)".
+
 MÚSICA BÔNUS
 - Cada música paga dá direito a 1 música bônus grátis. O bônus é um pedido separado, ligado ao principal: está marcado nos PEDIDOS.
 - Na página do pedido principal, as duas ficam em abas no alto: a 1ª é a principal, a 2ª é a bônus.
@@ -203,13 +210,27 @@ export function descreverExtras() {
 - Vídeo karaokê, com a letra na tela: ${p('karaoke_addon')} · Playback, só a base sem voz: ${p('playback_addon')}`;
 }
 
+/** Link para o cliente criar a música bônus, ou '' se não há bônus esperando. */
+export function linkBonusPendente(p, lista = [], site = 'https://nsmusic.ia.br') {
+  const filho = bonusVinculadoId(p);
+  const vinculado = filho ? lista.find((x) => x.id === filho) : null;
+  // Ligado a um pedido que não temos em mãos: pode já estar gravado, então não promete.
+  if ((filho && !vinculado) || !bonusDisponivel(p, { pedidoVinculado: vinculado })) return '';
+  if (vinculado && (estaGravando(vinculado) || pedidoJaGerou(vinculado))) return '';
+  const ref = encodeURIComponent(p.id);
+  return vinculado && !vinculado.deletedAt
+    ? `${site}/criar?orderId=${encodeURIComponent(vinculado.id)}&orderRef=${ref}&origem=segunda_geracao`
+    : `${site}/criar?novo=1&origem=segunda_geracao&orderRef=${ref}`;
+}
+
 function descreverBonus(p, lista, site) {
   const nome = (id) => lista.find((x) => x.id === id)?.honoreeName;
   const pai = p.parentOrderId || p.extras?.parentOrderId;
   if (pai || pedidoEhBonus(p)) return `  é a MÚSICA BÔNUS${pai ? ` do pedido ${pai}${nome(pai) ? ` (música para ${nome(pai)})` : ''}` : ' de outro pedido'}`;
+  const pendente = linkBonusPendente(p, lista, site);
+  if (pendente) return `  bônus grátis AINDA NÃO USADO (faltam as 2 versões da música bônus, que o cliente cria); criar a música bônus: ${pendente}`;
   const filho = bonusVinculadoId(p);
   if (filho) return `  a música bônus deste pedido é o pedido ${filho}${nome(filho) ? ` (música para ${nome(filho)})` : ''}`;
-  if (pago(p) && bonusDisponivel(p)) return `  bônus grátis AINDA NÃO USADO; criar a música bônus: ${site}/criar?novo=1&origem=segunda_geracao&orderRef=${encodeURIComponent(p.id)}`;
   return '';
 }
 
@@ -525,7 +546,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
         // eslint-disable-next-line no-await-in-loop
         const c = await conferir(alvo, env);
         if (c.ok && ['liberado_agora', 'ja_estava_pago'].includes(c.estado)) {
-          atual = { ...alvo, paymentStatus: 'PAGAMENTO_APROVADO' };
+          atual = { ...alvo, paymentStatus: 'PAGAMENTO_APROVADO', ...(c.estado === 'liberado_agora' && !pedidoEhBonus(alvo) ? { segundaGeracaoDisponivel: true } : {}) };
           lista = lista.map((p) => (p.id === atual.id ? atual : p));
           resultados.push('conferir_pagamento: o banco confirmou, está PAGO e liberado.');
         } else if (!c.ok) {
@@ -579,13 +600,19 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
     const variosCodigos = new Set(resposta.match(/NS-[A-Z0-9]+-\d+-\d+/gi) || []).size > 1;
     const enrola = achado && (variosCodigos
       || /comprovante|(n[ãa]o|sem) [^.!?\n]{0,40}(aparece|mostra|consta|pagamento|caiu)/i.test(resposta));
-    const problema = enrola ? `o Pix dele JÁ foi achado no pedido ${achado.id}; diga que achou e entregue esse pedido, sem perguntar código, sem pedir comprovante e sem dizer que não apareceu` : variosCodigos ? 'fez o cliente comparar códigos, e ele não sabe o que são; fale das músicas pelo nome do homenageado' : dizQueVoltou && !voltou ? 'disse que voltou a versão, e nada foi trocado' : dizQueGravou && !gravou && !lista.some(estaGravando)
+    // Caso Jean (25/12/2026): pediu desculpa pela "informação errada" das 4 músicas, que está certa.
+    const falouQuatro = mensagens.some((m) => /\b(4|quatro)\s+(m[úu]sicas?|can[çc][õo]es|vers[õo]es)/i.test(m));
+    const negouQuatro = falouQuatro && (!/b[ôo]nus|\b(4|quatro)\b/i.test(resposta) || /informa[çc][ãa]o errada/i.test(resposta));
+    const problema = negouQuatro ? 'a pessoa falou em 4 músicas e tem razão: são 2 versões desta e 2 da música bônus grátis. Explique isso (veja AS 4 MÚSICAS), sem pedir desculpa por informação errada' : enrola ? `o Pix dele JÁ foi achado no pedido ${achado.id}; diga que achou e entregue esse pedido, sem perguntar código, sem pedir comprovante e sem dizer que não apareceu` : variosCodigos ? 'fez o cliente comparar códigos, e ele não sabe o que são; fale das músicas pelo nome do homenageado' : dizQueVoltou && !voltou ? 'disse que voltou a versão, e nada foi trocado' : dizQueGravou && !gravou && !lista.some(estaGravando)
       ? 'disse que mandou gravar, e nada foi gravado'
       : problemaNaResposta(resposta, dados, lista.some(pago));
     if (problema) { resultados.push(`Sua resposta foi barrada: ${problema}. Escreva de novo só com o que está nos dados.`); continue; }
 
+    // Recebeu as 2 e tem bônus esperando: já fica sabendo onde estão as outras 2.
+    const linkBonus = acao === 'mandar_musicas' ? linkBonusPendente(alvo, lista) : '';
+    const jaSabe = !linkBonus || [resposta, ...historico.map((m) => String(m.texto))].some((t) => t.includes('origem=segunda_geracao'));
     return {
-      resposta,
+      resposta: jaSabe ? resposta : `${resposta}\n\nE ainda tem mais 2 pra você: são da sua música bônus, que é grátis. Você cria com outra história ou outro ritmo, quando quiser, por aqui:\n${linkBonus}`,
       acao,
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),
