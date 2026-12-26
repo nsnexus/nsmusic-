@@ -42,7 +42,7 @@ vi.mock('@/lib/whatsappAgent.js', () => ({
   resumeAgentForPhone: async () => { pausado = false; },
 }));
 
-const { conversar, problemaNaResposta } = await import('@/lib/personaWhatsapp.js');
+const { conversar, linkBonusPendente, problemaNaResposta } = await import('@/lib/personaWhatsapp.js');
 const { abrirLeva } = await import('@/lib/rajadaMensagens.js');
 const { processarAutoResponder, devolverParaAtendente, acompanharGravacao, ehRepetida, ehReacao } = await import('@/lib/autoresponderHandler.js');
 const { ensinar, lerTreino, PERSONA_PADRAO } = await import('@/lib/personaConfig.js');
@@ -147,6 +147,49 @@ describe('a atendente', () => {
     ia.mockResolvedValueOnce(falar('A gente copia o timbre da sua voz.'));
     await conversar({ ...base, mensagens: ['não saiu parecido com a minha voz'] }, env, { ...deps, ia });
     expect(ia.mock.calls[0][0]).toMatch(/copia o TIMBRE[\s\S]*Nunca prometa voz igual[\s\S]*voz trocada/);
+  });
+
+  describe('"paguei por 4 músicas" (caso Jean)', () => {
+    const link = 'https://nsmusic.ia.br/criar?novo=1&origem=segunda_geracao&orderRef=ord1';
+    it('acabou de pagar: não pede desculpa e já manda o link da bônus com as 2 versões', async () => {
+      const naoPago = { ...pedido, paymentStatus: 'AGUARDANDO_PAGAMENTO' };
+      const conferirPagamento = vi.fn(async () => ({ ok: true, estado: 'liberado_agora' }));
+      ia.mockResolvedValueOnce({ resposta: '', acao: { nome: 'conferir_pagamento' }, pedido: 'ord1' })
+        .mockResolvedValueOnce(falar('Desculpa pela informação errada de antes. O Pix caiu, já te envio as 2 versões.', { acao: { nome: 'mandar_musicas' } }))
+        .mockResolvedValueOnce(falar('Seu Pix caiu! São 4 sim: já te mando as 2 versões desta.', { acao: { nome: 'mandar_musicas' } }));
+      const r = await conversar({ ...base, mensagens: ['Pix feito', 'Mas fala 4 músicas'], pedidos: [naoPago] }, env, { ...deps, ia, conferirPagamento });
+      expect(ia.mock.calls[2][1]).toContain('tem razão');
+      expect(r.resposta).not.toMatch(/desculpa/i);
+      expect(r.resposta).toContain(link);
+      expect(r.acao).toBe('mandar_musicas');
+    });
+
+    it('não repete o link que já foi, nem oferece bônus já usada', async () => {
+      const entrega = falar('Aqui estão!', { acao: { nome: 'mandar_musicas' } });
+      ia.mockResolvedValue(entrega);
+      const ja = await conversar({ ...base, historico: [{ de: 'atendente', texto: `cria aqui: ${link}` }] }, env, { ...deps, ia });
+      expect(ja.resposta).toBe('Aqui estão!');
+      const usada = await conversar({ ...base, pedidos: [{ ...pedido, segundaGeracaoUsada: true }] }, env, { ...deps, ia });
+      expect(usada.resposta).toBe('Aqui estão!');
+    });
+
+    it('sabe que a bônus não tem prazo e que é pelo link do pedido pago', async () => {
+      ia.mockResolvedValueOnce(falar('Não tem prazo!'));
+      await conversar({ ...base, mensagens: ['Até quando posso usar, peço por aqui mesmo?'] }, env, { ...deps, ia });
+      const [regras, dados] = ia.mock.calls[0];
+      expect(regras).toContain('NÃO TEM PRAZO');
+      expect(regras).toMatch(/link do pedido principal, o que foi PAGO/);
+      expect(dados).toContain('/entrega?orderId=ord1');
+      const { readFileSync } = await import('node:fs');
+      expect(readFileSync('src/components/delivery/SecondSongOffer.jsx', 'utf8')).toContain('Criar Minha Música Bônus Grátis');
+    });
+
+    it('bônus começada e não gravada: o link continua aquela', () => {
+      const pai = { ...pedido, segundaGeracaoOrderId: 'bon' };
+      expect(linkBonusPendente(pai, [pai, { id: 'bon', parentOrderId: 'ord1' }])).toContain('criar?orderId=bon&orderRef=ord1');
+      expect(linkBonusPendente(pai, [pai, { id: 'bon', parentOrderId: 'ord1', audioUrl: 'https://cdn/x.mp3' }])).toBe('');
+      expect(linkBonusPendente(pai, [pai])).toBe('');
+    });
   });
 
   it('cliente que já tem a letra: ela diz que sim e explica onde colar, sem chamar a equipe', async () => {
