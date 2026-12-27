@@ -57,6 +57,20 @@ export async function POST(req) {
           let isPaid = order.paymentStatus === 'PAGO' || order.paymentStatus === 'PAGAMENTO_APROVADO';
           let isBonus = Boolean(order.isSecondGeneration || order.origem === 'segunda_geracao' || order.origem === 'segunda_musica');
 
+          // Bônus que ainda não gravou: o cliente pode ter aberto o link duas vezes e criado dois
+          // pedidos antes de gravar o primeiro. Só um deles usa a vaga.
+          const paiId = order.parentOrderId || order.extras?.parentOrderId;
+          if (isBonus && paiId && !jaTinhaGeracao && !order.audioUrl) {
+            const { getOrder, updateOrder } = await import('@/lib/supabaseDb');
+            const pai = await getOrder(paiId, env);
+            if (pai) {
+              const { vagaParaBonus, camposDaVaga, bonusVinculadoId, ERRO_BONUS_USADA } = await import('@/lib/bonusAutomatico');
+              const vaga = await vagaParaBonus(pai, order.id, env);
+              if (!vaga.ok) return NextResponse.json({ error: ERRO_BONUS_USADA, reason: 'bonus_usada' }, { status: 409 });
+              if (bonusVinculadoId(pai) !== order.id) await updateOrder(pai.id, camposDaVaga(order.id, vaga), env);
+            }
+          }
+
           // Bônus automático: pedido novo não pago de quem já pagou e ainda tem a 2ª geração sobrando
           // vira esse bônus aqui, antes de gerar (ver src/lib/bonusAutomatico.js).
           if (!familiaRef && !isPaid && !isBonus && order.customerPhone) {

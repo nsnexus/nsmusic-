@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Gift, Sparkles, CheckCircle2, Check, ArrowRight } from 'lucide-react';
 import PixQrCode from '@/components/PixQrCode';
+import { pedidoEhGeracaoExtra } from '@/lib/geracoesExtrasRegras';
 
 export default function SecondSongOffer({ orderId, order }) {
   const safeOrderId = orderId || order?.id || order?.orderNumber || '';
@@ -142,7 +143,8 @@ export default function SecondSongOffer({ orderId, order }) {
   };
 
   const isSecondGenOrder = Boolean(order?.parentOrderId || order?.origem === 'segunda_geracao' || order?.isSecondGeneration);
-  if (isSecondGenOrder) {
+  // Música extra do Pacote Família também não tem bônus própria (a do pacote é uma só).
+  if (isSecondGenOrder || pedidoEhGeracaoExtra(order)) {
     return null;
   }
 
