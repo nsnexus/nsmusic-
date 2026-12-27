@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/suno', () => ({ requestSunoGeneration: state.generate }));
-vi.mock('@/lib/supabaseDb', () => ({ updateOrder: state.updateOrder }));
+vi.mock('@/lib/supabaseDb', () => ({ updateOrder: state.updateOrder, getOrder: async (id) => state.pedidos?.[id] || null }));
 vi.mock('@/lib/blocklist', () => ({ isContactBlocked: async () => ({ blocked: false }) }));
 vi.mock('@/app/api/orders/create/route', () => ({ isBlockedByFreeLimit: async () => false }));
 vi.mock('@/lib/orderLookup', async (importOriginal) => ({
@@ -119,5 +119,32 @@ describe('geração sem pedido (12/12/2026)', () => {
     const res = await post({ prompt: 'letra', tags: 'forró', orderId: 'naoexiste123' });
     expect(res.status).toBe(404);
     expect(state.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe('link da bônus aberto duas vezes', () => {
+  const bonus = { id: 'musica', customerPhone: '5511999991111', paymentStatus: 'PAGAMENTO_APROVADO', isSecondGeneration: true, parentOrderId: 'pai' };
+  const pai = { id: 'pai', paymentStatus: 'PAGO', segundaGeracaoOrderId: 'outra' };
+
+  it('a outra bônus já gravou: esta não grava', async () => {
+    state.order = bonus;
+    state.pedidos = { pai, outra: { id: 'outra', sunoTaskId: 't1' } };
+    const res = await POST(request());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: 'bonus_usada' });
+    expect(state.generate).not.toHaveBeenCalled();
+  });
+
+  it('a outra ficou abandonada: esta usa a vaga e grava', async () => {
+    state.order = bonus;
+    state.pedidos = { pai, outra: { id: 'outra' } };
+    expect((await POST(request())).status).toBe(200);
+    expect(state.updateOrder).toHaveBeenCalledWith('pai', expect.objectContaining({ segundaGeracaoOrderId: 'musica' }), {});
+  });
+
+  it('bônus que já gravou pode gravar de novo', async () => {
+    state.order = { ...bonus, sunoTaskId: 'antiga' };
+    state.pedidos = { pai: { ...pai, segundaGeracaoUsada: true }, outra: { id: 'outra', sunoTaskId: 't1' } };
+    expect((await POST(request())).status).toBe(200);
   });
 });

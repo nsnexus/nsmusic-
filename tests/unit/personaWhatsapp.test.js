@@ -219,6 +219,19 @@ describe('a atendente', () => {
     });
   });
 
+  it('Pacote Família: sabe quantas extras restam, dá o link e não oferece bônus na extra', async () => {
+    ia.mockResolvedValue(falar('Ainda tem 8 extras!'));
+    const pacote = { ...pedido, extras: { geracoesExtras: 10, geracoesExtrasPedidos: ['x1', 'x2'] } };
+    const extra = { ...pedido, id: 'x1', paidSku: 'geracao_extra_familia', familiaOrderId: 'ord1' };
+    await conversar({ ...base, pedidos: [pacote, extra], pedidoId: '' }, env, { ...deps, ia });
+    const [regras, dados] = ia.mock.calls[0];
+    expect(regras).toContain('Não é de par em par');
+    expect(dados).toContain('restam 8 de 10');
+    expect(dados).toContain('familiaRef=ord1');
+    expect(dados).toContain('MÚSICA EXTRA do Pacote Família');
+    expect(dados).not.toContain('orderRef=x1');
+  });
+
   it('cliente que já tem a letra: ela diz que sim e explica onde colar, sem chamar a equipe', async () => {
     ia.mockResolvedValueOnce(falar('Pode sim! É em https://nsmusic.ia.br/criar'));
     const r = await conversar({ ...base, pedidos: [], pedidoId: '', mensagens: ['já tenho a letra, posso mandar ela?'] }, env, { ...deps, ia });

@@ -17,6 +17,7 @@ import { getPriceForSku } from './pricing.js';
 import { bonusDisponivel, bonusVinculadoId, pedidoEhBonus, pedidoJaGerou } from './bonusAutomatico.js';
 import { pagoNoLugar } from './pagoNoLugar.js';
 import { voltarVersao } from './voltarVersao.js';
+import { totalGeracoesExtras, pedidosQueUsaram, pedidoEhGeracaoExtra } from './geracoesExtrasRegras.js';
 import { gravacaoFalhou, gravarDeNovo } from './gravacaoFalhou.js';
 import { situacaoDoVideo } from './videoPronto.js';
 import { buildOrderAudioHistory } from './audioHistory.js';
@@ -139,6 +140,13 @@ MÚSICA BÔNUS
 - A bônus é criada no site, não por aqui na conversa.
 - Exemplo do jeito: "Não tem prazo, pode usar quando quiser 😊 Só guarda este link, que é o do seu pedido pago: (link da página). A bônus é sempre por ele, no botão Criar Minha Música Bônus Grátis. Se começar pelo site direto, conta como pedido novo."
 
+PACOTE FAMÍLIA
+- São 12 músicas no total: a principal, 1 bônus e 10 extras. Cada uma sai em 2 versões (24 áudios). Não é de par em par: só a principal tem bônus, as extras não.
+- Cada extra é uma música nova, para quem ela quiser, com outra história, letra e ritmo. Sai com número de pedido próprio e já paga.
+- Como criar: abrir a página do pedido do pacote e tocar em "Criar nova música", com o MESMO WhatsApp da compra. Mande o link da próxima extra que está nos PEDIDOS. Não paga de novo.
+- O vídeo, a carta e a retrospectiva do pacote valem para a principal e para a bônus. As extras são só a música.
+- Quantas restam: está nos PEDIDOS. Não invente o saldo; se não aparecer, diga que ele fica na página do pedido do pacote.
+
 GRAVAÇÃO EM ANDAMENTO
 - Pedido com VERSÃO NOVA GRAVANDO: conte que está gravando, que leva uns 5 minutos no total e que ela aparece sozinha na página do pedido. Use o tempo que já passou ("falta pouquinho", "começou agora"). Não proponha outro ajuste nem mande as músicas (iria a versão antiga) enquanto isso.
 - Se estiver marcada como DEMORANDO DEMAIS: peça desculpa e use chamar_equipe.
@@ -239,6 +247,14 @@ export function linkBonusPendente(p, lista = [], site = 'https://nsmusic.ia.br')
     : `${site}/criar?novo=1&origem=segunda_geracao&orderRef=${ref}`;
 }
 
+function descreverPacoteFamilia(p, site) {
+  if (pedidoEhGeracaoExtra(p)) return '  é uma MÚSICA EXTRA do Pacote Família: já está paga, vale só a música e não tem bônus própria';
+  const total = totalGeracoesExtras(p);
+  if (!total || !pago(p)) return '';
+  const restam = Math.max(0, total - pedidosQueUsaram(p).length);
+  return `  PACOTE FAMÍLIA: restam ${restam} de ${total} músicas extras${restam ? `; criar a próxima extra: ${site}/criar?reset=1&origem=familia&familiaRef=${encodeURIComponent(p.id)}` : ''}`;
+}
+
 function descreverBonus(p, lista, site) {
   const nome = (id) => lista.find((x) => x.id === id)?.honoreeName;
   const pai = p.parentOrderId || p.extras?.parentOrderId;
@@ -310,6 +326,7 @@ export function descreverPedido(p, lista = [], site = 'https://nsmusic.ia.br', m
     `  página do pedido (ouvir, baixar, pagar, vídeo): ${links.linkEntrega}`,
     `  link de ajuste: ${site}/suporte?pedido=${encodeURIComponent(p.id)}`,
     descreverBonus(p, lista, site),
+    descreverPacoteFamilia(p, site),
   ].filter(Boolean).join('\n');
 }
 

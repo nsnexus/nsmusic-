@@ -10,6 +10,7 @@
 import { getSupabaseEdge } from './supabase-edge.js';
 import { mapSupabaseOrderToFirestore } from './supabaseSync.js';
 import { generatePhoneVariants } from './orderLookup.js';
+import { pedidoEhGeracaoExtra } from './geracoesExtrasRegras.js';
 
 const STATUS_PAGO = ['PAGO', 'PAGAMENTO_APROVADO'];
 
@@ -46,7 +47,8 @@ export function pedidoJaGerou(order) {
  * `pedidoVinculado` é o pedido já ligado ao bônus (se houver), carregado pelo chamador.
  */
 export function bonusDisponivel(parent, { orderIdAtual = null, pedidoVinculado = null } = {}) {
-  if (!pedidoEhPago(parent) || pedidoEhBonus(parent)) return false;
+  // Música extra do Pacote Família não tem bônus própria: seriam 22 gerações em vez de 12.
+  if (!pedidoEhPago(parent) || pedidoEhBonus(parent) || pedidoEhGeracaoExtra(parent)) return false;
   const ex = parent.extras || {};
   if (parent.segundaGeracaoUsada || ex.segundaGeracaoUsada) return false;
   if (parent.segundaGeracaoDisponivel === false || ex.segundaGeracaoDisponivel === false) return false;
@@ -124,6 +126,33 @@ export async function encontrarBonusDisponivel(phone, env = {}, { orderIdAtual =
     if (bonusDisponivel(parent, { orderIdAtual, pedidoVinculado })) return parent;
   }
   return null;
+}
+
+export const ERRO_BONUS_USADA = 'A música bônus deste pedido já foi criada. Ela está na página do seu pedido, na segunda aba. Para fazer outra música, comece um pedido novo em nsmusic.ia.br/criar?reset=1';
+
+/**
+ * O link da bônus vale UMA vez. Antes ele só conferia se o pedido estava pago, e o cliente que abria
+ * de novo ganhava outra bônus (27/12/2026: gente com 6 músicas, 1 principal e 2 bônus).
+ * `comprada`: a vaga vem da "segunda música" paga à parte, que soma mais uma além da bônus.
+ * @returns {Promise<{ok: boolean, comprada?: boolean}>}
+ */
+export async function vagaParaBonus(parent, orderIdAtual = null, env = {}, deps = {}) {
+  if (!pedidoEhPago(parent) || pedidoEhBonus(parent) || pedidoEhGeracaoExtra(parent)) return { ok: false };
+  const ler = deps.getOrder || (await import('./supabaseDb.js')).getOrder;
+  const outro = async (id) => (id && id !== orderIdAtual ? ler(id, env) : null);
+  const ligado = bonusVinculadoId(parent);
+  const compradaId = parent.segundaMusicaOrderId || parent.extras?.segundaMusicaOrderId || null;
+  if (orderIdAtual && orderIdAtual === compradaId) return { ok: true, comprada: true };
+  if (orderIdAtual && orderIdAtual === ligado) return { ok: true, comprada: false };
+  if (bonusDisponivel(parent, { orderIdAtual, pedidoVinculado: await outro(ligado) })) return { ok: true, comprada: false };
+  const pagouOutra = parent.secondSongPaid || parent.extras?.secondSongPaid;
+  if (pagouOutra && !pedidoJaGerou(await outro(compradaId))) return { ok: true, comprada: true };
+  return { ok: false };
+}
+
+/** Grava no pedido pago qual pedido está ocupando a vaga. */
+export function camposDaVaga(orderId, { comprada = false } = {}) {
+  return { secondGenerationOrderId: orderId, segundaGeracaoOrderId: orderId, ...(comprada ? { segundaMusicaOrderId: orderId } : {}) };
 }
 
 /** Campos que transformam um pedido na 2ª geração (bônus) do pedido pago. */

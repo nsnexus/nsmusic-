@@ -141,6 +141,7 @@ export async function POST(req) {
     let isSecondGenApproved = false;
     let resolvedParentOrderId = formData.orderRef || formData.parentOrderId || null;
     let inheritedAddons = {};
+    let vaga = null;
     const wantsSecondGen = Boolean(
       formData.origem === 'segunda_geracao' ||
       formData.origem === 'segunda_musica' ||
@@ -151,7 +152,9 @@ export async function POST(req) {
       try {
         const { getOrder, updateOrder } = await import('@/lib/supabaseDb');
         const parentOrder = await getOrder(resolvedParentOrderId, env);
-        if (parentOrder && (parentOrder.paymentStatus === 'PAGO' || parentOrder.paymentStatus === 'PAGAMENTO_APROVADO')) {
+        const { vagaParaBonus } = await import('@/lib/bonusAutomatico');
+        vaga = parentOrder ? await vagaParaBonus(parentOrder, null, env) : null;
+        if (vaga?.ok) {
           resolvedParentOrderId = parentOrder.id || resolvedParentOrderId;
           isSecondGenApproved = true;
           inheritedAddons = {
@@ -194,6 +197,20 @@ export async function POST(req) {
       } catch (phoneErr) {
         console.warn('[orders/create] Falha ao auto-vincular 2ª geração por telefone:', phoneErr?.message);
       }
+    }
+
+    // Pediu a bônus por um pedido PAGO que já usou a dele, e não há outra sobrando. Quem tem extra do
+    // Pacote Família segue como música extra (sai paga ao gerar); os outros recebem a explicação.
+    if (wantsSecondGen && !isSecondGenApproved && vaga && !vaga.ok) {
+      const { encontrarPacoteComSaldo } = await import('@/lib/geracoesExtras');
+      const pacote = formData.customerPhone ? await encontrarPacoteComSaldo(formData.customerPhone, env).catch(() => null) : null;
+      const { getOrder } = await import('@/lib/supabaseDb');
+      const { pedidoEhPago, ERRO_BONUS_USADA } = await import('@/lib/bonusAutomatico');
+      const pai = await getOrder(resolvedParentOrderId, env).catch(() => null);
+      if (!pacote && pedidoEhPago(pai)) {
+        return NextResponse.json({ error: ERRO_BONUS_USADA, reason: 'bonus_usada' }, { status: 403 });
+      }
+      if (pacote) resolvedParentOrderId = null;
     }
 
     // -------------------------------------------------------------------------
@@ -421,10 +438,8 @@ export async function POST(req) {
     if (resolvedParentOrderId && isSecondGenApproved) {
       try {
         const { updateOrder } = await import('@/lib/supabaseDb');
-        await updateOrder(resolvedParentOrderId, {
-          secondGenerationOrderId: created.id,
-          segundaGeracaoOrderId: created.id,
-        }, env);
+        const { camposDaVaga } = await import('@/lib/bonusAutomatico');
+        await updateOrder(resolvedParentOrderId, camposDaVaga(created.id, { comprada: Boolean(vaga?.ok && vaga.comprada) }), env);
       } catch (linkErr) {
         console.warn('[orders/create] Falha ao vincular secondGenerationOrderId no pedido pai:', linkErr?.message);
       }
