@@ -35,6 +35,7 @@ vi.mock('@/lib/orderLookup.js', () => ({
   findOrderByIdOrNumber: async (id) => pedidos.find((p) => p.id === id) || null,
   findOrdersByPhone: async () => pedidos,
   findRecentOrderByPhone: async () => pedidos[0] || null,
+  generatePhoneVariants: (t) => (t ? [String(t).replace(/\D/g, '')] : []),
 }));
 vi.mock('@/lib/whatsappAgent.js', () => ({
   isAgentPausedForPhone: async () => pausado,
