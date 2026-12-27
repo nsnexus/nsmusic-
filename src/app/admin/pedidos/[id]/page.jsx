@@ -14,6 +14,7 @@ import { buildSunoPayload } from '@/lib/sunoPayload';
 import { vozDasTags, trocarVozNasTags } from '@/lib/vozTags';
 import BotaoColar from '@/components/admin/BotaoColar';
 import OrigemVersao from '@/components/admin/OrigemVersao';
+import PainelPlayback from '@/components/admin/PainelPlayback';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
@@ -1198,6 +1199,8 @@ export default function OrderDetailsAdmin() {
                   </div>
                 )}
               </section>
+
+              {(order.hasPlaybackAccess || order.playbackAddonPaid) && <PainelPlayback orderId={order.id || orderId} order={order} />}
 
               <section id="card-suno" className="admin-card-responsive" style={styles.card}>
                 <h2 style={styles.cardTitle}>Letra e tags</h2>

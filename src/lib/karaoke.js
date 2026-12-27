@@ -43,7 +43,9 @@ export async function triggerKaraokeRender(orderId, optionsOrEnv = {}, maybeEnv 
     ? options.trackIndex
     : (audioFiles.indexOf(audioUrl) !== -1 ? audioFiles.indexOf(audioUrl) : null);
 
-  const playbackUrl = order.playbackUrl || null;
+  // Playback feito de outra versão não serve: o instrumental não bateria com a letra. Sem ele, a VPS
+  // separa a voz da faixa certa.
+  const playbackUrl = !order.playbackChosenAudioUrl || order.playbackChosenAudioUrl === audioUrl ? (order.playbackUrl || null) : null;
   const coverUrl = order.coverUrl || (Array.isArray(order.slideshowImages) && order.slideshowImages[0]) || null;
   const lyrics = order.lyrics || '';
   const title = `Canção para ${order.honoreeName || order.recipientName || order.customerName || 'você'}`;
