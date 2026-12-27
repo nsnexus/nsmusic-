@@ -35,6 +35,7 @@ vi.mock('@/lib/orderLookup.js', () => ({
   findOrderByIdOrNumber: async (id) => pedidos.find((p) => p.id === id) || null,
   findOrdersByPhone: async () => pedidos,
   findRecentOrderByPhone: async () => pedidos[0] || null,
+  generatePhoneVariants: (t) => (t ? [String(t).replace(/\D/g, '')] : []),
 }));
 vi.mock('@/lib/whatsappAgent.js', () => ({
   isAgentPausedForPhone: async () => pausado,
@@ -189,6 +190,32 @@ describe('a atendente', () => {
       expect(linkBonusPendente(pai, [pai, { id: 'bon', parentOrderId: 'ord1' }])).toContain('criar?orderId=bon&orderRef=ord1');
       expect(linkBonusPendente(pai, [pai, { id: 'bon', parentOrderId: 'ord1', audioUrl: 'https://cdn/x.mp3' }])).toBe('');
       expect(linkBonusPendente(pai, [pai])).toBe('');
+    });
+  });
+
+  describe('a gravação falhou (crédito zerado em 26/12/2026)', () => {
+    const falho = { ...pedido, audioFiles: [], audioUrl: '', sunoError: 'kie_429', productionStatus: 'LETRA_GERADA', customerPhone: '5511999990000' };
+    const pedir = (deu, ultima) => {
+      ia.mockResolvedValueOnce({ resposta: '', acao: { nome: 'gravar_de_novo' }, pedido: 'ord1' }).mockResolvedValueOnce(ultima);
+      const gravarDeNovo = vi.fn(async () => deu);
+      return conversar({ ...base, mensagens: ['minha música não gerou, NS-X-1'], pedidos: [falho] }, env, { ...deps, ia, gravarDeNovo }).then((r) => ({ r, gravarDeNovo }));
+    };
+
+    it('ela sabe que falhou, manda gravar na hora e conta', async () => {
+      const { r, gravarDeNovo } = await pedir({ ok: true, pedido: { ...falho, sunoError: null, productionStatus: 'GERANDO_AUDIO' } }, falar('Desculpa! Já mandei gravar, leva uns 5 minutos.'));
+      expect(ia.mock.calls[0][1]).toContain('A GRAVAÇÃO FALHOU');
+      expect(gravarDeNovo).toHaveBeenCalledWith('ord1', env);
+      expect(ia.mock.calls[1][1]).toContain('gravar_de_novo: FEITO');
+      expect(r.resposta).toContain('mandei gravar');
+      expect(r.gravou).toBe(true);
+      expect(r.pedido.productionStatus).toBe('GERANDO_AUDIO');
+    });
+
+    it('não deu para gravar: não diz que gravou, chama a equipe', async () => {
+      const { r } = await pedir({ ok: false, motivo: 'falha' }, falar('Desculpa, seu pedido está salvo. Vou chamar a equipe.', { acao: { nome: 'chamar_equipe' } }));
+      expect(ia.mock.calls[1][1]).toContain('NÃO deu certo');
+      expect(r.acao).toBe('chamar_equipe');
+      expect(r.gravou).toBe(false);
     });
   });
 

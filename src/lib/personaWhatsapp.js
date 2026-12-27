@@ -17,6 +17,7 @@ import { getPriceForSku } from './pricing.js';
 import { bonusDisponivel, bonusVinculadoId, pedidoEhBonus, pedidoJaGerou } from './bonusAutomatico.js';
 import { pagoNoLugar } from './pagoNoLugar.js';
 import { voltarVersao } from './voltarVersao.js';
+import { gravacaoFalhou, gravarDeNovo } from './gravacaoFalhou.js';
 import { situacaoDoVideo } from './videoPronto.js';
 import { buildOrderAudioHistory } from './audioHistory.js';
 import { proporAjuste, gravarAjuste, trocarTitulo, minutosGravando, podeMexer, estaGravando, letraSemMarcas, VALIDADE_PROPOSTA_MS } from './ajusteAtendente.js';
@@ -26,7 +27,7 @@ const MAX_PASSOS = 5;
 const PRAZO_MS = 25000;
 // Tempo guardado para ela ainda escrever a resposta depois de uma ferramenta demorada.
 const FOLGA_MS = 7000;
-const CONSULTAS = new Set(['procurar_pedido', 'conferir_pagamento', 'ver_ajuste', 'propor_ajuste', 'gravar_ajuste', 'voltar_versao', 'trocar_titulo']);
+const CONSULTAS = new Set(['procurar_pedido', 'conferir_pagamento', 'ver_ajuste', 'propor_ajuste', 'gravar_ajuste', 'voltar_versao', 'trocar_titulo', 'gravar_de_novo']);
 const FINAIS = new Set(['mandar_musicas', 'mandar_letra', 'chamar_equipe', 'silencio', 'despedida']);
 
 // Fica só no histórico: sem isto ela não lembra que a letra já foi, e manda de novo.
@@ -143,6 +144,15 @@ GRAVAÇÃO EM ANDAMENTO
 - Se estiver marcada como DEMORANDO DEMAIS: peça desculpa e use chamar_equipe.
 - Sempre que você mandar gravar, diga que leva uns 5 minutos.
 
+MÚSICA QUE NÃO SAIU (A GRAVAÇÃO FALHOU)
+- Às vezes o nosso sistema de gravação tem uma instabilidade e o pedido fica sem música: a pessoa diz que não gerou, deu erro, ficou carregando ou que nunca chegou. Se o pedido dela está com A GRAVAÇÃO FALHOU, foi isso.
+- Use gravar_de_novo NA HORA, sem perguntar se pode. Deu certo: peça desculpa, conte em palavras simples que tivemos uma instabilidade na gravação, que a letra dela está salva, que você já mandou gravar e que leva uns 5 minutos.
+- Já pagou: tranquilize, o pagamento está guardado e ela não paga nada de novo. Não pagou: ela ouve a prévia primeiro e só paga se gostar.
+- Nunca mande a pessoa criar outro pedido, nem diga que o erro foi dela, da internet ou do celular dela. Não fale de crédito, de saldo nem do nome de fornecedor.
+- Só fale da instabilidade com quem ficou sem música. Não prometa horário além dos 5 minutos, nem desconto ou brinde.
+- gravar_de_novo não deu certo: peça desculpa, diga que o pedido está salvo e use chamar_equipe.
+- Mais de um pedido com falha: comece pelo que a pessoa citou; não citou, o pago primeiro.
+
 AJUSTE DE LETRA, RITMO OU VOZ
 - Você mesma faz, aqui na conversa: propor_ajuste prepara e diz se é de graça; gravar_ajuste manda para o estúdio.
 - Antes de propor, tenha certeza de QUAL música é e do que mudar. Falou um nome solto ("em nome de Tereza")? Veja nos PEDIDOS se existe um da Tereza. Se não der para saber se é outro pedido ou nome errado, pergunte isso em vez de concluir.
@@ -182,6 +192,7 @@ Consultas (o resultado volta para você ANTES de falar com o cliente; deixe "res
 - trocar_titulo {"para":"homenageado, se mudar","de":"quem oferece, se mudar"} : muda só o texto da página do pedido.
 - voltar_versao {"qual":"original" ou "anterior" ou o número} : põe de volta uma versão já gravada.
 - gravar_ajuste {} : manda gravar a PROPOSTA ESPERANDO O OK.
+- gravar_de_novo {} : só para pedido com A GRAVAÇÃO FALHOU. Grava a mesma letra e o mesmo ritmo, sem custo.
 Finais (vão junto com a sua "resposta"):
 - mandar_musicas {} : se o cliente tem a principal E a bônus prontas, vão as 4 músicas de uma vez (diga isso, com o nome das duas). Se só uma está pronta, vão as 2 dela: conte que a outra ainda está gravando ou não foi criada. Vídeo marcado como PRONTO vai junto: conte isso também, com a quantidade certa. Pediu só uma das canções? {"so_esta": true}. Só pedido PAGO e pronto; os arquivos vão nesta conversa em instantes. Prefira isto a mandar link de download.
 - mandar_letra {} : a letra completa vai logo abaixo da sua mensagem.
@@ -294,7 +305,7 @@ export function descreverPedido(p, lista = [], site = 'https://nsmusic.ia.br', m
   return [
     `- id ${p.id} · código ${p.orderNumber || '—'} · música para ${p.honoreeName || '—'}${p.occasion ? ` (${p.occasion})` : ''}`,
     `  cliente: ${p.customerName || '—'} · feito em ${String(p.createdAt || '').slice(0, 10) || '—'} · ritmo: ${p.musicStyle || '—'}${VOZ_EM_PALAVRAS[p.voiceType] ? ` · voz: ${VOZ_EM_PALAVRAS[p.voiceType]}` : ''}`,
-    `  pagamento: ${pago(p) ? `PAGO${quandoPagou(p)}` : 'NÃO PAGO (só ouve a PRÉVIA de 60 segundos)'} · música: ${estaGravando(p) ? descreverGravacao(p, links.temMusica) : links.temMusica ? 'PRONTA' : 'ainda não ficou pronta'}${versoes > 1 ? ` (${versoes} versões gravadas)` : ''} · letra: ${p.lyrics ? 'tem' : 'não tem'}`,
+    `  pagamento: ${pago(p) ? `PAGO${quandoPagou(p)}` : 'NÃO PAGO (só ouve a PRÉVIA de 60 segundos)'} · música: ${estaGravando(p) ? descreverGravacao(p, links.temMusica) : links.temMusica ? 'PRONTA' : gravacaoFalhou(p) ? 'A GRAVAÇÃO FALHOU, erro nosso, o cliente ficou sem música (use gravar_de_novo)' : 'ainda não ficou pronta'}${versoes > 1 ? ` (${versoes} versões gravadas)` : ''} · letra: ${p.lyrics ? 'tem' : 'não tem'}`,
     `  vídeo: ${pago(p) && situacao ? situacao : video ? 'LIBERADO, ainda não montado (o próprio cliente monta com as fotos na página do pedido)' : `não comprado (${dinheiro(getPriceForSku('video_addon'))})`} · carta: ${p.hasCartaAccess || p.cartaAddonPaid ? 'liberada' : 'não comprada'} · voz do cliente: ${p.hasCustomVoiceAccess || p.customVoiceAddonPaid ? 'LIBERADA (falta ele gravar na página, em "Minha voz", se ainda não gravou)' : 'não comprada'}`,
     `  página do pedido (ouvir, baixar, pagar, vídeo): ${links.linkEntrega}`,
     `  link de ajuste: ${site}/suporte?pedido=${encodeURIComponent(p.id)}`,
@@ -405,7 +416,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
   const textoCliente = [...historico.filter((m) => m.de === 'cliente').map((m) => m.texto), ...mensagens].join('\n');
   // Já mandou gravar e a IA caiu antes de contar: o cliente precisa saber mesmo assim.
   const desistir = (motivo) => (gravou ? {
-    resposta: `Prontinho, já mandei gravar a versão nova! Leva uns 5 minutinhos e ela aparece aqui:\n${montarLinksDaMusica(gravou).linkEntrega}${pago(gravou) ? '' : '\n\nÉ nessa mesma página que você ouve a prévia e finaliza o pagamento.'}`,
+    resposta: `${montarLinksDaMusica(gravou).temMusica ? 'Prontinho, já mandei gravar a versão nova!' : 'Desculpa, tivemos uma instabilidade na gravação! Já mandei gravar a sua música.'} Leva uns 5 minutinhos e ela aparece aqui:\n${montarLinksDaMusica(gravou).linkEntrega}${pago(gravou) ? '' : '\n\nÉ nessa mesma página que você ouve a prévia e finaliza o pagamento.'}`,
     acao: '', pedido: gravou, nota, duvida: '', proposta: null, gravou: true,
   } : voltou ? {
     resposta: `Prontinho, voltei para a versão que você queria, sem custo nenhum! Ela já está aqui:\n${montarLinksDaMusica(voltou).linkEntrega}`,
@@ -496,6 +507,29 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
           resultados.push(`gravar_ajuste: ${POR_QUE_NAO[g.motivo] || POR_QUE_NAO.falha}`);
         }
         proposta = null;
+        continue;
+      }
+      if (nome === 'gravar_de_novo') {
+        if (gravou) { resultados.push('gravar_de_novo: já mandei gravar. Agora só conte ao cliente.'); continue; }
+        const falhos = lista.filter(gravacaoFalhou);
+        const refazer = atual && gravacaoFalhou(atual) ? atual : falhos.find(pago) || falhos[0];
+        if (!refazer) { resultados.push('gravar_de_novo: nenhum pedido dele está com a gravação falhada. Responda pelo que está nos PEDIDOS.'); continue; }
+        if (!podeMexer(refazer, { telefone, textoCliente })) { resultados.push('gravar_de_novo: este pedido é de outro número. Peça para colar aqui o link da música que ele recebeu.'); continue; }
+        const trabalho = (deps.gravarDeNovo || gravarDeNovo)(refazer.id, env);
+        deps.emSegundoPlano?.(trabalho.catch(() => {}));
+        // eslint-disable-next-line no-await-in-loop
+        const g = await comPrazo(trabalho, fim - Date.now() - FOLGA_MS).catch((e) => { console.warn('[persona] gravar_de_novo:', e?.message); return { ok: false, motivo: 'falha' }; });
+        if (g.ok || g.motivo === 'ja_gravando') {
+          gravou = { ...refazer, ...(g.pedido || {}), sunoError: null, productionStatus: 'GERANDO_AUDIO' };
+          atual = gravou;
+          lista = lista.map((p) => (p.id === gravou.id ? gravou : p));
+          resultados.push(`gravar_de_novo: FEITO, a música para ${gravou.honoreeName || 'ele'} está gravando (uns 5 minutos). ${pago(gravou) ? 'Já está PAGA, não paga de novo.' : 'Não está paga: ouve a prévia na página do pedido antes de pagar.'}`);
+        } else if (g.motivo === 'nao_falhou') {
+          if (g.pedido) { atual = g.pedido; lista = lista.map((p) => (p.id === atual.id ? atual : p)); }
+          resultados.push('gravar_de_novo: a música deste pedido JÁ ficou pronta. Conte e mande a página do pedido.');
+        } else {
+          resultados.push('gravar_de_novo: NÃO deu certo agora. Não diga que mandou gravar. Peça desculpa, diga que o pedido está salvo e use chamar_equipe.');
+        }
         continue;
       }
       const alvo = atual || (lista.length === 1 || !['propor_ajuste', 'voltar_versao', 'trocar_titulo'].includes(nome) ? lista[0] : null);
