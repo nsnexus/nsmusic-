@@ -262,10 +262,10 @@ export async function acompanharGravacao(body, env = {}, agora = Date.now()) {
   const daMusica = nome ? ` da música para ${nome}` : ' da sua música';
   const paga = pedidoPago(pedido) || pedidoEhBonus(pedido);
   const aviso = pronta
-    ? `Prontinho, a versão nova${daMusica} ficou pronta! 🎶 Ouve aqui:\n${links.linkEntrega}\n\n${paga
-      ? 'Se aparecer a antiga, é só fechar a página e abrir de novo. Me conta se ficou do jeito que você queria?'
+    ? `Prontinho, ${a.antes ? `a versão nova${daMusica}` : `a música${nome ? ` para ${nome}` : ''}`} ficou pronta! 🎶 Ouve aqui:\n${links.linkEntrega}\n\n${paga
+      ? !a.antes ? 'Me conta o que achou?' : 'Se aparecer a antiga, é só fechar a página e abrir de novo. Me conta se ficou do jeito que você queria?'
       : 'Se gostou, é nessa mesma página que você faz o Pix e libera a música completa. Me conta o que achou?'}`
-    : `A versão nova${daMusica} está demorando mais do que devia, desculpa! 🙏 Já chamei uma pessoa da equipe pra ver isso e te respondem por aqui mesmo.`;
+    : `${a.antes ? `A versão nova${daMusica}` : `A música${nome ? ` para ${nome}` : ''}`} está demorando mais do que devia, desculpa! 🙏 Já chamei uma pessoa da equipe pra ver isso e te respondem por aqui mesmo.`;
   const atendimento = pronta ? null : {
     motivo: `A versão nova não ficou pronta (${Math.round((agora - Date.parse(a.desde || '')) / 60000)} min). Ver a gravação no painel.`,
     cliente: String(pedido.customerName || '').trim().slice(0, 80),

@@ -192,6 +192,32 @@ describe('a atendente', () => {
     });
   });
 
+  describe('a gravação falhou (crédito zerado em 26/12/2026)', () => {
+    const falho = { ...pedido, audioFiles: [], audioUrl: '', sunoError: 'kie_429', productionStatus: 'LETRA_GERADA', customerPhone: '5511999990000' };
+    const pedir = (deu, ultima) => {
+      ia.mockResolvedValueOnce({ resposta: '', acao: { nome: 'gravar_de_novo' }, pedido: 'ord1' }).mockResolvedValueOnce(ultima);
+      const gravarDeNovo = vi.fn(async () => deu);
+      return conversar({ ...base, mensagens: ['minha música não gerou, NS-X-1'], pedidos: [falho] }, env, { ...deps, ia, gravarDeNovo }).then((r) => ({ r, gravarDeNovo }));
+    };
+
+    it('ela sabe que falhou, manda gravar na hora e conta', async () => {
+      const { r, gravarDeNovo } = await pedir({ ok: true, pedido: { ...falho, sunoError: null, productionStatus: 'GERANDO_AUDIO' } }, falar('Desculpa! Já mandei gravar, leva uns 5 minutos.'));
+      expect(ia.mock.calls[0][1]).toContain('A GRAVAÇÃO FALHOU');
+      expect(gravarDeNovo).toHaveBeenCalledWith('ord1', env);
+      expect(ia.mock.calls[1][1]).toContain('gravar_de_novo: FEITO');
+      expect(r.resposta).toContain('mandei gravar');
+      expect(r.gravou).toBe(true);
+      expect(r.pedido.productionStatus).toBe('GERANDO_AUDIO');
+    });
+
+    it('não deu para gravar: não diz que gravou, chama a equipe', async () => {
+      const { r } = await pedir({ ok: false, motivo: 'falha' }, falar('Desculpa, seu pedido está salvo. Vou chamar a equipe.', { acao: { nome: 'chamar_equipe' } }));
+      expect(ia.mock.calls[1][1]).toContain('NÃO deu certo');
+      expect(r.acao).toBe('chamar_equipe');
+      expect(r.gravou).toBe(false);
+    });
+  });
+
   it('cliente que já tem a letra: ela diz que sim e explica onde colar, sem chamar a equipe', async () => {
     ia.mockResolvedValueOnce(falar('Pode sim! É em https://nsmusic.ia.br/criar'));
     const r = await conversar({ ...base, pedidos: [], pedidoId: '', mensagens: ['já tenho a letra, posso mandar ela?'] }, env, { ...deps, ia });
