@@ -28,18 +28,18 @@ describe('fila de reservas da geração (26/12/2026)', () => {
   beforeEach(() => updates.mockClear());
   afterEach(() => vi.unstubAllGlobals());
 
-  it('Kie e Salpx sem crédito: chega na Unifically', async () => {
+  it('Kie sem crédito: vai direto para a Unifically, sem passar pela Salpx', async () => {
     simular({ ...semCredito, unifically: () => resposta({ code: 200, success: true, data: { task_id: 'tu', status: 'processing' } }) });
     await gerar();
-    expect([...new Set(chamadas.map((c) => c.p))]).toEqual(['kie', 'salpx', 'unifically']);
+    expect([...new Set(chamadas.map((c) => c.p))]).toEqual(['kie', 'unifically']);
   });
 
-  it('as três falham: o painel recebe os três motivos', async () => {
+  it('as duas falham: o painel recebe os dois motivos', async () => {
     simular({ ...semCredito, unifically: () => resposta({ message: 'insufficient balance' }, 402) });
     const r = await gerar();
     expect(r.ok).toBe(false);
     const ultimo = updates.mock.calls.map((c) => c[1]?.sunoError).filter(Boolean).at(-1);
-    expect(ultimo).toMatch(/^kie_429 \| salpx_402.*\| unifically_402/);
+    expect(ultimo).toMatch(/^kie_429 \| unifically_402/);
   });
 
   it('modelo recusado pela Unifically: tenta de novo com o atual', async () => {

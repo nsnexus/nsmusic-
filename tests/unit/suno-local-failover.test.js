@@ -255,26 +255,24 @@ describe('Salpx como provedor', () => {
     vi.clearAllMocks();
   });
 
-  it('Kie sem crédito: cai na Salpx quando há chave da Salpx', async () => {
+  it('removida em 27/12/2026: nunca recebe música, mesmo com a chave cadastrada', async () => {
     store['pedido-salpx'] = { id: 'pedido-salpx', honoreeName: 'Ana' };
     const originalFetch = global.fetch;
     const chamadas = [];
-    global.fetch = vi.fn(async (url, init) => {
+    global.fetch = vi.fn(async (url) => {
       chamadas.push(String(url));
-      if (String(url).includes('kie.ai')) return new Response(JSON.stringify({ code: 402, msg: 'insufficient credits' }), { status: 200 });
-      return new Response(JSON.stringify({ code: 'success', data: 'task_salpx_1' }), { status: 200 });
+      return new Response(JSON.stringify({ code: 402, msg: 'insufficient credits' }), { status: 200 });
     });
     try {
       const r = await requestSunoGeneration({ orderId: 'pedido-salpx', prompt: 'Letra', tags: 'Sertanejo', preferredProvider: PROVIDER_KIE }, { KIE_API_KEY: 'k', SALPX_API_KEY: 's' });
-      expect(r).toMatchObject({ ok: true, provider: 'salpx', taskId: 'task_salpx_1' });
-      expect(chamadas.some((u) => u.includes('salpx.com/suno/submit/MUSIC'))).toBe(true);
-      expect(store['pedido-salpx'].sunoProvider).toBe('salpx');
+      expect(r.ok).toBe(false);
+      expect(chamadas.some((u) => u.includes('salpx.com'))).toBe(false);
     } finally {
       global.fetch = originalFetch;
     }
   });
 
-  it('Salpx como principal e com falha: cai na Kie', async () => {
+  it('pedido que ainda aponta para a Salpx: vai para a Kie', async () => {
     store['pedido-s2'] = { id: 'pedido-s2' };
     const originalFetch = global.fetch;
     global.fetch = vi.fn(async (url) => {

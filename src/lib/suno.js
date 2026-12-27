@@ -10,7 +10,7 @@ import { buildSunoPayload } from './sunoPayload.js';
 import { resolverSiteUrl } from './siteUrl.js';
 import { readEnvValue } from './envValue.js';
 import { buildVoiceSongPayload, generoValido } from './kieVoice.js';
-import { PROVIDER_SALPX, chaveSalpx, enviarParaSalpx } from './salpx.js';
+import { PROVIDER_SALPX } from './salpx.js';
 import { fetchKie } from './kieFetch.js';
 
 export { PROVIDER_SALPX };
@@ -79,7 +79,8 @@ export async function resolvePrimaryProvider(env = {}) {
   try {
     const { lerConfigSite } = await import('./configSite.js');
     const cfg = await lerConfigSite(env);
-    if ([PROVIDER_KIE, PROVIDER_UNIFICALLY, PROVIDER_SUNO_LOCAL, PROVIDER_SALPX].includes(cfg?.sunoPrimaryProvider)) {
+    if (cfg?.sunoPrimaryProvider === PROVIDER_SALPX) return PROVIDER_KIE; // removida em 27/12/2026
+    if ([PROVIDER_KIE, PROVIDER_UNIFICALLY, PROVIDER_SUNO_LOCAL].includes(cfg?.sunoPrimaryProvider)) {
       return cfg.sunoPrimaryProvider;
     }
   } catch (e) {
@@ -87,7 +88,7 @@ export async function resolvePrimaryProvider(env = {}) {
   }
 
   const envPrimary = String(readEnvValue(env, 'SUNO_PRIMARY_PROVIDER') || '').toLowerCase().trim();
-  if ([PROVIDER_KIE, PROVIDER_UNIFICALLY, PROVIDER_SUNO_LOCAL, PROVIDER_SALPX].includes(envPrimary)) {
+  if ([PROVIDER_KIE, PROVIDER_UNIFICALLY, PROVIDER_SUNO_LOCAL].includes(envPrimary)) {
     return envPrimary;
   }
 
@@ -208,13 +209,12 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
     }
   }
 
-  // Reservas em FILA: Kie → Salpx (mais barata) → Unifically, sem repetir o principal. Antes havia uma
-  // só: com chave da Salpx, a Unifically nunca era tentada, e em 26/12/2026 a Kie e a Salpx pararam
-  // com US$ 16 de saldo na Unifically (1.005 pedidos sem música).
-  const salpxKey = chaveSalpx(env);
-  const temChave = { [PROVIDER_KIE]: Boolean(kieKey), [PROVIDER_SALPX]: Boolean(salpxKey), [PROVIDER_UNIFICALLY]: Boolean(unificallyKey) };
+  // Reservas em fila, sem repetir o principal. A Salpx saiu (dono, 27/12/2026): com a chave dela a
+  // Unifically nunca era tentada, e em 26/12/2026 a Kie zerou com US$ 16 parados na Unifically
+  // (1.005 pedidos sem música).
+  const temChave = { [PROVIDER_KIE]: Boolean(kieKey), [PROVIDER_UNIFICALLY]: Boolean(unificallyKey) };
   // Voz clonada não pode sofrer failover para um provedor que não suporta Voice Persona.
-  const reservas = isCustomVoiceOrder ? [] : [PROVIDER_KIE, PROVIDER_SALPX, PROVIDER_UNIFICALLY]
+  const reservas = isCustomVoiceOrder ? [] : [PROVIDER_KIE, PROVIDER_UNIFICALLY]
     .filter((prov) => prov !== effectivePrimary && temChave[prov]);
 
   const tentarProvedor = async (prov) => {
@@ -226,9 +226,6 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
         return { ok: false, error: 'Configuração ausente: UNIFICALLY_API_KEY não definida no servidor.', status: 500 };
       }
       return gerarPelaUnifically({ orderId, prompt, tags }, env);
-    }
-    if (prov === PROVIDER_SALPX) {
-      return gerarPelaSalpx({ orderId, prompt, tags }, env);
     }
     if (prov === PROVIDER_KIE) {
       if (!kieKey) {
@@ -369,24 +366,6 @@ async function persistirGeracao({ orderId, taskId, provider, kieJobsApi = false 
   }
 
   return { ok: true };
-}
-
-async function gerarPelaSalpx({ orderId, prompt, tags }, env = {}) {
-  let title = 'NS Music';
-  try {
-    const pedido = orderId ? await getOrder(orderId, env) : null;
-    if (pedido?.honoreeName) title = `Para ${pedido.honoreeName}`;
-  } catch (e) {
-    // Título é só cosmético.
-  }
-  const r = await enviarParaSalpx({ prompt, tags, title }, env);
-  if (!r.ok) {
-    console.warn('[suno] Salpx falhou:', r.status, r.error);
-    return r;
-  }
-  const persistido = await persistirGeracao({ orderId, taskId: r.taskId, provider: PROVIDER_SALPX }, env);
-  if (!persistido.ok) return persistido;
-  return { ok: true, taskId: r.taskId, provider: PROVIDER_SALPX };
 }
 
 async function gerarPeloWorkerLocal({ orderId, prompt, tags }, env = {}) {
@@ -773,7 +752,7 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
         targetProvider = PROVIDER_KIE;
       } else if (failedTask?.provider === PROVIDER_KIE) {
         const unifKey = readEnvValue(env, 'UNIFICALLY_API_KEY');
-        targetProvider = chaveSalpx(env) ? PROVIDER_SALPX : (unifKey ? PROVIDER_UNIFICALLY : PROVIDER_KIE);
+        targetProvider = unifKey ? PROVIDER_UNIFICALLY : PROVIDER_KIE;
       }
     } catch (e) {
       // Fallback para inspeção da string do motivo
@@ -786,7 +765,7 @@ export async function maybeAutoRetrySunoFailure({ taskId, orderId, env = {}, rea
       targetProvider = PROVIDER_KIE;
     } else if (reasonLower.includes('kie')) {
       const unifKey = readEnvValue(env, 'UNIFICALLY_API_KEY');
-      targetProvider = chaveSalpx(env) ? PROVIDER_SALPX : (unifKey ? PROVIDER_UNIFICALLY : PROVIDER_KIE);
+      targetProvider = unifKey ? PROVIDER_UNIFICALLY : PROVIDER_KIE;
     }
   }
 
