@@ -5,6 +5,7 @@ import { applyPaymentApproval } from '@/lib/payments';
 import { applyGatewayPaymentApproval } from '@/lib/gateway';
 import { getChargeStatus } from '@/lib/efi';
 import { confirmedPixAmount } from '@/lib/confirmedPixAmount';
+import { aprovacaoNaoGravada } from '@/lib/aprovacaoGravada';
 
 export const runtime = 'edge';
 
@@ -41,17 +42,16 @@ async function findOrderIdByTxid(txid, env = {}) {
     const supabase = getSupabaseEdge(env);
     if (supabase) {
       // 1. Busca primeiro na tabela order_payment_intents (todo PIX criado é indexado por txid)
-      try {
-        const { data: intentRows } = await supabase
-          .from('order_payment_intents')
-          .select('order_id')
-          .eq('txid', cleanTxid)
-          .limit(1);
+      const { data: intentRows, error: intentErr } = await supabase
+        .from('order_payment_intents')
+        .select('order_id')
+        .eq('txid', cleanTxid)
+        .limit(1);
+      if (intentErr) throw Object.assign(new Error(intentErr.message), { bancoFalhou: true });
 
-        if (Array.isArray(intentRows) && intentRows[0]?.order_id) {
-          return intentRows[0].order_id;
-        }
-      } catch (_) {}
+      if (Array.isArray(intentRows) && intentRows[0]?.order_id) {
+        return intentRows[0].order_id;
+      }
 
       // 2. Fallback na tabela orders (extras->>paymentIntentId)
       const { data, error } = await supabase
@@ -79,9 +79,25 @@ async function findOrderIdByTxid(txid, env = {}) {
       }
     }
   } catch (sbErr) {
+    if (sbErr?.bancoFalhou) throw sbErr; // não é "pedido inexistente": quem chamou tenta de novo
     console.warn('[Webhook Efí] Erro ao buscar pedido no Supabase por txid:', sbErr.message);
   }
   return null;
+}
+
+// A Efí recebe sempre 200 e não avisa de novo: com o banco ou a Efí falhando, a nova tentativa é aqui.
+const ESPERAS_MS = [1000, 2500];
+async function processarComTentativas(item, env) {
+  for (let i = 0; ; i++) {
+    try {
+      await processPixItem(item, env);
+      return;
+    } catch (err) {
+      console.warn(`[Webhook Efí] Tentativa ${i + 1} falhou:`, err.message);
+      if (i >= ESPERAS_MS.length) return; // sobra o cron de 5 em 5 min
+      await new Promise((ok) => setTimeout(ok, ESPERAS_MS[i]));
+    }
+  }
 }
 
 async function processPixItem(item, env) {
@@ -92,8 +108,7 @@ async function processPixItem(item, env) {
   try {
     charge = await getChargeStatus(txid, env);
   } catch (err) {
-    console.warn('[Webhook Efí] Erro ao confirmar cobrança na Efí:', err.message);
-    return;
+    throw new Error(`confirmar cobrança na Efí: ${err.message}`);
   }
 
   if (!charge || charge.status !== 'CONCLUIDA') return;
@@ -125,7 +140,8 @@ async function processPixItem(item, env) {
   }
 
   if (orderId) {
-    await applyPaymentApproval(orderId, txid, { status: 'approved', transaction_amount: transactionAmount }, env, opcoesDeAprovacao());
+    const resultado = await applyPaymentApproval(orderId, txid, { status: 'approved', transaction_amount: transactionAmount }, env, opcoesDeAprovacao());
+    if (aprovacaoNaoGravada(resultado)) throw new Error(`aprovação não gravada: ${resultado.reason}`);
     return;
   }
 
@@ -157,9 +173,9 @@ export async function POST(req) {
     } catch (e) {}
 
     const items = Array.isArray(body?.pix) ? body.pix : [];
-    for (const item of items) {
-      await processPixItem(item, env);
-    }
+    const trabalho = Promise.all(items.map((item) => processarComTentativas(item, env)));
+    opcoesDeAprovacao().emSegundoPlano?.(trabalho); // continua se a Efí desistir de esperar
+    await trabalho;
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {
