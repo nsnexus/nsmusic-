@@ -208,15 +208,14 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
     }
   }
 
-  // Reserva: quem falhar cai na Kie; se a própria Kie falhar, cai na Salpx (mais barata, 03/12/2026)
-  // ou, sem chave da Salpx, na Unifically.
+  // Reservas em FILA: Kie → Salpx (mais barata) → Unifically, sem repetir o principal. Antes havia uma
+  // só: com chave da Salpx, a Unifically nunca era tentada, e em 26/12/2026 a Kie e a Salpx pararam
+  // com US$ 16 de saldo na Unifically (1.005 pedidos sem música).
   const salpxKey = chaveSalpx(env);
-  const fallback = effectivePrimary === PROVIDER_KIE
-    ? (salpxKey ? PROVIDER_SALPX : PROVIDER_UNIFICALLY)
-    : PROVIDER_KIE;
-  const temChave = { [PROVIDER_UNIFICALLY]: Boolean(unificallyKey), [PROVIDER_SALPX]: Boolean(salpxKey), [PROVIDER_KIE]: Boolean(kieKey) };
+  const temChave = { [PROVIDER_KIE]: Boolean(kieKey), [PROVIDER_SALPX]: Boolean(salpxKey), [PROVIDER_UNIFICALLY]: Boolean(unificallyKey) };
   // Voz clonada não pode sofrer failover para um provedor que não suporta Voice Persona.
-  const hasFallback = !isCustomVoiceOrder && Boolean(temChave[fallback]);
+  const reservas = isCustomVoiceOrder ? [] : [PROVIDER_KIE, PROVIDER_SALPX, PROVIDER_UNIFICALLY]
+    .filter((prov) => prov !== effectivePrimary && temChave[prov]);
 
   const tentarProvedor = async (prov) => {
     if (prov === PROVIDER_SUNO_LOCAL) {
@@ -252,26 +251,24 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
   }
 
   // Se não houver fallback configurado, encerra com o resultado primário
-  if (!hasFallback) {
+  if (!reservas.length) {
     return resultPrimario;
   }
 
   // Se o provedor principal falhou (ex: 402 sem crédito, erro de autenticação, timeout, 5xx):
-  console.warn(`[suno] Provedor principal (${effectivePrimary}) falhou (${resultPrimario.error || resultPrimario.status}). Iniciando fallback automático para ${fallback}...`);
-  // O motivo real do principal (ex.: kie_429 = sem crédito) precisa sobreviver ao failover: antes
+  // O motivo real de cada um (ex.: kie_429 = sem crédito) precisa sobreviver ao failover: antes
   // ficava só "kie_failover_to_salpx_502" (502 é o nosso embrulho) e o painel não dizia nada útil
   // quando as duas falharam (08/12/2026).
-  const motivoPrincipal = resultPrimario.motivo || `${effectivePrimary}_${resultPrimario.status || 'unknown'}`;
-  await recordSunoFailure(orderId, `${motivoPrincipal} → tentando ${fallback}`, env);
-
-  // 2. Aciona o fallback se as chaves estiverem disponíveis
-  const resultFallback = await tentarProvedor(fallback);
-  if (resultFallback.ok) {
-    return resultFallback;
+  let motivos = resultPrimario.motivo || `${effectivePrimary}_${resultPrimario.status || 'unknown'}`;
+  for (const reserva of reservas) {
+    console.warn(`[suno] ${motivos} — tentando a reserva ${reserva}...`);
+    await recordSunoFailure(orderId, `${motivos} → tentando ${reserva}`, env);
+    const resultado = await tentarProvedor(reserva);
+    if (resultado.ok) return resultado;
+    console.error(`[suno] Reserva (${reserva}) também falhou:`, resultado.error);
+    motivos = motivoDasDuasFalhas(motivos, reserva, resultado);
   }
-
-  console.error(`[suno] Provedor de fallback (${fallback}) também falhou:`, resultFallback.error);
-  await recordSunoFailure(orderId, motivoDasDuasFalhas(motivoPrincipal, fallback, resultFallback), env);
+  await recordSunoFailure(orderId, motivos, env);
   return resultPrimario;
 }
 
@@ -279,6 +276,7 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
 // crow = v5.0, fenix = v5.5). O antigo padrão "chirp-hawk" saiu da lista e a Unifically passou a
 // responder "Pricing service error" (08/12/2026, com a Kie fora do ar). Fora da lista → crow.
 const MODELOS_UNIFICALLY = new Set(['chirp-v4', 'chirp-auk', 'chirp-bluejay', 'chirp-crow', 'chirp-fenix']);
+const MODELO_ATUAL_UNIFICALLY = 'chirp-hawk';
 export function modeloUnifically(configurado) {
   const m = String(configurado || '').trim().toLowerCase();
   return MODELOS_UNIFICALLY.has(m) ? m : 'chirp-crow';
@@ -417,7 +415,7 @@ async function gerarPelaUnifically({ orderId, prompt, tags }, env) {
 
   const baseUrl = resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'));
   const callbackUrl = `${baseUrl}/api/suno/webhook?provider=unifically`;
-  const modelVersion = modeloUnifically(readEnvValue(env, 'UNIFICALLY_SUNO_MODEL'));
+  let modelVersion = modeloUnifically(readEnvValue(env, 'UNIFICALLY_SUNO_MODEL'));
 
   let response, data;
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -449,8 +447,12 @@ async function gerarPelaUnifically({ orderId, prompt, tags }, env) {
       }
 
       console.warn(`[suno] Tentativa ${attempt}/2 Unifically falhou:`, response.status, data);
-      if (response.status < 500 && response.status !== 429) {
-        // Erro não transitório (ex: 400 bad request, 401 unauth, 402 no balance)
+      if ([400, 422, 540].includes(response.status) && modelVersion !== MODELO_ATUAL_UNIFICALLY) {
+        // A Suno aposentou os modelos antigos e a Unifically os redireciona para o chirp-hawk. Se um
+        // dia parar de redirecionar, a segunda tentativa já vai com o atual.
+        modelVersion = MODELO_ATUAL_UNIFICALLY;
+      } else if (response.status < 500 && response.status !== 429) {
+        // Erro não transitório (401 chave, 402 sem saldo, 403 chave bloqueada ou limite de gasto)
         break;
       }
     } catch (fetchErr) {
