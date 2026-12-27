@@ -1607,24 +1607,6 @@ export default function AdminDashboard() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleSalvarProvider('salpx')}
-                      disabled={salvandoProvider}
-                      title="Mais barata. Não faz voz do cliente nem remix: esses pedidos continuam na Kie."
-                      style={{
-                        padding: '7px 14px',
-                        borderRadius: '8px',
-                        border: '1.5px solid ' + (sunoPrimaryProvider === 'salpx' ? '#16a34a' : '#cbd5e1'),
-                        background: sunoPrimaryProvider === 'salpx' ? '#16a34a' : '#ffffff',
-                        color: sunoPrimaryProvider === 'salpx' ? '#ffffff' : '#334155',
-                        fontWeight: '700',
-                        fontSize: '0.82rem',
-                        cursor: salvandoProvider ? 'default' : 'pointer'
-                      }}
-                    >
-                      {sunoPrimaryProvider === 'salpx' ? '⭐ Salpx (Principal)' : 'Salpx'}
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => handleSalvarProvider('suno_local')}
                       disabled={salvandoProvider}
                       style={{
