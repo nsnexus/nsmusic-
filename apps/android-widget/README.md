@@ -1,9 +1,14 @@
 # NS Music · Widget (Android)
 
 Widget de tela inicial com os números do dia: faturamento, lucro líquido (faturamento − anúncios −
-Kie − WhatsApp), vendas e ritmo (hoje × média dos últimos 7 dias, com projeção). Lê
+Kie − WhatsApp) com a margem sobre o faturamento (lucro ÷ faturamento, ex.: faturou 1.000 e lucrou 390 = 39%), vendas e ritmo (hoje × média dos últimos 7 dias, com projeção). Lê
 `https://nsmusic.ia.br/api/widget/resumo` com a chave `WIDGET_TOKEN` (cabeçalho
 `Authorization: Bearer`). Atualiza a cada 30 min, ao tocar em ⟳, e ao salvar a chave no app.
+
+## Créditos da Kie
+
+O topo do widget mostra o saldo (`/api/widget/creditos`). O próprio app avisa por notificação ao chegar em
+50 mil e de novo em 10 mil; ao recarregar, o aviso rearma. Confere junto com o widget, a cada 30 min.
 
 ## Gerar o APK
 

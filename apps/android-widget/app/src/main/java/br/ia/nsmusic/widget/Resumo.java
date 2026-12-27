@@ -40,11 +40,15 @@ final class Resumo {
     }
 
     static Busca buscar(String chave) {
+        return buscar(URL_RESUMO, chave, 55000); // recálculo sem cache leva até ~40 s
+    }
+
+    static Busca buscar(String url, String chave, int esperaMs) {
         HttpURLConnection con = null;
         try {
-            con = (HttpURLConnection) new URL(URL_RESUMO).openConnection();
+            con = (HttpURLConnection) new URL(url).openConnection();
             con.setConnectTimeout(15000);
-            con.setReadTimeout(55000); // recálculo sem cache leva até ~40 s
+            con.setReadTimeout(esperaMs);
             con.setRequestProperty("Authorization", "Bearer " + chave);
             con.setRequestProperty("Accept", "application/json");
             int status = con.getResponseCode();
