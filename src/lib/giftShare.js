@@ -13,6 +13,12 @@ export function giftTrackIndex(order) {
   return Number.isInteger(salvo) && salvo >= 0 && salvo < faixas.length ? salvo : 0;
 }
 
+/** Áudio da versão escolhida: é o que toca também na carta (sem escolha própria) e na retrospectiva. */
+export function giftTrackUrl(order) {
+  const faixas = Array.isArray(order?.audioFiles) ? order.audioFiles.filter(Boolean) : [];
+  return faixas[giftTrackIndex(order)] || order?.audioUrl || '';
+}
+
 export function buildGiftUrl(origin, order, targetId) {
   return `${origin}/h/${encodeURIComponent(targetId)}?v=${giftTrackIndex(order) + 1}`;
 }

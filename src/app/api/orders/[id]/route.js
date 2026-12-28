@@ -5,6 +5,7 @@ import { getSupabaseEdge } from '@/lib/supabase-edge';
 import { buildOrderAudioHistory } from '@/lib/audioHistory';
 import { origemDaVersao } from '@/lib/origemVersao';
 import { requireAdmin } from '@/lib/auth';
+import { temAcessoVoz } from '@/lib/acessoVoz';
 import { assinaturaAudio } from '@/lib/assinaturaAudio';
 import { estaGravando, puxarResultadoDaGeracao } from '@/lib/puxarGeracao';
 import { podeTerMusicaPerdida, recuperarAoAbrir } from '@/lib/recuperarMusica';
@@ -203,6 +204,12 @@ export async function GET(req, { params }) {
 
     const [audioHistory, isAdmin] = await Promise.all([historicoPromise, adminPromise, vinculadoPromise]);
     order.audioHistory = audioHistory;
+
+    // A voz paga vale para as músicas da mesma compra (ver src/lib/acessoVoz.js).
+    if (await temAcessoVoz(order, order.relatedOrder, env)) {
+      order.vozLiberada = true;
+      if (order.relatedOrder) order.relatedOrder = { ...order.relatedOrder, vozLiberada: true };
+    }
 
     if (isAdmin) {
       order.audioHistory = audioHistory.map((v) => ({ ...v, origem: origemDaVersao(v, order, refeitas) }));
