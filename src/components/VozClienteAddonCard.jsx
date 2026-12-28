@@ -13,6 +13,9 @@ const MAX_PIX_ATTEMPTS = 3;
 const PIX_POLLING_MAX_ATTEMPTS = 150; // ~10min
 const MIN_AMOSTRA_SEGUNDOS = 30;
 
+// Mensagem pronta para o cliente; outros erros viram um aviso genérico.
+class AvisoVoz extends Error {}
+
 export default function VozClienteAddonCard({ orderId, order }) {
   const whatsappSuporte = useWhatsappSuporte();
   const [pixInfo, setPixInfo] = useState({ qrCode: '', paymentId: '' });
@@ -325,6 +328,12 @@ export default function VozClienteAddonCard({ orderId, order }) {
     }
   };
 
+  // A voz venceu com a página já aberta: troca o cartão para "Renovar minha voz".
+  const mostrarRenovacao = (voiceId) => {
+    setModalAberto(false);
+    setCustomVoiceData((v) => ({ customerName: order?.customerName || 'Cliente', ...(v || {}), voiceId, expirada: true }));
+  };
+
   // Dispara a regeração da música com a voz e faz polling até concluir
   const iniciarGeracaoComVoz = async (targetVoiceId, optionalRecordingId = null) => {
     if (!targetVoiceId) {
@@ -356,10 +365,15 @@ export default function VozClienteAddonCard({ orderId, order }) {
         })
       });
       const gData = await genRes.json();
+      if (gData.vozExpirada) {
+        mostrarRenovacao(targetVoiceId);
+        return;
+      }
+      if (!genRes.ok && [422, 424, 429].includes(genRes.status) && gData.error) throw new AvisoVoz(gData.error);
       if (!genRes.ok || !gData.taskId) {
         const errorMsg = gData.error || '';
         if (errorMsg.toLowerCase().includes('voice persona') || errorMsg.toLowerCase().includes('regenerate voice')) {
-          throw new Error('A Inteligência Artificial precisa que você regrave a sua amostra para ativar o timbre. Clique em "🔄 Gravar Novamente" e leia a frase indicada na tela.');
+          throw new AvisoVoz('A Inteligência Artificial precisa que você regrave a sua amostra para ativar o timbre. Clique em "🔄 Gravar Novamente" e leia a frase indicada na tela.');
         }
         throw new Error(errorMsg || 'Falha ao iniciar composição na IA.');
       }
@@ -379,6 +393,10 @@ export default function VozClienteAddonCard({ orderId, order }) {
             break;
           }
           if (poll.status === 'FAILED') {
+            if (/expired/i.test(poll.failMsg || '')) {
+              mostrarRenovacao(targetVoiceId);
+              return;
+            }
             throw new Error('A IA não conseguiu concluir esta geração. Tente novamente.');
           }
         }
@@ -398,12 +416,12 @@ export default function VozClienteAddonCard({ orderId, order }) {
         }
       }
 
-      if (!musicaUrl) throw new Error('A música ainda está em processamento. Aguarde e consulte novamente; ela ainda não foi concluída.');
+      if (!musicaUrl) throw new AvisoVoz('A música com a sua voz ainda está sendo feita. Espere uns minutos e abra esta página de novo, sem gerar outra vez.');
       setMusicaGeradaUrl(musicaUrl);
       setEtapaGravacao(3);
     } catch (err) {
       console.warn('[voz] falha ao gerar música:', err?.message);
-      setErroVoz('Não foi possível gerar a música com a sua voz agora. Tente novamente em instantes.');
+      setErroVoz(err instanceof AvisoVoz ? err.message : 'Não foi possível gerar a música com a sua voz agora. Tente novamente em instantes.');
     } finally {
       setProcessandoVoz(false);
       setStatusMsg('');
@@ -656,6 +674,14 @@ export default function VozClienteAddonCard({ orderId, order }) {
                     style={{ width: '100%', maxWidth: '340px', display: 'block', margin: '0 auto', background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#fff', border: 'none', padding: '14px 20px', borderRadius: '12px', fontWeight: '800', fontSize: '0.95rem', cursor: renovandoVoz ? 'not-allowed' : 'pointer' }}
                   >
                     {renovandoVoz ? '⏳ Preparando...' : '🎙️ Renovar minha voz'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setErroVoz(''); setEtapaGravacao(1); setModalAberto(true); }}
+                    disabled={renovandoVoz}
+                    style={{ display: 'block', margin: '10px auto 0', minHeight: '44px', background: 'transparent', border: 'none', color: '#92400e', textDecoration: 'underline', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer' }}
+                  >
+                    Não deu certo? Gravar a voz do zero
                   </button>
                 </div>
               ) : customVoiceData ? (

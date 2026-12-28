@@ -803,7 +803,16 @@ export default function CreationSteps({
         )}
 
         {/* Voz Clonada Reconhecida */}
-        {recognizedVoice && (
+        {recognizedVoice?.expirada && (
+          <div role="status" style={{ marginTop: '12px', marginBottom: '12px', padding: '14px', borderRadius: '16px', backgroundColor: '#fffbeb', border: '1.5px solid #f59e0b' }}>
+            <span style={{ fontWeight: 800, color: '#92400e', fontSize: '0.92rem' }}>A sua voz salva precisa ser renovada</span>
+            <p style={{ margin: '4px 0 0', fontSize: '0.84rem', lineHeight: 1.45, color: '#451a03' }}>
+              Pode continuar: a música sai com a voz {data.voiceType === 'dueto' ? 'em dueto' : data.voiceType || 'que você escolheu'}. Se quiser ela também com a sua voz, abra
+              {' '}<strong>Minha voz</strong> na página do pedido e leia uma frase curta, de uns 20 segundos.
+            </p>
+          </div>
+        )}
+        {recognizedVoice && !recognizedVoice.expirada && (
           <div style={{
             marginTop: '12px',
             marginBottom: '12px',
@@ -823,9 +832,10 @@ export default function CreationSteps({
                 type="button"
                 onClick={() => {
                   if (data.voiceType === 'minha_voz') {
-                    updateField('voiceType', 'masculina');
+                    updateField('voiceType', data.vozEscolhida || 'masculina');
                     updateField('customVoiceId', null);
                   } else {
+                    updateField('vozEscolhida', data.voiceType);
                     updateField('voiceType', 'minha_voz');
                     updateField('customVoiceId', recognizedVoice.voiceId);
                   }
