@@ -3,7 +3,7 @@
 import { getSupabaseEdge } from './supabase-edge';
 import { getConsolidatedAdsSpend } from './adsSpend';
 import { calcularRitmoDeAgregados } from './ritmoVendas';
-import { obterMetricasDias, linhasParaRitmo, somarDias } from './metricasDiarias';
+import { inicioDiaUtc, linhasParaRitmo, somarDias } from './metricasDiarias';
 import { DESLOCAMENTO_SP_MS, diaSp, paraRelogioSp } from './relogioSp';
 import { calcularVendas } from './vendasPeriodo';
 import { custosDeHoje } from './custosDoDia';
@@ -69,6 +69,39 @@ export async function gastoAnunciosComManual(env, supabase, since, until) {
   return spendData;
 }
 
+const COLUNAS_LINHA = 'dia,vendas,gasto_kie,gasto_whatsapp,receita_hora,criados_hora,pagos_hora,tem_receita,tem_coorte,calculado_em';
+const ANUNCIOS_TIMEOUT_MS = 30000;
+
+/**
+ * Linhas guardadas dos dias pedidos, SEM recalcular nenhuma. Recontar um dia percorre todos os pedidos
+ * dele e passa de 1 min: toda madrugada, quando o dia fechava, o widget tentava recontá-lo e ficava em
+ * "Sem conexão" no dia anterior (28/12/2026). Quem reconta é o Dashboard; aqui a receita por hora vem
+ * da função vendas_por_hora, que soma os pagamentos em milissegundos.
+ */
+async function linhasGuardadas(supabase, dias, hoje) {
+  const linhas = {};
+  try {
+    const { data, error } = await supabase.from('metricas_diarias').select(COLUNAS_LINHA).in('dia', dias);
+    if (error) throw new Error(error.message);
+    for (const l of data || []) linhas[String(l.dia).slice(0, 10)] = { ...l, dia: String(l.dia).slice(0, 10) };
+  } catch (e) {
+    console.warn('[resumoDia] metricas_diarias indisponível:', e?.message);
+  }
+  if (typeof supabase.rpc === 'function') {
+    await Promise.all(dias.filter((d) => d !== hoje).map(async (d) => {
+      try {
+        const { data, error } = await supabase.rpc('vendas_por_hora', { p_de: inicioDiaUtc(d), p_ate: inicioDiaUtc(somarDias(d, 1)) }, { timeout: 10000 });
+        if (error || !Array.isArray(data) || data.length !== 24) return;
+        const receita = data.map(Number);
+        linhas[d] = { ...(linhas[d] || { dia: d }), receita_hora: receita, tem_receita: receita.some((v) => v > 0) };
+      } catch (e) {
+        console.warn('[resumoDia] vendas_por_hora indisponível:', e?.message);
+      }
+    }));
+  }
+  return linhas;
+}
+
 /**
  * Resumo do dia com as MESMAS contas do Dashboard, lendo a tabela metricas_diarias:
  *  - faturamento, vendas, Kie e WhatsApp: linha de hoje (card "Faturamento e Lucro por Plataforma");
@@ -89,21 +122,17 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
   // parado no último cálculo que deu certo (30/11/2026: "às 09:48" à noite). A tabela continua
   // servindo para os 7 dias anteriores (dias fechados) e para os custos de Kie/WhatsApp de hoje.
   const [linhas, ads, aoVivo] = await Promise.all([
-    // Só os 7 dias anteriores (fechados): nunca recalcula hoje, que é a conta que estoura o tempo.
-    obterMetricasDias(supabase, dias.slice(1), dia, agora),
-    gastoAnunciosComManual(env, supabase, dia, dia).catch((e) => { console.warn('[resumoDia] Anúncios indisponíveis:', e?.message); return null; }),
+    linhasGuardadas(supabase, dias, dia),
+    Promise.race([
+      gastoAnunciosComManual(env, supabase, dia, dia),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), ANUNCIOS_TIMEOUT_MS)),
+    ]).catch((e) => { console.warn('[resumoDia] Anúncios indisponíveis:', e?.message); return null; }),
     calcularVendas(supabase, agora, { maxDiasFechados: 0 }), // o widget só usa hoje
   ]);
   // Custos de Kie/WhatsApp de hoje: última linha guardada, sem recalcular; se for velha ou não
   // existir, estima pela média dos dias anteriores (custosDoDia.js), igual ao painel "Hoje".
-  let guardadaHoje = {};
-  try {
-    const { data } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp,calculado_em').eq('dia', dia).limit(1);
-    guardadaHoje = data?.[0] || {};
-  } catch (e) {
-    console.warn('[resumoDia] Custos de hoje indisponíveis:', e?.message);
-  }
-  const custos = custosDeHoje(guardadaHoje, Object.values(linhas).filter((l) => l.dia !== dia), aoVivo.hoje.vendas, agora) || {};
+  const { [dia]: guardadaHoje, ...anteriores } = linhas;
+  const custos = custosDeHoje(guardadaHoje, Object.values(anteriores), aoVivo.hoje.vendas, agora) || {};
   const hoje = { ...custos, faturamento: aoVivo.hoje.faturamento, vendas: aoVivo.hoje.vendas };
 
   const metaBase = Number(ads?.meta?.byDate?.[dia]) || 0;
@@ -114,7 +143,7 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
   const faturamento = r2(hoje.faturamento);
   const lucro = r2(faturamento - anuncios - kie - whatsapp);
 
-  const pace = calcularRitmoDeAgregados(linhasParaRitmo(linhas), {
+  const pace = calcularRitmoDeAgregados(linhasParaRitmo(anteriores), {
     daysLimit: 7,
     referenceDate: new Date(agora.getTime() - DESLOCAMENTO_SP_MS),
   });
