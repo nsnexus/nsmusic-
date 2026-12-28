@@ -1,3 +1,4 @@
+import { prepararVozes } from './dueto.js';
 // https://docs.kie.ai/suno-api/suno-voice-generate
 // The validation task is the reusable Voice ID; create-voice only acknowledges submission.
 export function readKieJob(payload = {}) {
@@ -71,7 +72,7 @@ export function buildVoiceSongPayload({ voiceId, prompt, generoVoz = null, style
   return {
     model: 'ai-music-api/generate', callBackUrl,
     input: {
-      custom_mode: true, instrumental: false, model: 'V6', lyrics: prompt, style: tagsParaVozClonada(style),
+      custom_mode: true, instrumental: false, model: 'V6', lyrics: prepararVozes({ prompt, tags: style, vozClonada: true }).prompt, style: tagsParaVozClonada(style),
       negative_tags: NEGATIVE_TAGS_VOZ_CLONADA,
       title: String(title).substring(0, 80), persona_id: voiceId, persona_model: 'voice_persona',
       audio_weight: fid.audioWeight, style_weight: fid.styleWeight, weirdness_constraint: fid.weirdness,

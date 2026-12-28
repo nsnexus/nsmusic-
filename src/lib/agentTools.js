@@ -1,3 +1,4 @@
+import { vozesDaLetra } from './dueto.js';
 import { pagoNoLugar } from './pagoNoLugar.js';
 import { comGeracaoRegistrada } from './origemVersao.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
@@ -215,8 +216,9 @@ export function montarLinksDaMusica(pedido) {
  * CONTA: "Taisa" → "Taísa" muda a pronúncia, e já foi descartado como "nada mudou" (24/12/2026).
  */
 export function letraComparavel(letra) {
-  return String(letra || '')
-    .replace(/\[[^\]]*\]/g, ' ')
+  // Trocar só quem canta cada parte do dueto também é mudança.
+  const vozes = vozesDaLetra(letra).join(' ');
+  return `${String(letra || '').replace(/\[[^\]]*\]/g, ' ')} ${vozes}`
     .toLowerCase()
     .normalize('NFC')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -237,6 +239,7 @@ Primeiro entenda o que ele quer e depois reescreva a letra aplicando o pedido. E
 Regras:
 - O pedido TEM que aparecer na letra nova. Devolver a mesma letra é proibido.
 - Mantenha a estrutura de marcações ([Verso], [Refrão], etc.) e o português do Brasil.
+- Dueto: marcas como [Verso 1 - Voz Feminina], [Verso 2 - Voz Masculina] e [Refrão - Juntos] dizem quem canta. Mantenha. Se o pedido for sobre quem canta cada parte, ajuste ou crie essas marcas em todas as seções (só essas três vozes, sempre no colchete, nunca entre parênteses) e acerte a concordância.
 - Mude o que o pedido exige; preserve o resto, inclusive os detalhes reais da história.
 - O que o cliente contou no pedido pode entrar na letra; fora isso, não invente fatos sobre as pessoas.
 - Pronúncia ("fala o nome errado", "é Taísa, com acento no i"): a voz canta o que está ESCRITO. Reescreva o nome do jeito que soa, com o acento na sílaba forte (Taisa → Taísa), em TODAS as vezes que ele aparece, e não mude mais nada.

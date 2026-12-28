@@ -4,6 +4,7 @@ import { lerConfigSite } from './configSite.js';
 import { runGeminiWithFailover, runJsonCompletion } from './gemini.js';
 import { sendWApiTextMessage, sendWApiPresence, resolveDeliveryUrl, resolveCriarUrl, cleanWhatsAppId } from './whatsapp.js';
 import { requestSunoGeneration } from './suno.js';
+import { ehDueto, regrasDoDueto, ESTRUTURA_DUETO } from './dueto.js';
 import { generateUniqueOrderNumber } from './orderNumber.js';
 import { buildSunoPayload } from './sunoPayload.js';
 import { tentarAtenderSuporte } from './agentSuporte.js';
@@ -481,12 +482,12 @@ Componha uma letra de música personalizada, profundamente tocante, autêntica e
 Use as informações reais fornecidas pelo cliente abaixo para criar versos ricos em detalhes reais, evitando clichês.
 
 Estrutura da Letra (utilize exatamente estes cabeçalhos em colchetes):
-[Verso 1]
+${ehDueto(voiceType) ? ESTRUTURA_DUETO : `[Verso 1]
 [Pré-Refrão]
 [Refrão]
 [Verso 2]
 [Ponte]
-[Refrão Final]
+[Refrão Final]`}
 
 Dados da Homenagem:
 - Homenageado(a): ${honoreeName || 'Pessoa Especial'}
@@ -499,7 +500,7 @@ Dados da Homenagem:
 
 Diretrizes Obrigatórias:
 1. RESPEITO ABSOLUTO AO VÍNCULO: Se a relação for familiar (ex: Mãe, Pai, Filho(a), Irmão/Irmã, etc.), o amor DEVE ser estritamente filial/familiar. É expressamente PROIBIDO usar termos de casal, conotação sensual, romântica ou insinuações de marido e mulher. Se for Mãe, a canção é cantada do ponto de vista de filho(a) com gratidão e carinho maternal, NUNCA amor de casal!
-2. RETORNE EXCLUSIVAMENTE O TEXTO DA LETRA DA MÚSICA, sem saudações ou comentários.`;
+${ehDueto(voiceType) ? `2. ${regrasDoDueto({ recipient: honoreeName || undefined, rel })}\n3` : '2'}. RETORNE EXCLUSIVAMENTE O TEXTO DA LETRA DA MÚSICA, sem saudações ou comentários.`;
 
     let generatedLyrics = '';
     try {

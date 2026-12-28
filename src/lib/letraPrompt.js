@@ -2,6 +2,8 @@
 // chat de suporte escrever a letra EXATAMENTE do mesmo jeito (25/11/2026). Texto do prompt copiado
 // sem alteração da rota.
 
+import { ehDueto, regrasDoDueto, ESTRUTURA_DUETO } from './dueto.js';
+
 export function montarPromptDaLetra({
   occasion, honoreeName, customerName, relationship, story, importantMoments,
   requiredNames, requiredPhrase, musicStyle, musicMood, voiceType,
@@ -47,7 +49,7 @@ Diretrizes Obrigatórias de Composição:
    - A letra é uma declaração cantada sob a perspectiva de ${sender} PARA ${recipient}.
    - Respeite rigorosamente a relação ("${rel}") na perspectiva vocal (ex: se for mãe, o cantor canta com sentimento de filho/filha).
    - ${sender} admira, celebra ou declara seu sentimento sincero por ${recipient}.
-   - Se a voz for Dueto: as vozes devem cantar em harmonia ou diálogo poético, mas NUNCA faça ${recipient} cantar elogiando ou exaltando a si mesmo(a). Por exemplo, se ${recipient} é advogada, a letra expressa o orgulho de quem dedica pela carreira dela, nunca o homenageado se gabando de si mesmo.
+   - ${ehDueto(voiceType) ? `${regrasDoDueto({ sender, recipient, rel })}\n   - ` : ''}Se a voz for Dueto: as vozes devem cantar em harmonia ou diálogo poético, mas NUNCA faça ${recipient} cantar elogiando ou exaltando a si mesmo(a). Por exemplo, se ${recipient} é advogada, a letra expressa o orgulho de quem dedica pela carreira dela, nunca o homenageado se gabando de si mesmo.
 
 3. INTEGRAÇÃO DA HISTÓRIA REAL:
    - Cada detalhe da História (${story}) deve ser o coração da letra.
@@ -67,12 +69,12 @@ Diretrizes Obrigatórias de Composição:
 7. RETORNE EXCLUSIVAMENTE O TEXTO DA LETRA DA MÚSICA. É ESTRITAMENTE PROIBIDO incluir saudações, explicações, observações ou comentários de cortesia no final ou início, pois o texto será enviado diretamente para o motor de gravação de áudio.
 
 Estrutura da Letra (utilize exatamente estes cabeçalhos em colchetes):
-[Verso 1]
+${ehDueto(voiceType) ? ESTRUTURA_DUETO : `[Verso 1]
 [Pré-Refrão]
 [Refrão]
 [Verso 2]
 [Ponte]
-[Refrão Final]`;
+[Refrão Final]`}`;
 
     return prompt;
 }

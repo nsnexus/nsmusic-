@@ -1,5 +1,6 @@
 import { runGeminiWithFailover } from '@/lib/gemini';
 import { NextResponse } from 'next/server';
+import { ehDueto, regrasDoDueto } from '@/lib/dueto';
 
 export const runtime = 'edge';
 
@@ -30,7 +31,9 @@ Comentário de ajuste do cliente:
 
 Regras estritas:
 1. Preserve o máximo da letra original que for possível, focando as alterações apenas nos trechos relacionados ao comentário do cliente.
-2. Mantenha os mesmos cabeçalhos de estrutura: [Verso 1], [Pré-Refrão], [Refrão], [Verso 2], [Ponte], [Refrão Final].
+2. Mantenha os mesmos cabeçalhos de estrutura: [Verso 1], [Pré-Refrão], [Refrão], [Verso 2], [Ponte], [Refrão Final].${ehDueto(formData?.voiceType) ? `
+   Esta música é um DUETO: cada cabeçalho diz quem canta. Mantenha as marcas da letra atual (se faltarem, coloque), a não ser que o cliente peça para trocar quem canta; aí troque a marca e acerte a concordância dos versos.
+   ${regrasDoDueto({ sender: formData?.customerName || undefined, recipient: formData?.honoreeName || undefined, rel })}` : ''}
 3. Não cite artistas ou copie letras de terceiros.
 4. Mantenha o estilo e tom geral da música.
 5. RESPEITO AO VÍNCULO ("${rel}"): Se a relação for familiar (ex: Mãe, Pai, Filho(a), Irmão/Irmã, etc.), é EXPRESSAMENTE PROIBIDO incluir conotações românticas, termos de casal ou insinuações de marido e mulher. O amor deve ser estritamente filial/familiar.

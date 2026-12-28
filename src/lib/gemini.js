@@ -296,7 +296,7 @@ function sanitizeLyrics(rawLyrics) {
   }
 
   // Remove qualquer nota explicativa no final (ex: "Essa versão...", "Nota:", "As alterações...")
-  const lastSectionRegex = /(\[Refrão Final\]|\[Refrao Final\]|\[Refrão\]|\[Refrao\]|\[Outro\]|\[Final\])/i;
+  const lastSectionRegex = /(\[(?:Refrão Final|Refrao Final|Refrão|Refrao|Outro|Final)(?:\s*-[^\]]*)?\])/i;
   const matches = [...cleaned.matchAll(new RegExp(lastSectionRegex, 'gi'))];
   if (matches.length > 0) {
     const lastMatch = matches[matches.length - 1];
