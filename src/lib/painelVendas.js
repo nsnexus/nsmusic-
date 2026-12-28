@@ -11,6 +11,7 @@ import { calcularVendas } from './vendasPeriodo';
 import { gastoAnunciosComManual } from './resumoDia';
 import { diaSp } from './relogioSp';
 import { ptaxPorDia, custoKiePorGeracao, KIE_VALOR_GUARDADO } from './dolarCartao';
+import { custosDeHoje } from './custosDoDia';
 import { buscarAjustesPorDia, somarAjustesNoPainel } from './ajustesVendidos';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -33,18 +34,23 @@ async function anunciosPorDia(env, supabase, since, until) {
  * Kie e WhatsApp de cada dia, já guardados em metricas_diarias pelo Dashboard. Não recalcula: contar
  * hoje aqui estoura o tempo com o movimento alto. Dia com venda e Kie zerada ainda não foi contado.
  */
-async function custosPorDia(supabase, dias) {
+async function custosPorDia(supabase, vendas, agora) {
   const porDia = new Map();
+  const hoje = vendas.hoje.dia;
+  const vendasDe = new Map([vendas.ontem, ...vendas.mes.dias, vendas.hoje].filter((d) => d?.dia).map((d) => [d.dia, d.vendas]));
   try {
-    const { data, error } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp').in('dia', dias.map((d) => d.dia));
+    const { data, error } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp,calculado_em').in('dia', [...vendasDe.keys()]);
     if (error) throw new Error(error.message);
-    const contados = (data || []).filter((l) => Number(l.gasto_kie) > 0);
+    const linhas = (data || []).map((l) => ({ ...l, dia: String(l.dia).slice(0, 10), vendas: vendasDe.get(String(l.dia).slice(0, 10)) }));
+    const contados = linhas.filter((l) => l.dia !== hoje && Number(l.gasto_kie) > 0);
+    const deHoje = custosDeHoje(linhas.find((l) => l.dia === hoje), contados, vendas.hoje.vendas, agora);
+    if (deHoje) contados.push({ dia: hoje, ...deHoje });
     if (!contados.length) return porDia;
     const datas = contados.map((l) => String(l.dia).slice(0, 10)).sort();
     const ptax = await ptaxPorDia(datas[0], datas.at(-1));
     for (const l of contados) {
       const dia = String(l.dia).slice(0, 10);
-      porDia.set(dia, { kie: r2((l.gasto_kie / KIE_VALOR_GUARDADO) * custoKiePorGeracao(ptax(dia))), whatsapp: r2(l.gasto_whatsapp) });
+      porDia.set(dia, { kie: r2((l.gasto_kie / KIE_VALOR_GUARDADO) * custoKiePorGeracao(ptax(dia))), whatsapp: r2(l.gasto_whatsapp), ...(l.estimado ? { estimado: true } : {}) });
     }
   } catch (e) {
     console.warn('[painelVendas] Custos de Kie/WhatsApp indisponíveis:', e?.message);
@@ -116,7 +122,7 @@ export async function montarPainel(env, supabase, agora = new Date(), opcoes = {
       }
     }
   }
-  return { ...vendas, ...comLucro(vendas, anuncios, await custosPorDia(supabase, vendas.mes.dias)) };
+  return { ...vendas, ...comLucro(vendas, anuncios, await custosPorDia(supabase, vendas, agora)) };
 }
 
 /** Guarda o painel e grava hoje/ontem na metricas_diarias. Falha de gravação não derruba nada. */

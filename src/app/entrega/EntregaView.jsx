@@ -614,7 +614,7 @@ function EntregaContent() {
       valor: getPriceForSku('combo_voz') || 24.90,
       destaque: 'EXCLUSIVO IA',
       destaqueClass: 'badge-exclusivo',
-      desc: 'Suas 4 músicas cantadas no timbre da sua própria voz através de clonagem vocal por IA.',
+      desc: 'Suas 4 músicas cantadas no timbre da sua própria voz através de clonagem vocal por IA. Leva junto a retrospectiva, o vídeo e a carta.',
     },
   ];
 
@@ -643,7 +643,7 @@ function EntregaContent() {
     combo: 'para liberar as 2 músicas completas e o Vídeo Homenagem com as suas fotos!',
     combo_carta: 'para liberar as 2 músicas completas e a Carta Virtual!',
     combo_retrospectiva: 'para liberar as 2 músicas completas e a Retrospectiva!',
-    combo_voz: 'para liberar as 2 músicas completas e clonar o seu timbre de voz personalizado!',
+    combo_voz: 'para liberar as 2 músicas completas e clonar o seu timbre de voz, com retrospectiva, vídeo e carta!',
   };
   const descricaoDoPacoteAtual = DESCRICOES_DE_PACOTE[skuDoPacoteAtual] || DESCRICOES_DE_PACOTE.audio_only;
 

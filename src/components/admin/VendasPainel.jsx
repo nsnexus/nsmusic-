@@ -95,11 +95,14 @@ export default function VendasPainel() {
           <Numero rotulo="Ticket médio" valor={brl(hoje.ticketMedio)} />
           {hoje.ajustes ? <Numero rotulo="Ajustes pagos" valor={ajustesTexto(hoje.ajustes)} /> : null}
           {anuncios ? <Numero rotulo="Anúncios" valor={brl(anuncios.hoje)} /> : null}
-          {custos?.hoje ? <Numero rotulo="Kie" valor={brl(custos.hoje.kie)} /> : null}
+          {custos?.hoje ? <Numero rotulo={custos.hoje.estimado ? 'Kie (estimado)' : 'Kie'} valor={brl(custos.hoje.kie)} /> : null}
           {custos?.hoje ? <Numero rotulo="WhatsApp (estimado)" valor={brl(custos.hoje.whatsapp)} /> : null}
-          {anuncios ? <Numero rotulo={custos?.hoje ? rotuloLucro : 'Lucro (vendas − anúncios)'} valor={brl(anuncios.lucroHoje)} cor={lucroCor(anuncios.lucroHoje)} /> : null}
+          {anuncios ? <Numero rotulo={custos?.hoje ? 'Lucro líquido' : 'Lucro (ainda sem Kie e WhatsApp)'} valor={brl(anuncios.lucroHoje)} cor={lucroCor(anuncios.lucroHoje)} /> : null}
         </div>
         <p style={s.nota}>
+          {custos?.hoje ? 'Lucro líquido = faturamento − anúncios − Kie − WhatsApp. ' : ''}
+          {custos?.hoje?.estimado ? 'Kie estimada pela média dos últimos dias, até a conta exata ficar pronta. ' : ''}
+          {hoje.ajustes?.qtd ? 'O faturamento daqui inclui os ajustes pagos; o card por plataforma, não. ' : ''}
           Ontem: {brl(ontem.faturamento)} em {ontem.vendas} vendas.
           {!anuncios ? ' Gasto com anúncios indisponível agora.' : (anuncios.desatualizado && anuncios.atualizadoEm ? ` Anúncios da última leitura (${hora(anuncios.atualizadoEm)}).` : '')}
         </p>

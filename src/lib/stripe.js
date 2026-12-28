@@ -76,6 +76,7 @@ export async function createStripeCheckoutSession(params, env = {}) {
     combo_carta: '4 Músicas + 2 Cartas Virtuais - NS Music',
     combo_retrospectiva: '4 Músicas + 2 Retrospectivas - NS Music',
     combo: '4 Músicas + 2 Vídeos - NS Music',
+    combo_voz: '4 Músicas + Minha Voz + Retrospectiva, Vídeo e Carta - NS Music',
     video_addon: 'Vídeo Homenagem (Slideshow) - NS Music',
     carta_addon: 'Carta Emocionante Narrada - NS Music',
     playback_addon: 'Playback Instrumental - NS Music',

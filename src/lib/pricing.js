@@ -75,16 +75,19 @@ export function getPriceForSku(sku) {
 // Um SKU "inclui vídeo" quando concede acesso ao add-on de vídeo (ver A-13 no AUDIT_REPORT.md —
 // antes disso era decidido por uma heurística de valor, frágil a qualquer cobrança futura de 6.90).
 export function skuGrantsVideoAccess(sku) {
-  return sku === 'combo' || sku === 'combo_retrospectiva' || sku === 'combo_familia' || sku === 'video_addon' || sku === 'recovery_combo_24h' || sku === 'recovery_combo_48h';
+  return sku === 'combo' || sku === 'combo_retrospectiva' || sku === 'combo_familia' || sku === 'combo_voz' || sku === 'video_addon' || sku === 'recovery_combo_24h' || sku === 'recovery_combo_48h';
 }
 
+// O pacote Minha Voz (combo_voz) leva junto tudo dos pacotes mais baratos: retrospectiva, vídeo e
+// carta (decisão do dono, 27/12/2026). A voz avulsa (custom_voice_addon) libera só a voz.
+//
 // Mesma ideia de skuGrantsVideoAccess, para os combos música+carta e música+retrospectiva.
 export function skuGrantsCartaAccess(sku) {
-  return sku === 'combo_carta' || sku === 'combo' || sku === 'combo_retrospectiva' || sku === 'combo_familia';
+  return sku === 'combo_carta' || sku === 'combo' || sku === 'combo_retrospectiva' || sku === 'combo_familia' || sku === 'combo_voz';
 }
 
 export function skuGrantsRetrospectivaAccess(sku) {
-  return sku === 'combo_retrospectiva' || sku === 'combo_familia';
+  return sku === 'combo_retrospectiva' || sku === 'combo_familia' || sku === 'combo_voz';
 }
 
 export function skuGrantsKaraokeAccess(sku) {
