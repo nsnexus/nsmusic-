@@ -7,7 +7,7 @@ Kie − WhatsApp) com a margem sobre o faturamento (lucro ÷ faturamento, ex.: f
 
 ## ROAS
 
-Embaixo do faturamento: faturamento ÷ anúncios de hoje, a mesma conta do painel. Vermelho abaixo de 1x.
+Ao lado do título Faturamento: faturamento ÷ anúncios de hoje, a mesma conta do painel. Vermelho abaixo de 1x.
 
 ## Músicas de hoje
 

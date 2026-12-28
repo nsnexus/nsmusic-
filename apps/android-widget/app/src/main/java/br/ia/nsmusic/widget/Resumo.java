@@ -77,12 +77,17 @@ final class Resumo {
         if (b.json != null) prefs(c).edit().putString("funil", b.json.toString()).apply();
     }
 
+    /** Dia de Brasília, AAAA-MM-DD. */
+    static String hoje() {
+        SimpleDateFormat dia = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        dia.setTimeZone(TimeZone.getTimeZone("America/Sao_Paulo"));
+        return dia.format(new Date());
+    }
+
     static JSONObject funil(Context c) {
         try {
             JSONObject f = new JSONObject(prefs(c).getString("funil", "{}"));
-            SimpleDateFormat dia = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-            dia.setTimeZone(TimeZone.getTimeZone("America/Sao_Paulo"));
-            return dia.format(new Date()).equals(f.optString("dia")) ? f : null;
+            return hoje().equals(f.optString("dia")) ? f : null;
         } catch (Exception e) {
             return null;
         }
