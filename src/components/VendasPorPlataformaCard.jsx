@@ -4,12 +4,13 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePedidosDoMes } from '@/lib/usePedidosDoMes';
 import { calcularMetricasPorPlataforma } from '@/lib/trafficSource';
 import { somarPlataformas } from '@/lib/dashboardAgregados';
+import { totaisDoPainel, plataformasNaEscala } from '@/lib/referenciaPainel';
 import { useAdsSpend } from '@/lib/useAdsSpend';
 import TikTokAdsDailyModal from '@/components/admin/TikTokAdsDailyModal';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 
 function formatMoney(val) {
-  return `R$ ${Number(val || 0).toFixed(2).replace('.', ',')}`;
+  return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 const NOMES_MESES = [
@@ -22,7 +23,7 @@ function mesAtualPadrao() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosProp = null, loading: loadingProp = null, resumo = null, dataSelecionada, onVerMes }) {
+export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosProp = null, loading: loadingProp = null, resumo = null, dataSelecionada, onVerMes, painel = null, onGastoAlterado }) {
   const mesAtivo = monthValue || mesAtualPadrao();
 
   const [ano, mesNum] = useMemo(() => {
@@ -87,6 +88,12 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
   const loading = loadingProp !== null ? loadingProp : loadingHook;
   const { adsSpend, loadingAds, saveManualSpend, refetch: recarregarGastos } = useAdsSpend(mesAtivo, dataSelecionada);
 
+  // Totais oficiais do período: os mesmos do quadro "Hoje / Mês até agora" (ver referenciaPainel.js).
+  const ref = useMemo(() => totaisDoPainel(painel, {
+    mes: mesAtivo,
+    dia: diaSelecionado && diaSelecionado !== 'todos' ? `${mesAtivo}-${String(diaSelecionado).padStart(2, '0')}` : null,
+  }), [painel, mesAtivo, diaSelecionado]);
+
   const { plataformas, totais } = useMemo(() => {
     // Resumo pronto do servidor (metricas_diarias): um dia = as métricas guardadas daquele dia;
     // o mês = a soma dos dias. Sem resumo, a conta de sempre a partir dos pedidos.
@@ -94,10 +101,11 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
       const dias = diaSelecionado && diaSelecionado !== 'todos'
         ? [resumo.plataformasPorDia[Number(diaSelecionado)] || []]
         : Object.values(resumo.plataformasPorDia);
-      return somarPlataformas(dias);
+      const somado = somarPlataformas(dias);
+      return ref ? somarPlataformas([plataformasNaEscala(somado.plataformas, ref)]) : somado;
     }
     return calcularMetricasPorPlataforma(pedidos, diaSelecionado, mesAtivo);
-  }, [pedidos, resumo, diaSelecionado, mesAtivo]);
+  }, [pedidos, resumo, diaSelecionado, mesAtivo, ref]);
 
   const dataFiltroStr = useMemo(() => {
     if (!diaSelecionado) return null;
@@ -165,6 +173,8 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
     const res = await saveManualSpend({ channel, date: dataAlvo, spend: valorNum });
     if (!res?.ok) {
       alert('Erro ao salvar gasto: ' + (res?.error || 'Tente novamente.'));
+    } else {
+      onGastoAlterado?.();
     }
   };
 
@@ -224,6 +234,20 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
 
   // Totais consolidados
   const totaisConsolidados = useMemo(() => {
+    if (ref) {
+      return {
+        ...totais,
+        faturamento: ref.faturamento,
+        gastoAds: ref.anuncios,
+        gastoTotal: ref.anuncios,
+        gastoKie: ref.kie,
+        gastoWhatsApp: ref.whatsapp,
+        gastoGeralTotal: Math.round((ref.anuncios + ref.kie + ref.whatsapp) * 100) / 100,
+        lucroTotal: ref.lucro,
+        roasGeral: ref.anuncios > 0 ? Math.round((ref.faturamento / ref.anuncios) * 100) / 100 : null,
+        cpaGeral: ref.vendas > 0 && ref.anuncios > 0 ? Math.round((ref.anuncios / ref.vendas) * 100) / 100 : null,
+      };
+    }
     const metaImpostoTotal = Math.round(metaTaxableSpend * 0.138 * 100) / 100;
     const metaTotalComImposto = Math.round((metaSpend + metaImpostoTotal) * 100) / 100;
     const gastoAdsTotal = Math.round((metaTotalComImposto + tiktokSpend + googleSpend) * 100) / 100;
@@ -247,7 +271,7 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
       roasGeral,
       cpaGeral,
     };
-  }, [totais, metaSpend, tiktokSpend, googleSpend]);
+  }, [totais, metaSpend, tiktokSpend, googleSpend, ref]);
 
   // Filtra as principais plataformas com atividade ou configuradas para exibição em destaque
   const principaisCards = useMemo(() => {
@@ -290,7 +314,9 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
             )}
           </div>
           <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '6px 0 0 0' }}>
-            Desempenho comparativo de vendas, custos de anúncios (Meta e TikTok), ROAS e lucro líquido por canal.
+            {ref
+              ? 'Os totais são os mesmos do quadro lá em cima. A parte de cada canal é aproximada, pela proporção das vendas já identificadas.'
+              : 'Desempenho comparativo de vendas, custos de anúncios (Meta e TikTok), ROAS e lucro líquido por canal.'}
           </p>
         </div>
 
@@ -997,7 +1023,7 @@ export default function VendasPorPlataformaCard({ monthValue, pedidos: pedidosPr
         isOpen={modalTikTokAberto}
         onClose={() => setModalTikTokAberto(false)}
         mesAtivo={mesAtivo}
-        onSalvo={() => recarregarGastos()}
+        onSalvo={() => { recarregarGastos(); onGastoAlterado?.(); }}
         diaFoco={diaSelecionado}
       />
     </div>
