@@ -89,6 +89,26 @@ describe('POST /api/video/render', () => {
     expect(res.status).toBe(403);
   });
 
+  it('usa a versão da música que o cliente escolheu', async () => {
+    mockEnv.VPS_VIDEO_URL = 'https://vps.example.com';
+    const [v1, v2] = ['https://media.example.com/v1.mp3', 'https://media.example.com/v2.mp3'];
+    const enviado = async (selectedVideoTrack, audioFiles) => {
+      mockOrders['ord-2v'] = { id: 'ord-2v', hasVideoAccess: true, audioUrl: v1, audioFiles };
+      const chamada = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 202 }));
+      const res = await POST(new Request('http://localhost/api/video/render', {
+        method: 'POST',
+        body: JSON.stringify({ orderId: 'ord-2v', imageUrls: ['https://media.example.com/1.jpg'], selectedVideoTrack }),
+      }));
+      expect(res.status).toBe(202);
+      const { audioUrl } = JSON.parse(chamada.mock.calls.at(-1)[1].body);
+      chamada.mockRestore();
+      return audioUrl;
+    };
+    expect(await enviado('v2', [v1, v2])).toBe(v2);
+    expect(await enviado('v1', [v1, v2])).toBe(v1);
+    expect(await enviado('v2', [v1])).toBe(v1);
+  });
+
   it('chama a VPS e retorna 202 quando pedido é válido e pago', async () => {
     mockEnv.VPS_VIDEO_URL = 'https://vps.example.com';
     mockEnv.VPS_VIDEO_SECRET = 'secret-123';
