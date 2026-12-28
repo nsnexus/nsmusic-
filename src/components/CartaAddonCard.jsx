@@ -1,5 +1,6 @@
 'use client';
 
+import { giftTrackUrl } from '@/lib/giftShare';
 import { useState, useEffect } from 'react';
 import { requestPixCharge } from '@/lib/pixCheckout';
 import { cartaTemaId, CARTA_TEMA_SLOTS } from '@/lib/cartaModelo';
@@ -44,9 +45,9 @@ export default function CartaAddonCard({ orderId, order, onUnlocked, onCartaCria
 
   useEffect(() => {
     if (order?.cartaMusicaUrl) setMusicaEscolhida(order.cartaMusicaUrl);
-    else if (faixasUnicas[0]) setMusicaEscolhida(faixasUnicas[0]);
+    else if (faixasUnicas[0]) setMusicaEscolhida(giftTrackUrl(order) || faixasUnicas[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order?.cartaMusicaUrl, faixasUnicas[0]]);
+  }, [order?.cartaMusicaUrl, order?.homenagemMusicaUrl, faixasUnicas[0]]);
 
   const handleEscolherMusica = async (url) => {
     if (salvandoMusica) return;

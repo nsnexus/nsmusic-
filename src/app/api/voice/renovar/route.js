@@ -29,7 +29,10 @@ export async function POST(req) {
     const { getOrder, updateOrder } = await import('@/lib/supabaseDb');
     const order = await getOrder(orderId, env);
     if (!order) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 });
-    const pago = order.hasCustomVoiceAccess || order.customVoiceAddonPaid || order.extras?.hasCustomVoiceAccess || order.extras?.customVoiceAddonPaid;
+    const { temAcessoVoz, temVozPropria } = await import('@/lib/acessoVoz');
+    const vinculadoId = order.parentOrderId || order.secondGenerationOrderId || order.segundaGeracaoOrderId;
+    const vinculado = vinculadoId && !temVozPropria(order) ? await getOrder(vinculadoId, env).catch(() => null) : null;
+    const pago = await temAcessoVoz(order, vinculado, env);
     if (!pago) return NextResponse.json({ error: 'A música com a sua voz ainda não foi liberada neste pedido.' }, { status: 403 });
 
     const { findCustomerVoice } = await import('@/lib/customerVoices');

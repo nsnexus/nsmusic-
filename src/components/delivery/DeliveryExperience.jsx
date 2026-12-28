@@ -278,6 +278,7 @@ export default function DeliveryExperience({
       key: 'voz',
       label: 'Minha voz',
       owned: Boolean(
+        currentOrderForBonuses?.vozLiberada ||
         currentOrderForBonuses?.hasCustomVoiceAccess ||
         currentOrderForBonuses?.customVoiceAddonPaid ||
         (!isSecondTab && order?.hasCustomVoiceAccess)

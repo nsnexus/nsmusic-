@@ -125,7 +125,7 @@ export default function VozClienteAddonCard({ orderId, order }) {
     };
   }, []);
 
-  const hasAccess = unlocked || order?.hasCustomVoiceAccess || order?.customVoiceAddonPaid || order?.extras?.customVoiceAddonPaid || order?.extras?.hasCustomVoiceAccess;
+  const hasAccess = unlocked || order?.vozLiberada || order?.hasCustomVoiceAccess || order?.customVoiceAddonPaid || order?.extras?.customVoiceAddonPaid || order?.extras?.hasCustomVoiceAccess;
   const customerPhone = order?.customerPhone || order?.customer_phone || '';
 
   // Voz expirada na IA: pede o link de renovação (ler uma frase nova) e abre a página de gravação.

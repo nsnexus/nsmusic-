@@ -1,5 +1,6 @@
 'use client';
 
+import { giftTrackUrl } from '@/lib/giftShare';
 import CartaPdfBotoes from '@/components/delivery/CartaPdfBotoes';
 import { Suspense, useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -74,7 +75,7 @@ export function CartaView({ orderId: propOrderId }) {
   const texto = order.cartaTexto || '';
 
   // Faixa escolhida no editor (ver CartaAddonCard) — sem escolha salva, cai na faixa 0.
-  const audioSrc = buildAudioProxySrc(order.cartaMusicaUrl || order.audioFiles?.[0] || order.audioUrl || '');
+  const audioSrc = buildAudioProxySrc(order.cartaMusicaUrl || giftTrackUrl(order));
 
   // Um único toque abre o envelope E já dispara a música — navegador de celular exige gesto do
   // usuário pra tocar áudio, então isso é o mais perto de "abre e já toca sozinho" que dá pra

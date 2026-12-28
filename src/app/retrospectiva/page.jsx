@@ -1,5 +1,6 @@
 'use client';
 
+import { giftTrackUrl } from '@/lib/giftShare';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { buildAudioProxySrc } from '@/lib/audioProxy';
@@ -133,7 +134,7 @@ export function RetrospectivaView({ orderId: propOrderId }) {
   const fotosProprias = Array.isArray(retro.fotos) ? retro.fotos : [];
   const fotos = [...new Set([...fotosDoVideo, ...fotosProprias].filter(Boolean))];
   const momentos = ordenarMomentos(retro.momentos);
-  const audioSrc = buildAudioProxySrc(order.audioFiles?.[0] || order.audioUrl || '');
+  const audioSrc = buildAudioProxySrc(giftTrackUrl(order));
   const capa = order.coverUrl || fotos[0] || '';
 
   return (
