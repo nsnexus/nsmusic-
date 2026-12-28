@@ -4,6 +4,7 @@
 // de status (retry em tempo real, enquanto o cliente ainda está na página) e a reconciliação por
 // cron (retry para quem já fechou a aba) — ver docs/CODEBASE_MAP.md.
 //
+import { prepararVozes } from './dueto.js';
 import { getOrder, updateOrder } from './supabaseDb.js';
 import { saveTask, getTask } from './db.js';
 import { buildSunoPayload } from './sunoPayload.js';
@@ -153,6 +154,9 @@ export async function requestSunoGeneration({ orderId, prompt, tags, preferredPr
       console.warn('[suno] Não deu para conferir a voz antes de gerar:', e?.message);
     }
   }
+
+  // Dueto: diz à Suno quem canta cada parte; nas outras vozes tira as marcas da letra.
+  ({ prompt, tags } = prepararVozes({ prompt, tags, vozClonada: isCustomVoiceOrder }));
 
   const primary = preferredProvider || await resolvePrimaryProvider(env);
 
@@ -584,6 +588,7 @@ export async function requestSunoCover({ orderId, prompt, tags, uploadUrl }, env
   const apiKey = readEnvValue(env, 'KIE_API_KEY');
   if (!apiKey) return { ok: false, error: 'Configuração ausente: KIE_API_KEY não definida no servidor.', status: 500 };
   if (!orderId || !prompt || !/^https:\/\//i.test(String(uploadUrl || ''))) return { ok: false, error: 'dados_invalidos', status: 400 };
+  ({ prompt, tags } = prepararVozes({ prompt, tags }));
 
   const baseUrl = resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'));
   const webhookSecret = readEnvValue(env, 'KIE_WEBHOOK_SECRET');
