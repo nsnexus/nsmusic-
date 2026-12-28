@@ -107,6 +107,18 @@ public class ResumoWidget extends AppWidgetProvider {
                 v.setTextViewText(R.id.margem, "sem faturamento hoje");
                 v.setTextColor(R.id.margem, Color.parseColor("#B3FFFFFF"));
             }
+            // ROAS do dia, igual ao painel: faturamento ÷ anúncios (Meta com imposto + TikTok + Google).
+            JSONObject despesas = json.optJSONObject("despesas");
+            double anuncios = despesas != null ? despesas.optDouble("anuncios", 0) : 0;
+            boolean anunciosOk = despesas != null && despesas.optBoolean("anunciosOk", false);
+            if (anunciosOk && anuncios > 0.009) {
+                double roas = faturamento / anuncios;
+                v.setTextViewText(R.id.roas, "ROAS " + String.format(new java.util.Locale("pt", "BR"), "%.2f", roas) + "x");
+                v.setTextColor(R.id.roas, Color.parseColor(roas < 1 ? "#F87171" : "#FFFFFF"));
+            } else {
+                v.setTextViewText(R.id.roas, anunciosOk ? "ROAS: sem gasto ainda" : "ROAS indisponível");
+                v.setTextColor(R.id.roas, Color.parseColor("#B3FFFFFF"));
+            }
             v.setTextViewText(R.id.vendas, String.valueOf(json.optInt("vendas", 0)));
             v.setTextViewText(R.id.ritmo, (pct >= 0 ? "▲ +" : "▼ ") + pct + "%");
             v.setTextColor(R.id.ritmo, Color.parseColor(pct >= 0 ? "#4ADE80" : "#F87171"));
