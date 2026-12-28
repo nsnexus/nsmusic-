@@ -33,3 +33,21 @@ export function custosDeHoje(linhaHoje, anteriores, vendasHoje, agora = new Date
     estimado: true,
   };
 }
+
+/**
+ * Dias fechados que ficaram sem a conta de Kie/WhatsApp: estima pelo custo médio por venda dos dias
+ * já contados. Sem isto, o lucro do mês saía maior do que é (27/12/2026: 7 dias sem conta).
+ * @param {Array<{dia:string,vendas:number}>} dias  dias com venda
+ * @param {Array} contados  linhas com gasto_kie > 0
+ */
+export function estimarDiasSemConta(dias, contados) {
+  const base = (contados || []).filter((l) => n(l.gasto_kie) > 0 && n(l.vendas) > 0);
+  const vendas = base.reduce((a, l) => a + n(l.vendas), 0);
+  if (!vendas) return [];
+  const media = (campo) => base.reduce((a, l) => a + n(l[campo]), 0) / vendas;
+  const kie = media('gasto_kie');
+  const whatsapp = media('gasto_whatsapp');
+  const jaTem = new Set(contados.map((l) => l.dia));
+  return dias.filter((d) => n(d.vendas) > 0 && !jaTem.has(d.dia))
+    .map((d) => ({ dia: d.dia, vendas: d.vendas, gasto_kie: kie * d.vendas, gasto_whatsapp: whatsapp * d.vendas, estimado: true }));
+}

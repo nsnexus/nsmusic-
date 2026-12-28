@@ -26,6 +26,7 @@ export default function VendasPorDiaTable({
   loading: loadingProp = null,
   erro: erroProp = null,
   resumo = null,
+  painel = null,
 }) {
   const [internalMes, setInternalMes] = useState(mesAtualStr);
   const mes = mesProp || internalMes;
@@ -44,7 +45,10 @@ export default function VendasPorDiaTable({
     // Resumo pronto do servidor (metricas_diarias) ou, sem ele, a mesma conta a partir dos pedidos.
     const porDiaList = (resumo && resumo.mes === mes && Array.isArray(resumo.vendasPorDia))
       ? resumo.vendasPorDia.map((l) => {
+        // Faturamento do dia igual ao do quadro principal (todos os pagamentos confirmados).
+        const oficial = painel?.mes?.mes === mes ? painel.mes.dias.find((d) => Number(d.dia.slice(-2)) === l.dia) : null;
         const a = resumo.ajustesPorDia?.[`${mes}-${String(l.dia).padStart(2, '0')}`];
+        if (oficial) return { ...l, ...(a ? { ajustes: a.qtd, ajustesValor: a.valor } : {}), faturamento: oficial.faturamento };
         return a ? { ...l, ajustes: a.qtd, ajustesValor: a.valor, faturamento: Math.round((l.faturamento + a.valor) * 100) / 100 } : { ...l };
       })
       : calcularVendasPorDia(pedidos, ano, mesNum);
@@ -72,7 +76,7 @@ export default function VendasPorDiaTable({
     const linhasVisiveisCalc = (ehMesAtual && !resumo ? porDiaList.filter((l) => l.dia <= hoje.getDate()) : porDiaList).slice().reverse();
 
     return { porDia: porDiaList, totais: totaisCalc, linhasVisiveis: linhasVisiveisCalc };
-  }, [pedidos, resumo, mes, ano, mesNum]);
+  }, [pedidos, resumo, mes, ano, mesNum, painel]);
 
   const faturamentoDia = (linha) => linha.faturamento;
   const conversaoDia = (linha) => {
@@ -80,7 +84,7 @@ export default function VendasPorDiaTable({
     return base > 0 ? (linha.pedidosPagos / base) * 100 : null;
   };
 
-  const fmtMoeda = (v) => `R$ ${v.toFixed(2).replace('.', ',')}`;
+  const fmtMoeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
   return (
     <div style={{ marginTop: '32px', background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0', padding: '20px' }}>

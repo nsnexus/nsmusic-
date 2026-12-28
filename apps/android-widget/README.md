@@ -5,6 +5,15 @@ Kie − WhatsApp) com a margem sobre o faturamento (lucro ÷ faturamento, ex.: f
 `https://nsmusic.ia.br/api/widget/resumo` com a chave `WIDGET_TOKEN` (cabeçalho
 `Authorization: Bearer`). Atualiza a cada 30 min, ao tocar em ⟳, e ao salvar a chave no app.
 
+## ROAS
+
+Embaixo do faturamento: faturamento ÷ anúncios de hoje, a mesma conta do painel. Vermelho abaixo de 1x.
+
+## Músicas de hoje
+
+Embaixo dos blocos: músicas criadas hoje (principais + bônus) e quantas principais foram pagas
+(`/api/widget/funil`, função `funil_dia` do banco). Precisa de 3 linhas de altura.
+
 ## Créditos da Kie
 
 O topo do widget mostra o saldo (`/api/widget/creditos`). O próprio app avisa por notificação ao chegar em

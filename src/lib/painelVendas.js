@@ -11,11 +11,13 @@ import { calcularVendas } from './vendasPeriodo';
 import { gastoAnunciosComManual } from './resumoDia';
 import { diaSp } from './relogioSp';
 import { ptaxPorDia, custoKiePorGeracao, KIE_VALOR_GUARDADO } from './dolarCartao';
-import { custosDeHoje } from './custosDoDia';
+import { custosDeHoje, estimarDiasSemConta } from './custosDoDia';
 import { buscarAjustesPorDia, somarAjustesNoPainel } from './ajustesVendidos';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const CHAVE = 'painel_vendas';
+// Subir quando a conta mudar: painel guardado com a conta antiga é refeito em vez de mostrado.
+export const VERSAO_PAINEL = 2;
 export const IDADE_PARA_ATUALIZAR_MS = 2 * 60 * 1000;
 const ANUNCIOS_TIMEOUT_MS = 15000;
 
@@ -44,7 +46,8 @@ async function custosPorDia(supabase, vendas, agora) {
     const linhas = (data || []).map((l) => ({ ...l, dia: String(l.dia).slice(0, 10), vendas: vendasDe.get(String(l.dia).slice(0, 10)) }));
     const contados = linhas.filter((l) => l.dia !== hoje && Number(l.gasto_kie) > 0);
     const deHoje = custosDeHoje(linhas.find((l) => l.dia === hoje), contados, vendas.hoje.vendas, agora);
-    if (deHoje) contados.push({ dia: hoje, ...deHoje });
+    if (deHoje) contados.push({ dia: hoje, vendas: vendas.hoje.vendas, ...deHoje });
+    contados.push(...estimarDiasSemConta(vendas.mes.dias, contados));
     if (!contados.length) return porDia;
     const datas = contados.map((l) => String(l.dia).slice(0, 10)).sort();
     const ptax = await ptaxPorDia(datas[0], datas.at(-1));
@@ -63,11 +66,11 @@ function comLucro(vendas, anuncios, custos) {
   if (!anuncios) return { anuncios, custos: null };
   vendas.mes.dias = vendas.mes.dias.map((d) => {
     const c = custos.get(d.dia);
-    return { ...d, kie: c?.kie ?? null, whatsapp: c?.whatsapp ?? null, lucro: r2(d.faturamento - (d.anuncios || 0) - (c?.kie || 0) - (c?.whatsapp || 0)) };
+    return { ...d, kie: c?.kie ?? null, whatsapp: c?.whatsapp ?? null, ...(c?.estimado ? { custoEstimado: true } : {}), lucro: r2(d.faturamento - (d.anuncios || 0) - (c?.kie || 0) - (c?.whatsapp || 0)) };
   });
   const somar = (campo) => r2(vendas.mes.dias.reduce((a, d) => a + (Number(d[campo]) || 0), 0));
   const hoje = custos.get(vendas.hoje.dia) || null;
-  const mes = { kie: somar('kie'), whatsapp: somar('whatsapp'), diasSemConta: vendas.mes.dias.filter((d) => d.kie === null && d.vendas > 0).length };
+  const mes = { kie: somar('kie'), whatsapp: somar('whatsapp'), diasSemConta: vendas.mes.dias.filter((d) => d.kie === null && d.vendas > 0).length, diasEstimados: vendas.mes.dias.filter((d) => d.custoEstimado).length };
   return {
     anuncios: {
       ...anuncios,
@@ -122,7 +125,7 @@ export async function montarPainel(env, supabase, agora = new Date(), opcoes = {
       }
     }
   }
-  return { ...vendas, ...comLucro(vendas, anuncios, await custosPorDia(supabase, vendas, agora)) };
+  return { ...vendas, v: VERSAO_PAINEL, ...comLucro(vendas, anuncios, await custosPorDia(supabase, vendas, agora)) };
 }
 
 /** Guarda o painel e grava hoje/ontem na metricas_diarias. Falha de gravação não derruba nada. */
@@ -147,7 +150,7 @@ export async function lerPainelGuardado(supabase) {
     const { data, error } = await supabase.from('config').select('valor').eq('chave', CHAVE).limit(1);
     if (error) return null;
     const valor = data?.[0]?.valor;
-    return valor?.ok && valor?.atualizadoEm ? valor : null;
+    return valor?.ok && valor?.atualizadoEm && valor.v === VERSAO_PAINEL ? valor : null;
   } catch {
     return null;
   }

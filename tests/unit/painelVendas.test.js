@@ -35,7 +35,7 @@ function banco() {
 
 const agora = new Date('2026-12-03T21:00:00Z'); // 18h em Brasília
 const painel = (atualizadoEm, fat = 100) => ({
-  ok: true, atualizadoEm,
+  ok: true, v: 2, atualizadoEm,
   hoje: { dia: '2026-12-03', faturamento: fat, vendas: 5 },
   ontem: { dia: '2026-12-02', faturamento: 50, vendas: 3 },
   mes: { mes: '2026-12', faturamento: 150, vendas: 8, dias: [{ dia: '2026-12-03', faturamento: fat, vendas: 5 }] },
@@ -107,16 +107,23 @@ describe('obterPainel', () => {
     expect(emSegundoPlano).not.toHaveBeenCalled();
   });
 
-  it('lucro desconta Kie e WhatsApp; dia ainda sem conta fica marcado', async () => {
+  it('painel guardado com a conta antiga é refeito, não mostrado', async () => {
+    config = { ...painel(agora.toISOString(), 80), v: undefined };
+    montar.mockResolvedValue(painel(agora.toISOString(), 120));
+    const r = await obterPainel({}, banco(), { agora, somenteGuardado: true });
+    expect(r.hoje.faturamento).toBe(120);
+  });
+
+  it('lucro desconta Kie e WhatsApp; dia sem conta é estimado pela média por venda', async () => {
     const p = painel(agora.toISOString());
     p.mes.dias.push({ dia: '2026-12-02', faturamento: 50, vendas: 3 });
     montar.mockResolvedValue(p);
     gastoAds.mockResolvedValue({ meta: { byDate: { '2026-12-03': 40, '2026-12-02': 20 } } });
     custos = [{ dia: '2026-12-03', gasto_kie: 10, gasto_whatsapp: 2 }, { dia: '2026-12-02', gasto_kie: 0, gasto_whatsapp: 0 }];
     const r = await obterPainel({}, banco(), { agora, forcar: true });
-    expect(r.mes.dias).toMatchObject([{ anuncios: 40, kie: 11.07, whatsapp: 2, lucro: 46.93 }, { anuncios: 20, kie: null, lucro: 30 }]);
-    expect(r.anuncios).toMatchObject({ hoje: 40, mes: 60, lucroHoje: 46.93, lucroMes: 76.93 });
-    expect(r.custos).toEqual({ hoje: { kie: 11.07, whatsapp: 2 }, mes: { kie: 11.07, whatsapp: 2, diasSemConta: 1 } });
+    expect(r.mes.dias).toMatchObject([{ anuncios: 40, kie: 11.07, whatsapp: 2, lucro: 46.93 }, { anuncios: 20, kie: 6.64, whatsapp: 1.2, custoEstimado: true, lucro: 22.16 }]);
+    expect(r.anuncios).toMatchObject({ hoje: 40, mes: 60, lucroHoje: 46.93, lucroMes: 69.09 });
+    expect(r.custos).toEqual({ hoje: { kie: 11.07, whatsapp: 2 }, mes: { kie: 17.71, whatsapp: 3.2, diasSemConta: 0, diasEstimados: 1 } });
   });
 
   it('quando a API de anúncios falha, preserva os últimos gastos e recalcula o lucro com as vendas novas', async () => {

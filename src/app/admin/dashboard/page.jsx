@@ -14,6 +14,7 @@ import WhatsAppUsageBadge from '@/components/admin/WhatsAppUsageBadge';
 import VendasPainel from '@/components/admin/VendasPainel';
 import LimpezaArmazenamento from '@/components/admin/LimpezaArmazenamento';
 import TesteEfi from '@/components/admin/TesteEfi';
+import FunilVendas from '@/components/admin/FunilVendas';
 import RoasCard from '@/components/admin/RoasCard';
 import { Package, BarChart3, Megaphone, Mail, LogOut } from 'lucide-react';
 
@@ -52,6 +53,9 @@ export default function AdminDashboard() {
   // Os detalhes antigos (ROAS, plataformas, mapa…) recalculam muita coisa no banco. Abrindo junto com
   // a página, derrubavam o painel de vendas por tempo esgotado (30/11/2026). Só carregam se pedir.
   const [verDetalhes, setVerDetalhes] = useState(false);
+  // O quadro principal manda nos totais; os cards de baixo usam os mesmos números.
+  const [painel, setPainel] = useState(null);
+  const [recarregarPainel, setRecarregarPainel] = useState(0);
 
   const { resumo, loading: loadingResumo, erro: erroResumo, montando } = useResumoMes(
     checkingAuth || !verDetalhes ? null : periodo,
@@ -174,7 +178,8 @@ export default function AdminDashboard() {
           {/* Vendas de hoje e do mês: só pedidos pagos, rápido e sempre atualizado (30/11/2026). */}
           <div style={{ marginBottom: '32px' }}>
             <TesteEfi />
-            <VendasPainel />
+            <VendasPainel onDados={setPainel} recarregar={recarregarPainel} />
+            <FunilVendas />
           </div>
 
           {!verDetalhes ? (
@@ -281,8 +286,8 @@ export default function AdminDashboard() {
                 </>
               )}
 
-              <VendasPorPlataformaCard monthValue={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} dataSelecionada={resumo.dia} onVerMes={() => setPeriodo('mes')} />
-              <VendasPorDiaTable mes={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} />
+              <VendasPorPlataformaCard monthValue={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} dataSelecionada={resumo.dia} onVerMes={() => setPeriodo('mes')} painel={painel} onGastoAlterado={() => setRecarregarPainel((n) => n + 1)} />
+              <VendasPorDiaTable mes={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} painel={painel} />
               {!resumo.dia && <VendasPorHoraHeatmap mes={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} />}
               <VendasPorEstadoMapa mes={resumo.mes} pedidos={EMPTY_ORDERS} resumo={resumo} />
             </>

@@ -69,6 +69,25 @@ final class Resumo {
         }
     }
 
+    static final String URL_FUNIL = "https://nsmusic.ia.br/api/widget/funil";
+
+    /** Músicas de hoje. Falhou: mantém o último (o dia vai junto, para não mostrar número de ontem). */
+    static void atualizarFunil(Context c, String chave) {
+        Busca b = buscar(URL_FUNIL, chave, 30000);
+        if (b.json != null) prefs(c).edit().putString("funil", b.json.toString()).apply();
+    }
+
+    static JSONObject funil(Context c) {
+        try {
+            JSONObject f = new JSONObject(prefs(c).getString("funil", "{}"));
+            SimpleDateFormat dia = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            dia.setTimeZone(TimeZone.getTimeZone("America/Sao_Paulo"));
+            return dia.format(new Date()).equals(f.optString("dia")) ? f : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     static void salvarUltimo(Context c, JSONObject json) {
         prefs(c).edit().putString("ultimo", json.toString()).apply();
     }
