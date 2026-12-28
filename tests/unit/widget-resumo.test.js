@@ -12,8 +12,16 @@ let tabela = {};          // metricas_diarias guardada: { dia: linha }
 let tabelaQuebrada = false;
 let consultasPedidos = 0;
 
+let porHora = null;       // função vendas_por_hora: (p_de) => 24 valores
+const rpcsChamadas = [];
+
 vi.mock('../../src/lib/supabase-edge', () => ({
   getSupabaseEdge: () => ({
+    rpc: async (nome, args) => {
+      rpcsChamadas.push(nome);
+      if (nome === 'vendas_por_hora' && porHora) return { data: porHora(args.p_de), error: null };
+      return { data: null, error: { message: 'função não instalada' } };
+    },
     from: (t) => {
       const q = {
         select: () => q, eq: () => q, is: () => q, gte: () => q, gt: () => q, lt: () => q, or: () => q, order: () => q, limit: () => q, range: () => q,
@@ -42,9 +50,10 @@ vi.mock('../../src/lib/adsSpend', () => ({
 }));
 
 const { calcularResumoDia, aplicarGastosManuais, paraRelogioSp } = await import('../../src/lib/resumoDia.js');
-const { linhaValida } = await import('../../src/lib/metricasDiarias.js');
+const { linhaValida, obterMetricasDias } = await import('../../src/lib/metricasDiarias.js');
 const { calculateIntradayPace } = await import('../../src/lib/ritmoVendas.js');
 const { mapearPedidoRelatorio } = await import('../../src/lib/pedidosRelatorio.js');
+const { getSupabaseEdge } = await import('../../src/lib/supabase-edge');
 const { GET } = await import('../../src/app/api/widget/resumo/route.js');
 
 // Linha do banco já no formato "leve" (extras em colunas x_*)
@@ -55,7 +64,7 @@ const linha = (criado, pago, extra = {}) => ({
 const AGORA = new Date('2026-11-17T15:00:00Z'); // 12:00 em Brasília
 
 beforeEach(() => {
-  linhasPedidos = []; manual = null; tabela = {}; tabelaQuebrada = false; consultasPedidos = 0;
+  linhasPedidos = []; manual = null; tabela = {}; tabelaQuebrada = false; consultasPedidos = 0; porHora = null; rpcsChamadas.length = 0;
   process.env.WIDGET_TOKEN = 'w'.repeat(40);
 });
 
@@ -90,6 +99,9 @@ describe('resumo do dia (mesmas contas do Dashboard)', () => {
         linhasPedidos.push(linha(c, p, { x_paidAmount: 9.99 + (h % 3) }));
       }
     }
+    // O Dashboard já contou os dias anteriores; o widget só lê.
+    const dias = Array.from({ length: 7 }, (_, i) => `2026-11-${16 - i}`);
+    await obterMetricasDias(getSupabaseEdge(), dias, '2026-11-17', AGORA);
     const r = await calcularResumoDia({}, AGORA);
     const pedidosDashboard = paraRelogioSp(linhasPedidos.map((l) => {
       const extras = { paidAmount: l.x_paidAmount };
@@ -102,16 +114,22 @@ describe('resumo do dia (mesmas contas do Dashboard)', () => {
     expect(r.ritmo.diasNaMedia).toBe(pace.daysAveragedCount);
   });
 
-  it('guarda os 7 dias anteriores na tabela e nunca recalcula hoje por ela (hoje é ao vivo)', async () => {
+  it('nunca reconta dias fechados: nem sem linha guardada, nem com linha vencida', async () => {
     linhasPedidos = [linha('2026-11-17T13:00:00Z', '2026-11-17T13:10:00Z')];
-    await calcularResumoDia({}, AGORA);
-    expect(Object.keys(tabela)).toHaveLength(7); // só os 7 dias anteriores
-    expect(tabela['2026-11-17']).toBeUndefined();
-    const primeira = consultasPedidos;
-    expect(primeira).toBe(7 * 3 + 4); // 7 dias × 3 consultas (A, B, C) + ontem/hoje separados no fallback sem RPC (2 × 2)
+    tabela['2026-11-16'] = { dia: '2026-11-16', vendas: 10, gasto_kie: 6, gasto_whatsapp: 1, calculado_em: '2026-11-16T20:00:00Z' };
+    const r = await calcularResumoDia({}, AGORA);
+    expect(consultasPedidos).toBe(4); // só ontem/hoje ao vivo, no plano B sem a função vendas_por_dia
+    expect(tabela['2026-11-16'].calculado_em).toBe('2026-11-16T20:00:00Z');
+    expect(r.despesas.kie).toBeGreaterThan(0); // estimado pelo dia anterior
+  });
 
-    await calcularResumoDia({}, new Date(AGORA.getTime() + 6 * 60 * 1000));
-    expect(consultasPedidos).toBe(primeira + 4); // dias fechados não relê; só ontem/hoje ao vivo (fallback sem RPC)
+  it('ritmo usa a soma rápida por hora dos pagamentos', async () => {
+    porHora = () => Array(24).fill(10);
+    linhasPedidos = [linha('2026-11-17T13:00:00Z', '2026-11-17T13:10:00Z')];
+    const r = await calcularResumoDia({}, AGORA);
+    expect(rpcsChamadas.filter((n) => n === 'vendas_por_hora')).toHaveLength(7);
+    expect(r.ritmo.diasNaMedia).toBe(7);
+    expect(r.ritmo.mediaAteAgora).toBe(130); // 0h às 12h
   });
 
   it('sem a tabela, calcula assim mesmo', async () => {
