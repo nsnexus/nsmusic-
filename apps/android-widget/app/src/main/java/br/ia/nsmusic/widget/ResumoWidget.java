@@ -106,6 +106,11 @@ public class ResumoWidget extends AppWidgetProvider {
         }
 
         if (json != null) {
+            // De madrugada, até a busca terminar, o último resultado salvo ainda é de ontem.
+            String dia = json.optString("dia", "");
+            boolean deHoje = dia.isEmpty() || dia.equals(Resumo.hoje());
+            v.setTextViewText(R.id.titulo, deHoje ? "🎵 Hoje" : "🎵 Dia " + dia.substring(8) + "/" + dia.substring(5, 7));
+
             double lucro = json.optDouble("lucro", 0);
             JSONObject ritmo = json.optJSONObject("ritmo");
             int pct = ritmo != null ? ritmo.optInt("percentualVsMedia", 0) : 0;
@@ -118,10 +123,10 @@ public class ResumoWidget extends AppWidgetProvider {
             double faturamento = json.optDouble("faturamento", 0);
             if (faturamento > 0.009) {
                 long margem = Math.round(lucro / faturamento * 100);
-                v.setTextViewText(R.id.margem, (margem >= 0 ? "▲ " : "▼ ") + margem + "% do faturamento");
+                v.setTextViewText(R.id.margem, (margem >= 0 ? "▲ " : "▼ ") + margem + "% do fat.");
                 v.setTextColor(R.id.margem, Color.parseColor(margem >= 0 ? "#4ADE80" : "#F87171"));
             } else {
-                v.setTextViewText(R.id.margem, "sem faturamento hoje");
+                v.setTextViewText(R.id.margem, "");
                 v.setTextColor(R.id.margem, Color.parseColor("#B3FFFFFF"));
             }
             // ROAS do dia, igual ao painel: faturamento ÷ anúncios (Meta com imposto + TikTok + Google).
@@ -133,7 +138,7 @@ public class ResumoWidget extends AppWidgetProvider {
                 v.setTextViewText(R.id.roas, "ROAS " + String.format(new java.util.Locale("pt", "BR"), "%.2f", roas) + "x");
                 v.setTextColor(R.id.roas, Color.parseColor(roas < 1 ? "#F87171" : "#FFFFFF"));
             } else {
-                v.setTextViewText(R.id.roas, anunciosOk ? "ROAS: sem gasto ainda" : "ROAS indisponível");
+                v.setTextViewText(R.id.roas, anunciosOk ? "" : "ROAS —");
                 v.setTextColor(R.id.roas, Color.parseColor("#B3FFFFFF"));
             }
             v.setTextViewText(R.id.vendas, String.valueOf(json.optInt("vendas", 0)));
