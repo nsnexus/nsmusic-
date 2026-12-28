@@ -1,5 +1,6 @@
 'use client';
 
+import { buildGiftUrl } from '@/lib/giftShare';
 import { useCallback, useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
 import SortablePhotoGrid from './SortablePhotoGrid';
@@ -145,14 +146,7 @@ export default function VideoEditor({
   const total = (existingPhotos?.length || 0) + (files?.length || 0);
   const ready = total >= minPhotos && total <= 20 && Boolean(tracks[0]);
 
-  let chosenVersion = 1;
-  if (order?.homenagemMusicaUrl && Array.isArray(order?.audioFiles)) {
-    const idx = order.audioFiles.indexOf(order.homenagemMusicaUrl);
-    if (idx >= 0) chosenVersion = idx + 1;
-  } else if (typeof order?.homenagemTrackIndex === 'number') {
-    chosenVersion = order.homenagemTrackIndex + 1;
-  }
-  const url = typeof window !== 'undefined' ? `${window.location.origin}/h/${orderId}?v=${chosenVersion}` : '';
+  const url = typeof window !== 'undefined' ? buildGiftUrl(window.location.origin, order, orderId) : '';
   const podeOrdenar = Boolean(onMovePhoto) && existingPhotos.length > 1 && !busy;
 
   const [confirmando, setConfirmando] = useState(null); // 'refazer' | 'cancelar' | null

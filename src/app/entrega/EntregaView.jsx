@@ -16,6 +16,7 @@ import CartaAddonCard from '@/components/CartaAddonCard';
 import RetrospectivaAddonCard from '@/components/RetrospectivaAddonCard';
 import VozClienteAddonCard from '@/components/VozClienteAddonCard';
 import BannerLinkPresente from '@/components/BannerLinkPresente';
+import { giftTrackIndex } from '@/lib/giftShare';
 import { requestPixCharge } from '@/lib/pixCheckout';
 import { pixLocalAindaValido, PIX_CLIENT_MAX_AGE_MS } from '@/lib/pixValidade';
 import { compressImage } from '@/lib/imageCompress';
@@ -1467,12 +1468,8 @@ function EntregaContent() {
     [order?.audioUrl, ...(Array.isArray(order?.audioFiles) ? order.audioFiles : [])].filter(Boolean)
   )];
 
-  const selectedGiftTrackIndex = faixasDoPedido.findIndex((url, idx) => {
-    if (musicaHomenagem) return musicaHomenagem === url;
-    if (order?.homenagemMusicaUrl) return order.homenagemMusicaUrl === url;
-    return idx === 0;
-  });
-  const selectedGiftVersion = selectedGiftTrackIndex >= 0 ? selectedGiftTrackIndex + 1 : 1;
+  // Mesma ordem que a página /h/ usa (audioFiles), para o ?v= do link abrir a faixa certa.
+  const selectedGiftVersion = giftTrackIndex({ ...order, homenagemMusicaUrl: musicaHomenagem || order?.homenagemMusicaUrl }) + 1;
 
   // `pedidoAlvo`: a música bônus é outro pedido, dentro de `relatedOrder`. Sem isso, escolher a
   // "Música 4" gravava no principal e o seletor voltava para a 3 (24/12/2026).

@@ -5,7 +5,7 @@ import { MessageCircle, Share2, Copy, Check, QrCode, Film } from 'lucide-react';
 import { getPriceForSku } from '@/lib/pricing';
 import { formatBrl } from '@/lib/deliveryPackages';
 import QrCodeHomenagem from '@/components/QrCodeHomenagem';
-import { buildGiftUrl, buildGiftMessage } from '@/lib/giftShare';
+import { buildGiftUrl, buildGiftMessage, giftTrackIndex } from '@/lib/giftShare';
 
 const botao = {
   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px',
@@ -39,8 +39,51 @@ function PostarNasRedes({ temVideo, onVideo }) {
   );
 }
 
-export default function CompartilharPresente({ order, orderId, temVideo = false, onVideo = null }) {
+// Qual versão toca no link e no QR Code. Fica à vista, junto dos botões: escondida no cartão da
+// música, o cliente ouvia a versão 2, gerava o QR Code e saía a 1 (28/12/2026).
+function EscolherVersao({ order, pedidoId, onEscolher, primeiroNumero, salvando, setSalvando }) {
+  const [erro, setErro] = useState('');
+  const faixas = (Array.isArray(order?.audioFiles) ? order.audioFiles : []).filter(Boolean);
+  if (faixas.length < 2 || !onEscolher) return null;
+  const atual = salvando ?? giftTrackIndex(order);
+
+  const escolher = async (i) => {
+    if (salvando !== null || i === giftTrackIndex(order)) return;
+    setErro('');
+    setSalvando(i);
+    const ok = await onEscolher(faixas[i], i, pedidoId);
+    setSalvando(null);
+    if (!ok) setErro('Não deu para trocar agora. Tente de novo.');
+  };
+
+  return (
+    <div role="radiogroup" aria-label="Versão que vai no link e no QR Code" style={{ margin: '0 0 14px' }}>
+      <p style={{ margin: '0 0 8px', fontWeight: 800, fontSize: '0.92rem' }}>Qual versão vai no link e no QR Code?</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+        {faixas.slice(0, 2).map((url, i) => (
+          <button
+            key={url}
+            type="button"
+            role="radio"
+            aria-checked={atual === i}
+            disabled={salvando !== null}
+            onClick={() => escolher(i)}
+            style={{ minHeight: '48px', borderRadius: '12px', border: atual === i ? '2px solid #7c3aed' : '1.5px solid #e4e0ea', background: atual === i ? '#f5f3ff' : '#ffffff', color: atual === i ? '#5b21b6' : '#1f1a24', fontWeight: 800, fontSize: '0.92rem', cursor: salvando !== null ? 'wait' : 'pointer' }}
+          >
+            {atual === i ? '✓ ' : ''}{primeiroNumero > 1 ? 'Música' : 'Versão'} {i + primeiroNumero}
+          </button>
+        ))}
+      </div>
+      <p role={erro ? 'alert' : 'status'} className="nx-helper" style={{ margin: '6px 0 0', color: erro ? '#b91c1c' : undefined }}>
+        {erro || (salvando !== null ? 'Salvando…' : 'Se trocar a versão, gere o QR Code de novo: o que já foi impresso continua com a anterior.')}
+      </p>
+    </div>
+  );
+}
+
+export default function CompartilharPresente({ order, orderId, temVideo = false, onVideo = null, onEscolherVersao = null, primeiroNumero = 1 }) {
   const [msg, setMsg] = useState('');
+  const [salvandoVersao, setSalvandoVersao] = useState(null);
   const targetId = orderId || order?.id || order?.orderNumber;
   if (!targetId) return null;
 
@@ -65,7 +108,8 @@ export default function CompartilharPresente({ order, orderId, temVideo = false,
       <h2 style={{ fontSize: '1.05rem', margin: '0 0 4px' }}>Compartilhe esse presente</h2>
       <p className="nx-helper" style={{ margin: '0 0 12px' }}>Quem receber o link ouve a música direto no celular, sem cadastro.</p>
       <PostarNasRedes temVideo={temVideo} onVideo={onVideo} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+      <EscolherVersao order={order} pedidoId={targetId} onEscolher={onEscolherVersao} primeiroNumero={primeiroNumero} salvando={salvandoVersao} setSalvando={setSalvandoVersao} />
+      <div aria-busy={salvandoVersao !== null} style={{ ...(salvandoVersao !== null ? { opacity: 0.5, pointerEvents: 'none' } : {}), display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
         <a href="#whatsapp" style={botao} onClick={(e) => { e.preventDefault(); window.open(whatsappHref(), '_blank', 'noopener,noreferrer'); }}>
           <MessageCircle size={22} aria-hidden="true" style={{ color: '#16a34a' }} />
           <span>Enviar no WhatsApp</span>
