@@ -6,6 +6,7 @@ import { calcularRitmoDeAgregados } from './ritmoVendas';
 import { obterMetricasDias, linhasParaRitmo, somarDias } from './metricasDiarias';
 import { DESLOCAMENTO_SP_MS, diaSp, paraRelogioSp } from './relogioSp';
 import { calcularVendas } from './vendasPeriodo';
+import { custosDeHoje } from './custosDoDia';
 import { ptaxPorDia, custoKiePorGeracao, KIE_VALOR_GUARDADO } from './dolarCartao';
 
 export { diaSp, paraRelogioSp };
@@ -93,16 +94,17 @@ export async function calcularResumoDia(envOriginal = {}, agora = new Date()) {
     gastoAnunciosComManual(env, supabase, dia, dia).catch((e) => { console.warn('[resumoDia] Anúncios indisponíveis:', e?.message); return null; }),
     calcularVendas(supabase, agora, { maxDiasFechados: 0 }), // o widget só usa hoje
   ]);
-  // Custos de Kie/WhatsApp de hoje: última linha guardada, sem recalcular (podem estar algumas
-  // horas atrasados; o faturamento e as vendas não).
+  // Custos de Kie/WhatsApp de hoje: última linha guardada, sem recalcular; se for velha ou não
+  // existir, estima pela média dos dias anteriores (custosDoDia.js), igual ao painel "Hoje".
   let guardadaHoje = {};
   try {
-    const { data } = await supabase.from('metricas_diarias').select('gasto_kie,gasto_whatsapp').eq('dia', dia).limit(1);
+    const { data } = await supabase.from('metricas_diarias').select('dia,gasto_kie,gasto_whatsapp,calculado_em').eq('dia', dia).limit(1);
     guardadaHoje = data?.[0] || {};
   } catch (e) {
     console.warn('[resumoDia] Custos de hoje indisponíveis:', e?.message);
   }
-  const hoje = { ...guardadaHoje, faturamento: aoVivo.hoje.faturamento, vendas: aoVivo.hoje.vendas };
+  const custos = custosDeHoje(guardadaHoje, Object.values(linhas).filter((l) => l.dia !== dia), aoVivo.hoje.vendas, agora) || {};
+  const hoje = { ...custos, faturamento: aoVivo.hoje.faturamento, vendas: aoVivo.hoje.vendas };
 
   const metaBase = Number(ads?.meta?.byDate?.[dia]) || 0;
   const metaImposto = r2((Number(ads?.meta?.byDateTaxable?.[dia]) || 0) * 0.138);

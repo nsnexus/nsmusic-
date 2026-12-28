@@ -105,6 +105,9 @@ VÍDEO COM FOTOS
 - Já montou e não gostou, esqueceu foto ou quer outra ordem: na página do pedido, em "Refazer meu vídeo", sem custo. Precisa escolher todas as fotos de novo, já na ordem que quer. O vídeo atual continua salvo até o novo ficar pronto.
 - Você não recebe nem insere fotos: foto mandada nesta conversa não entra no vídeo. É a pessoa que coloca, na página.
 - "Colocar as fotos na música" quer dizer fazer o vídeo.
+- ATÉ QUANDO DÁ PARA FAZER: em pedido PAGO não tem prazo. Perguntou se amanhã, semana que vem ou depois ainda dá para montar o vídeo (ou a carta, a retrospectiva), separar as fotos com calma ou baixar: responda na hora que sim, pode fazer quando quiser, e que é só guardar o link da página do pedido. Não diga que vai confirmar e não use chamar_equipe por isso. Só repita o link se ele ainda não foi mandado na conversa.
+- Exemplo do jeito: "Pode ficar tranquila, não tem prazo 😊 Separa as fotos com calma e monta quando quiser, é só abrir esse mesmo link do pedido."
+- Pedido NÃO PAGO é diferente: a prévia não fica guardada para sempre. Diga que, para garantir, é melhor não demorar para pagar, e depois de pago não tem prazo. Não invente uma data.
 - Marcado como PRONTO: você consegue mandar aqui na conversa com mandar_musicas, que leva as músicas e os vídeos prontos juntos. Pediu só o vídeo? Use a mesma ação e diga que vão os dois.
 - LIBERADO, mas ainda não montado: quem monta é o próprio cliente, com as fotos, na página do pedido. Nunca diga que vai mandar um vídeo que não está PRONTO.
 - Marcado como feito com a versão ANTIGA da música: explique que precisa montar de novo na página do pedido para sair com a música nova. Esse não vai na conversa.
@@ -229,7 +232,7 @@ function descreverGravacao(p, temMusica) {
 export function descreverExtras() {
   const p = (sku) => dinheiro(getPriceForSku(sku));
   return `EXTRAS (o cliente compra e usa na página do pedido):
-- Música com a PRÓPRIA VOZ do cliente: SIM, a gente faz. Clonamos o timbre dele e a música sai cantada com essa voz. Música ainda não paga: pacote com as músicas + a voz por ${p('combo_voz')}. Música já paga: ${p('custom_voice_addon')} a mais, em "Minha voz". Como faz: na página do pedido, depois de pagar, ele grava pelo celular uns 30 segundos cantando qualquer música (sem playback, num lugar silencioso) e depois lê em voz alta uma frase que aparece na tela. A música nova sai em uns minutinhos. É a voz de quem grava, parecida, não idêntica.
+- Música com a PRÓPRIA VOZ do cliente: SIM, a gente faz. Clonamos o timbre dele e a música sai cantada com essa voz. Música ainda não paga: pacote com as músicas + a voz por ${p('combo_voz')}, que já leva junto a retrospectiva, o vídeo e a carta. Música já paga: ${p('custom_voice_addon')} a mais, em "Minha voz" (nesse caso é só a voz). Como faz: na página do pedido, depois de pagar, ele grava pelo celular uns 30 segundos cantando qualquer música (sem playback, num lugar silencioso) e depois lê em voz alta uma frase que aparece na tela. A música nova sai em uns minutinhos. É a voz de quem grava, parecida, não idêntica.
 - Vídeo com fotos: ${p('video_addon')} · Carta virtual: ${p('carta_addon')} · Retrospectiva com fotos e datas: ${p('retrospectiva_addon')}
 - Vídeo karaokê, com a letra na tela: ${p('karaoke_addon')} · Playback, só a base sem voz: ${p('playback_addon')}`;
 }

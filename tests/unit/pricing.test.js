@@ -48,6 +48,15 @@ describe('skuGrantsCartaAccess / skuGrantsRetrospectivaAccess', () => {
   });
 });
 
+describe('pacote Minha Voz', () => {
+  it('leva junto retrospectiva, vídeo e carta; a voz avulsa não', () => {
+    for (const libera of [skuGrantsVideoAccess, skuGrantsCartaAccess, skuGrantsRetrospectivaAccess]) {
+      expect(libera('combo_voz')).toBe(true);
+      expect(libera('custom_voice_addon')).toBe(false);
+    }
+  });
+});
+
 describe('skuGrantsVideoAccess', () => {
   it('combo e video_addon concedem acesso a vídeo', () => {
     expect(skuGrantsVideoAccess('combo')).toBe(true);

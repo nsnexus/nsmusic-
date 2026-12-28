@@ -66,13 +66,13 @@ export function deliveryPackages() {
       sku: 'combo_voz',
       label: '4 Músicas + Minha Voz',
       curto: 'Minha Voz',
-      resumo: 'Sua própria voz na música',
+      resumo: 'Sua voz na música + retrospectivas + vídeos + cartas',
       icon: '🎙️',
       eyebrow: 'Do seu jeito',
-      desc: 'Suas 4 músicas, com versões cantadas no timbre da sua própria voz por IA.',
+      desc: 'Suas 4 músicas, com versões cantadas no timbre da sua própria voz por IA. E leva junto tudo dos outros pacotes: 2 retrospectivas, 2 vídeos e 2 cartas.',
       hasPreview: true,
       previewType: 'voz',
-      includes: ['4 músicas, com 2 delas cantadas na sua voz por IA', 'Treinamento vocal exclusivo']
+      includes: ['4 músicas, com 2 delas cantadas na sua voz por IA', 'Treinamento vocal exclusivo', '2 retrospectivas, 2 vídeos com fotos e 2 cartas virtuais']
     },
     {
       sku: 'combo_familia',
@@ -97,7 +97,7 @@ export const formatBrl = value => Number(value).toLocaleString('pt-BR', { style:
 // quem compra só a música não consegue postar. O selo deixa isso claro ANTES da compra.
 export function seloRedes(sku) {
   if (skuGrantsVideoAccess(sku)) return { tipo: 'video', texto: '📲 Posta no Status, Reels e TikTok' };
-  if (sku === 'audio_only' || sku === 'combo_carta' || sku === 'combo_voz') {
+  if (sku === 'audio_only' || sku === 'combo_carta') {
     return { tipo: 'audio', texto: '🎧 Só áudio: não dá para postar no Status/Reels' };
   }
   return null;

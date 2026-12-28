@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { Check, Zap, Loader2 } from 'lucide-react';
+import ExemploRetrospectiva from './ExemploRetrospectiva';
 import { deliveryPackages, formatBrl, seloRedes, SeloRedesEstilo } from '@/lib/deliveryPackages';
 
 // Escolha do pacote no último passo do /criar, em lista compacta (pedido do dono, 19/11/2026):
@@ -34,8 +35,18 @@ function Radio({ marcado, cor = '#7c3aed' }) {
   );
 }
 
+// O exemplo fica FORA do botão do pacote (botão dentro de botão não funciona e geraria o Pix junto).
 function Linha({ pack, marcado, onSelect, disabled, gerando }) {
+  const comExemplo = pack.sku === 'combo_retrospectiva';
   return (
+    <div
+      style={{
+        position: 'relative', boxSizing: 'border-box', borderRadius: '12px',
+        background: marcado ? '#f5f3ff' : '#ffffff',
+        border: marcado ? '2px solid #7c3aed' : '1.5px solid #e7e0e8',
+        boxShadow: marcado ? '0 4px 14px rgba(124, 58, 237, 0.18)' : 'none',
+      }}
+    >
     <button
       type="button"
       role="radio"
@@ -45,10 +56,8 @@ function Linha({ pack, marcado, onSelect, disabled, gerando }) {
       className="nx-pacote-linha"
       style={{
         position: 'relative', width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '8px',
-        padding: '5px 8px', minHeight: '46px', borderRadius: '12px', textAlign: 'left', font: 'inherit', color: '#29232d',
-        background: marcado ? '#f5f3ff' : '#ffffff',
-        border: marcado ? '2px solid #7c3aed' : '1.5px solid #e7e0e8',
-        boxShadow: marcado ? '0 4px 14px rgba(124, 58, 237, 0.18)' : 'none',
+        padding: '5px 8px', minHeight: '46px', borderRadius: '11px', textAlign: 'left', font: 'inherit', color: '#29232d',
+        background: 'transparent', border: 'none',
         cursor: disabled ? 'default' : 'pointer',
       }}
     >
@@ -68,6 +77,8 @@ function Linha({ pack, marcado, onSelect, disabled, gerando }) {
         {gerando ? 'Gerando PIX…' : formatBrl(pack.price)}
       </span>
     </button>
+    {comExemplo && <div style={{ padding: '0 8px 7px 74px' }}><ExemploRetrospectiva /></div>}
+    </div>
   );
 }
 

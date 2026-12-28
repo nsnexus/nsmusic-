@@ -25,6 +25,7 @@ PREÇOS (Pix)
 - Só a música (2 versões): ${p('audio_only')}
 - Música + vídeo para status/reels: ${p('combo')}
 - Música + carta: ${p('combo_carta')} · Música + retrospectiva: ${p('combo_retrospectiva')}
+- Música com a própria voz do cliente (Minha Voz), já com retrospectiva, vídeo e carta: ${p('combo_voz')}
 - Pacote Família (música, carta, vídeo, retrospectiva + 10 músicas extras): ${p('combo_familia')}
 - Ajuste de música já paga (trocar o ritmo ou gravar com a letra ajustada): ${p('ajuste_musica')} por ajuste.
 - Toda música paga dá direito a 1 música bônus grátis (outra história ou outro estilo).
@@ -40,6 +41,7 @@ DOWNLOAD E NAVEGADOR
 
 VÍDEO E FOTOS
 - O vídeo é gerado pelo próprio cliente, dentro da plataforma, na página do pedido: ele escolhe as fotos e o vídeo sai lá, já com a música. A equipe não monta nem envia vídeo.
+- Depois de pago não tem prazo: dá para montar o vídeo, a carta e a retrospectiva quando quiser, pela página do pedido.
 - Para trocar uma foto é o mesmo caminho: escolhe de novo e gera outra vez.
 
 JEITO DE FALAR
