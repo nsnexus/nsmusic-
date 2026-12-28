@@ -177,9 +177,12 @@ export async function POST(req, { params }) {
       }
     }
 
-    if (renovacao && invite.orderId && generoVoz) {
+    // Música nova feita com voz comum enquanto a do cliente estava vencida: sem ligar a voz ao pedido
+    // aqui, a geração logo abaixo era pulada e nada acontecia depois da renovação (28/12/2026).
+    const ligarVoz = vozPronta === true ? { customVoiceId: voiceId, isCustomVoice: true, voiceType: 'minha_voz' } : {};
+    if (renovacao && invite.orderId && (generoVoz || vozPronta === true)) {
       const { updateOrder } = await import('@/lib/supabaseDb');
-      await updateOrder(invite.orderId, { generoVoz }, env).catch((e) => console.warn('[voice/invite/token] Não salvou o gênero da voz:', e?.message));
+      await updateOrder(invite.orderId, { ...ligarVoz, ...(generoVoz ? { generoVoz } : {}) }, env).catch((e) => console.warn('[voice/invite/token] Não salvou o gênero da voz:', e?.message));
     }
 
     // Voz confirmada pela Kie: gera a música com ela agora, antes que expire.

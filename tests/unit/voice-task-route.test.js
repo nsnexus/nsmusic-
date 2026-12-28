@@ -81,10 +81,11 @@ describe('Kie voice workflow', () => {
 
   it('generates via current jobs API with Voice ID and without fixed foreign account/recording IDs', async () => {
     fetch.mockResolvedValueOnce(job('success'));
+    fetch.mockResolvedValueOnce(response({ code: 200, data: { isAvailable: true } })); // a voz ainda vale
     fetch.mockResolvedValueOnce(response({ code: 200, data: { taskId: 'song-task' } }));
     const res = await post({ action: 'generate_song', voiceId, prompt: 'Letra', orderId: 'own-test-order', accountId: 'wrong-account', voiceRecordingId: 'wrong-recording' });
     expect(res.status).toBe(200);
-    const [url, options] = fetch.mock.calls[1];
+    const [url, options] = fetch.mock.calls[2];
     expect(url).toBe('https://api.kie.ai/api/v1/jobs/createTask');
     const payload = JSON.parse(options.body);
     expect(payload.model).toBe('ai-music-api/generate');
@@ -96,10 +97,22 @@ describe('Kie voice workflow', () => {
 
   it('manda e guarda no pedido se a voz é feminina ou masculina', async () => {
     fetch.mockResolvedValueOnce(job('success'));
+    fetch.mockResolvedValueOnce(response({ code: 200, data: { isAvailable: true } })); // a voz ainda vale
     fetch.mockResolvedValueOnce(response({ code: 200, data: { taskId: 'song-task' } }));
     await post({ action: 'generate_song', voiceId, prompt: 'Letra', style: 'Sertanejo', orderId: 'own-test-order', generoVoz: 'feminina' });
-    expect(JSON.parse(fetch.mock.calls[1][1].body).input.vocal_gender).toBe('f');
+    expect(JSON.parse(fetch.mock.calls[2][1].body).input.vocal_gender).toBe('f');
     expect(mocks.updateOrder).toHaveBeenCalledWith('own-test-order', expect.objectContaining({ generoVoz: 'feminina' }), expect.any(Object));
+  });
+
+  it('voz salva vencida: avisa para renovar, sem mandar gerar nem mexer no pedido', async () => {
+    fetch.mockResolvedValueOnce(job('success'));
+    fetch.mockResolvedValueOnce(response({ code: 200, data: { isAvailable: false } }));
+    fetch.mockResolvedValueOnce(response({ code: 200, data: { errorMessage: 'The voice has expired' } }));
+    const res = await post({ action: 'generate_song', voiceId, prompt: 'Letra', orderId: 'own-test-order' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).vozExpirada).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(mocks.updateOrder).not.toHaveBeenCalled();
   });
 
   it('persists a completed jobs song for the linked order', async () => {

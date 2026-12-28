@@ -84,6 +84,13 @@ export async function POST(req) {
         const voice = readKieJob(await getJob(body.voiceId, key));
         if (voice.state !== 'success') return NextResponse.json({ error: voice.failMsg || 'Sua voz ainda não concluiu a validação. Aguarde ou grave novamente.' }, { status: 409 });
       }
+      // Voz salva que a Kie não aceita mais: avisa já, para a tela oferecer a renovação, em vez de
+      // mandar gerar e falhar minutos depois. Voz recém-gravada (com phraseTaskId) pode levar alguns
+      // segundos para ser liberada, então ali só vale o "expirou" explícito.
+      const estado = await checarVozDisponivel(String(body.voiceId), key);
+      if (estado.disponivel === false && (estado.expirada || !body.phraseTaskId)) {
+        return NextResponse.json({ error: 'A sua voz salva venceu na IA. Renove lendo uma frase curta.', vozExpirada: true }, { status: 409 });
+      }
       const secret = readEnvValue(env, 'KIE_WEBHOOK_SECRET');
       const callback = `${resolverSiteUrl(readEnvValue(env, 'NEXT_PUBLIC_SITE_URL'))}/api/suno/webhook${secret ? `?secret=${encodeURIComponent(secret)}` : ''}`;
       const { lerFidelidadeVoz } = await import('@/lib/vozFidelidade');

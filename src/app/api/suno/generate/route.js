@@ -8,7 +8,7 @@ const ERRO_PACOTE_FAMILIA = 'Não foi possível usar uma geração do Pacote Fam
 
 export async function POST(req) {
   try {
-    const { prompt, tags, orderId, useCustomVoice, familiaRef: familiaRefRecebida } = await req.json();
+    const { prompt, tags, orderId, useCustomVoice, vozReserva, familiaRef: familiaRefRecebida } = await req.json();
     let familiaRef = familiaRefRecebida;
 
     if (!prompt?.trim() || !tags?.trim()) {
@@ -136,7 +136,20 @@ export async function POST(req) {
     // A chamada de fato à Kie.ai e a persistência do vínculo taskId->orderId vivem em
     // src/lib/suno.js — compartilhado com a retentativa automática (polling em tempo real e
     // reconciliação por cron), para as três nunca divergirem no que significa "gerar uma música".
-    const persistPromise = requestSunoGeneration({ orderId, prompt, tags, useCustomVoice }, env);
+    const gerar = async () => {
+      const r = await requestSunoGeneration({ orderId, prompt, tags, useCustomVoice }, env);
+      if (r.ok || !r.vozExpirada || useCustomVoice === true) return r;
+      // A voz do cliente venceu entre preencher e gerar: a música sai com a voz que ele escolheu (ou a
+      // do mesmo gênero), em vez de travar o pedido. Ele renova a própria voz na página do pedido.
+      const { getOrder, updateOrder } = await import('@/lib/supabaseDb');
+      const pedido = await getOrder(orderId, env);
+      const voz = ['feminina', 'masculina', 'dueto'].includes(vozReserva) ? vozReserva
+        : (pedido?.generoVoz || pedido?.extras?.generoVoz || 'masculina');
+      const { trocarVozNasTags } = await import('@/lib/vozTags');
+      await updateOrder(orderId, { isCustomVoice: false, voiceType: voz }, env);
+      return requestSunoGeneration({ orderId, prompt, tags: trocarVozNasTags(tags, voz), useCustomVoice: false }, env);
+    };
+    const persistPromise = gerar();
 
     // Envolvido em waitUntil: se o cliente fechar a aba/desconectar bem aqui, o Cloudflare pode
     // cancelar o resto da execução do Worker antes desse await terminar — a Kie.ai já recebeu e vai
