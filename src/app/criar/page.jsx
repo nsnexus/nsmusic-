@@ -493,11 +493,14 @@ export default function CriarMusica() {
         if (!cancel) {
           if (data && data.found && data.voice) {
             setRecognizedVoice(data.voice);
-            setFormData((prev) => ({
-              ...prev,
-              voiceType: 'minha_voz',
-              customVoiceId: data.voice.voiceId,
-            }));
+            // Voz vencida na IA não gera nada: fica a voz escolhida na etapa 3, e o cliente renova a
+            // dele na página do pedido (28/12/2026).
+            setFormData((prev) => {
+              const escolhida = prev.voiceType && prev.voiceType !== 'minha_voz' ? prev.voiceType : (prev.vozEscolhida || 'masculina');
+              return data.voice.expirada
+                ? { ...prev, voiceType: escolhida, vozEscolhida: escolhida, customVoiceId: null }
+                : { ...prev, voiceType: 'minha_voz', vozEscolhida: escolhida, customVoiceId: data.voice.voiceId };
+            });
           } else {
             setRecognizedVoice(null);
           }
@@ -1609,6 +1612,7 @@ export default function CriarMusica() {
         body: JSON.stringify({
           ...buildSunoPayload(formData),
           orderId: activeOrderId,
+          vozReserva: formData.vozEscolhida || undefined,
           familiaRef: formData.familiaRef,
         })
       });
