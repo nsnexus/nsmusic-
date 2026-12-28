@@ -90,6 +90,8 @@ export default function CompartilharPresente({ order, orderId, temVideo = false,
   const aviso = (texto) => { setMsg(texto); setTimeout(() => setMsg(''), 3500); };
   const url = () => buildGiftUrl(window.location.origin, order, targetId);
   const texto = buildGiftMessage(order);
+  const temVersoes = (Array.isArray(order?.audioFiles) ? order.audioFiles : []).filter(Boolean).length > 1;
+  const rotuloVersao = temVersoes ? `${primeiroNumero > 1 ? 'Música' : 'Versão'} ${giftTrackIndex(order) + primeiroNumero}` : '';
 
   const copiar = async () => {
     try { await navigator.clipboard.writeText(url()); aviso('Link copiado. É só colar onde quiser.'); }
@@ -122,9 +124,9 @@ export default function CompartilharPresente({ order, orderId, temVideo = false,
           {msg.startsWith('Link copiado') ? <Check size={22} aria-hidden="true" style={{ color: '#16a34a' }} /> : <Copy size={22} aria-hidden="true" style={{ color: '#475569' }} />}
           <span>Copiar link</span>
         </button>
-        <QrCodeHomenagem url={typeof window !== 'undefined' ? url() : ''} honoreeName={order?.honoreeName} tipo="musica" buttonStyle={botao}>
+        <QrCodeHomenagem url={typeof window !== 'undefined' ? url() : ''} honoreeName={order?.honoreeName} tipo="musica" versao={rotuloVersao} buttonStyle={botao}>
           <QrCode size={22} aria-hidden="true" style={{ color: '#db2777' }} />
-          <span>Gerar QR Code</span>
+          <span>Gerar QR Code{rotuloVersao && <><br />da {rotuloVersao}</>}</span>
         </QrCodeHomenagem>
       </div>
       {msg && <p role="status" className="nx-helper" style={{ margin: '10px 0 0', fontWeight: 600 }}>{msg}</p>}

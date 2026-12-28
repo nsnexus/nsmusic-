@@ -28,7 +28,7 @@ function quebrarLinhas(ctx, texto, larguraMax) {
   return linhas.slice(0, 2);
 }
 
-async function desenharCartao(url, honoreeName, tipo) {
+async function desenharCartao(url, honoreeName, tipo, versao) {
   const QRCode = await import('qrcode');
   const qrDataUrl = await QRCode.toDataURL(url, { width: 880, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#1f1a24', light: '#FFFFFF' } });
   const qrImg = await new Promise((resolve, reject) => {
@@ -81,13 +81,14 @@ async function desenharCartao(url, honoreeName, tipo) {
 
   ctx.fillStyle = '#a78bfa';
   ctx.font = '600 30px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-  ctx.fillText('NS Music', W / 2, H - 50);
+  // Discreto no rodapé: dois cartões da mesma pessoa são idênticos a olho nu (28/12/2026).
+  ctx.fillText(versao ? `NS Music · ${versao}` : 'NS Music', W / 2, H - 50);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   return { dataUrl: canvas.toDataURL('image/png'), blob };
 }
 
-export default function QrCodeHomenagem({ url, honoreeName = '', tipo = 'musica', buttonStyle, className, children }) {
+export default function QrCodeHomenagem({ url, honoreeName = '', tipo = 'musica', versao = '', buttonStyle, className, children }) {
   const [aberto, setAberto] = useState(false);
   const [cartao, setCartao] = useState(null);
   const [erro, setErro] = useState('');
@@ -96,11 +97,11 @@ export default function QrCodeHomenagem({ url, honoreeName = '', tipo = 'musica'
     if (!aberto || !url) return;
     let ativo = true;
     setCartao(null); setErro('');
-    desenharCartao(url, honoreeName, tipo)
+    desenharCartao(url, honoreeName, tipo, versao)
       .then((c) => { if (ativo) setCartao(c); })
       .catch((e) => { console.warn('[QrCodeHomenagem] Falha ao desenhar:', e?.message); if (ativo) setErro('Não foi possível gerar o QR Code agora. Tente de novo.'); });
     return () => { ativo = false; };
-  }, [aberto, url, honoreeName, tipo]);
+  }, [aberto, url, honoreeName, tipo, versao]);
 
   useEffect(() => {
     if (!aberto) return;
@@ -111,7 +112,7 @@ export default function QrCodeHomenagem({ url, honoreeName = '', tipo = 'musica'
 
   if (!url) return null;
 
-  const nomeArquivo = `qrcode-homenagem-${(honoreeName || 'presente').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.png`;
+  const nomeArquivo = `qrcode-homenagem-${[honoreeName || 'presente', versao].filter(Boolean).join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.png`;
   const arquivo = cartao?.blob ? new File([cartao.blob], nomeArquivo, { type: 'image/png' }) : null;
   const podeCompartilhar = typeof navigator !== 'undefined' && arquivo && navigator.canShare?.({ files: [arquivo] });
 
@@ -148,6 +149,11 @@ export default function QrCodeHomenagem({ url, honoreeName = '', tipo = 'musica'
               <X size={18} aria-hidden="true" />
             </button>
             <h2 style={{ fontSize: '1.1rem', margin: '0 40px 4px 0' }}>QR Code da homenagem</h2>
+            {versao && (
+              <p style={{ display: 'inline-block', margin: '4px 0 8px', padding: '5px 12px', borderRadius: '999px', background: '#f5f3ff', border: '1.5px solid #7c3aed', color: '#5b21b6', fontWeight: 800, fontSize: '0.88rem' }}>
+                Este QR Code toca a {versao}
+              </p>
+            )}
             <p style={{ fontSize: '0.86rem', color: '#6b6276', margin: '0 0 12px', lineHeight: 1.45 }}>
               Imprima e cole no presente, num cartão ou na embalagem. Quem apontar a câmera do celular abre a homenagem na hora.
             </p>
