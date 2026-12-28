@@ -109,7 +109,6 @@ export default function DeliveryExperience({
       onReframeCover={onReframeCover}
       uploadingCover={uploadingCover}
       coverError={coverError}
-      onChooseGiftTrack={onChooseGiftTrack}
       onPreviewEnded={handlePreviewEnded}
     />
   );
@@ -129,7 +128,6 @@ export default function DeliveryExperience({
         onReframeCover={onReframeCover}
         uploadingCover={uploadingCover}
         coverError={coverError}
-        onChooseGiftTrack={onChooseGiftTrack}
       />
     ) : isSecondGenGenerating ? (
       <article
@@ -491,6 +489,8 @@ export default function DeliveryExperience({
             <CompartilharPresente
               order={currentOrderForBonuses || order}
               orderId={currentOrderForBonuses?.id || orderId}
+              onEscolherVersao={onChooseGiftTrack}
+              primeiroNumero={isSecondTab ? 3 : 1}
               temVideo={Boolean(bonuses.find((b) => b.key === 'video')?.owned)}
               onVideo={onProduct ? () => onProduct('video') : null}
             />
