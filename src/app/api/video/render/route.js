@@ -59,10 +59,12 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Pelo menos uma foto é necessária para gerar o vídeo.' }, { status: 400 });
     }
 
-    // Seleciona a faixa de áudio (v1 ou v2)
-    const audioUrl = (selectedVideoTrack === 'v2' && order.secondAudioUrl)
-      ? order.secondAudioUrl
-      : (order.audioUrl || order.audio_url || '');
+    // Faixa escolhida pelo cliente, na mesma ordem da tela (EntregaView): a segunda versão é
+    // audioFiles[1]. Antes procurava em `secondAudioUrl`, que nenhum pedido tem, e todo vídeo saía
+    // com a primeira versão (caso de 28/12/2026).
+    const faixas = (Array.isArray(order.audioFiles) ? order.audioFiles : []).map((f) => (typeof f === 'string' ? f : f?.url) || '');
+    const primeira = order.audioUrl || order.audio_url || faixas[0] || '';
+    const audioUrl = selectedVideoTrack === 'v2' && faixas[1] ? faixas[1] : primeira;
 
     if (!audioUrl) {
       return NextResponse.json({ error: 'Nenhuma música encontrada para este pedido.' }, { status: 400 });
