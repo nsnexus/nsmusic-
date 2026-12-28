@@ -14,6 +14,7 @@ import WhatsAppUsageBadge from '@/components/admin/WhatsAppUsageBadge';
 import VendasPainel from '@/components/admin/VendasPainel';
 import LimpezaArmazenamento from '@/components/admin/LimpezaArmazenamento';
 import TesteEfi from '@/components/admin/TesteEfi';
+import FunilVendas from '@/components/admin/FunilVendas';
 import RoasCard from '@/components/admin/RoasCard';
 import { Package, BarChart3, Megaphone, Mail, LogOut } from 'lucide-react';
 
@@ -178,6 +179,7 @@ export default function AdminDashboard() {
           <div style={{ marginBottom: '32px' }}>
             <TesteEfi />
             <VendasPainel onDados={setPainel} recarregar={recarregarPainel} />
+            <FunilVendas />
           </div>
 
           {!verDetalhes ? (

@@ -65,13 +65,19 @@ public class ResumoWidget extends AppWidgetProvider {
         // Primeiro o saldo: é rápido e não depende do banco. Desenha já, sem esperar o resumo.
         Creditos.atualizar(context, chave);
         mostrar(context, Resumo.ultimo(context), "Atualizando…");
+        // Em paralelo com o resumo: o Android dá pouco tempo para atualizar o widget.
+        Thread funil = new Thread(() -> Resumo.atualizarFunil(context, chave));
+        funil.start();
         Resumo.Busca b = Resumo.buscar(chave);
-        if (b.json != null) {
-            Resumo.salvarUltimo(context, b.json);
-            mostrar(context, b.json, null);
-        } else {
-            mostrar(context, Resumo.ultimo(context), b.erro);
+        if (b.json != null) Resumo.salvarUltimo(context, b.json);
+        JSONObject atual = b.json != null ? b.json : Resumo.ultimo(context);
+        mostrar(context, atual, b.erro);
+        try {
+            funil.join(30000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
+        mostrar(context, atual, b.erro);
     }
 
     static void mostrar(Context context, JSONObject json, String aviso) {
@@ -87,6 +93,17 @@ public class ResumoWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.creditos, saldo < 0 ? "" : "⚡ " + Creditos.formatar(saldo));
         v.setTextColor(R.id.creditos, Color.parseColor(faixa == 2 ? "#F87171" : faixa == 1 ? "#FACC15" : "#FFFFFF"));
         v.setContentDescription(R.id.creditos, "Créditos da Kie: " + Creditos.formatar(Math.max(0, saldo)));
+
+        JSONObject funil = Resumo.funil(context);
+        if (funil != null) {
+            v.setTextViewText(R.id.musicas, "🎵 " + Creditos.formatar(funil.optLong("musicas")) + " músicas · "
+                    + Creditos.formatar(funil.optLong("principais")) + " principais + " + Creditos.formatar(funil.optLong("bonus")) + " bônus");
+            v.setTextViewText(R.id.conversao, "✅ " + Creditos.formatar(funil.optLong("pagas")) + " das principais pagas · "
+                    + String.format(new java.util.Locale("pt", "BR"), "%.1f", funil.optDouble("conversao", 0)) + "%");
+        } else {
+            v.setTextViewText(R.id.musicas, "🎵 músicas de hoje: —");
+            v.setTextViewText(R.id.conversao, "");
+        }
 
         if (json != null) {
             double lucro = json.optDouble("lucro", 0);
@@ -106,6 +123,18 @@ public class ResumoWidget extends AppWidgetProvider {
             } else {
                 v.setTextViewText(R.id.margem, "sem faturamento hoje");
                 v.setTextColor(R.id.margem, Color.parseColor("#B3FFFFFF"));
+            }
+            // ROAS do dia, igual ao painel: faturamento ÷ anúncios (Meta com imposto + TikTok + Google).
+            JSONObject despesas = json.optJSONObject("despesas");
+            double anuncios = despesas != null ? despesas.optDouble("anuncios", 0) : 0;
+            boolean anunciosOk = despesas != null && despesas.optBoolean("anunciosOk", false);
+            if (anunciosOk && anuncios > 0.009) {
+                double roas = faturamento / anuncios;
+                v.setTextViewText(R.id.roas, "ROAS " + String.format(new java.util.Locale("pt", "BR"), "%.2f", roas) + "x");
+                v.setTextColor(R.id.roas, Color.parseColor(roas < 1 ? "#F87171" : "#FFFFFF"));
+            } else {
+                v.setTextViewText(R.id.roas, anunciosOk ? "ROAS: sem gasto ainda" : "ROAS indisponível");
+                v.setTextColor(R.id.roas, Color.parseColor("#B3FFFFFF"));
             }
             v.setTextViewText(R.id.vendas, String.valueOf(json.optInt("vendas", 0)));
             v.setTextViewText(R.id.ritmo, (pct >= 0 ? "▲ +" : "▼ ") + pct + "%");
