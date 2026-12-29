@@ -44,6 +44,7 @@ import DeliveryExperience from '@/components/delivery/DeliveryExperience';
 import InAppBrowserBanner from '@/components/delivery/InAppBrowserBanner';
 import CartaoStripe from '@/components/pagamento/CartaoStripe';
 import { copiarTexto, selecionarCampo } from '@/lib/copiarTexto';
+import { pedidoEhGeracaoExtra } from '@/lib/geracoesExtrasRegras';
 
 // Otimização de bundle: carregamento sob demanda dos editores e modais pesados
 const VideoEditor = dynamic(() => import('@/components/delivery/VideoEditor'), { ssr: false });
@@ -550,6 +551,7 @@ function EntregaContent() {
 
   const hasFreeSecondGen = Boolean(
     isPaid &&
+    !pedidoEhGeracaoExtra(order) &&
     !order?.segundaGeracaoUsada &&
     !order?.extras?.segundaGeracaoUsada &&
     (!order?.relatedOrder || !relatedOrderHasAudio) &&

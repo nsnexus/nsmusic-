@@ -13,6 +13,7 @@ import PurchaseCheckout from './PurchaseCheckout';
 import SecondSongOffer from './SecondSongOffer';
 import AvisoNovaVersao from './AvisoNovaVersao';
 import GeracoesExtrasFamilia from './GeracoesExtrasFamilia';
+import { pedidoEhGeracaoExtra } from '@/lib/geracoesExtrasRegras';
 import MobileStickyBar from './MobileStickyBar';
 
 const PreviaEncerradaModal = dynamic(() => import('./PreviaEncerradaModal'), { ssr: false });
@@ -84,9 +85,11 @@ export default function DeliveryExperience({
     (order?.segundaGeracaoUsada || order?.extras?.segundaGeracaoUsada) && (hasSecondGenAudio || !secondGenOrder)
   ) || hasSecondGenAudio;
 
+  // Geração extra do Pacote Família não tem bônus própria (a do pacote é uma só).
   const hasFreeSecondGen = Boolean(
     paid &&
     !isChildOrder &&
+    !pedidoEhGeracaoExtra(order) &&
     !secondGenUsed &&
     (!hasSecondGen || !hasSecondGenAudio)
   );
