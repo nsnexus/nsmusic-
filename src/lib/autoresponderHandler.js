@@ -8,6 +8,7 @@
 import { tentarAtenderSuporte, classificarIntencao } from './agentSuporte.js';
 import { montarLinksDaMusica } from './agentTools.js';
 import { findOrderByIdOrNumber, findOrdersByPhone } from './orderLookup.js';
+import { buscarOutroDdd, daMesmaPessoa, porNome } from './dddTrocado.js';
 import { bonusVinculadoId, pedidoEhBonus } from './bonusAutomatico.js';
 import {
   referenciaDePedido,
@@ -512,16 +513,25 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
   };
 
   let lista = null;
+  let outroDdd = []; // mesmo final de número, outro DDD: só vale se um nome também bater
   const pedidosDoCliente = async () => {
     if (lista) return lista;
-    const [informado, doTelefone] = await Promise.all([
+    const [informado, doTelefone, candidatos] = await Promise.all([
       conversa.pedidoId ? findOrderByIdOrNumber(conversa.pedidoId, env).catch(() => null) : null,
       telefone ? findOrdersByPhone(telefone, env, 10).catch(() => []) : [],
+      telefone ? buscarOutroDdd(telefone, env) : [],
     ]);
+    outroDdd = candidatos;
     const outros = informado?.customerPhone && !doTelefone.some((p) => p.id === informado.id)
       ? await findOrdersByPhone(informado.customerPhone, env, 10).catch(() => [])
       : doTelefone;
     lista = informado ? [informado, ...outros.filter((p) => p.id !== informado.id)] : [...outros.filter(pedidoPago), ...outros.filter((p) => !pedidoPago(p))];
+    // DDD digitado errado num dos pedidos: entra no fim, para não virar o pedido principal da conversa.
+    const mesmos = daMesmaPessoa(outroDdd, doTelefone);
+    if (mesmos.length) {
+      lista = lista.map((p) => mesmos.find((c) => c.id === p.id) || p);
+      lista = [...lista, ...[...doTelefone, ...mesmos].filter((c) => !lista.some((p) => p.id === c.id))];
+    }
     return lista;
   };
 
@@ -599,7 +609,11 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       recursos,
     }, env, {
       // Achou um: traz todos os do mesmo número junto, para ela poder listar.
-      procurarPedido: async (ref) => {
+      procurarPedido: async (ref, nome) => {
+        if (nome) {
+          const doNome = porNome(outroDdd, nome);
+          if (doNome.length || !ref) return doNome;
+        }
         const achado = await preferirPedidoPago(await acharPedidoInformado(ref, env), env);
         if (!achado) return [];
         const outros = achado.customerPhone ? await findOrdersByPhone(achado.customerPhone, env, 10).catch(() => []) : [];

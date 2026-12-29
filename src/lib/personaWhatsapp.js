@@ -21,6 +21,7 @@ import { totalGeracoesExtras, pedidosQueUsaram, pedidoEhGeracaoExtra } from './g
 import { gravacaoFalhou, gravarDeNovo } from './gravacaoFalhou.js';
 import { situacaoDoVideo } from './videoPronto.js';
 import { buildOrderAudioHistory } from './audioHistory.js';
+import { nomeBate, partesDoNumero } from './dddTrocado.js';
 import { proporAjuste, gravarAjuste, trocarTitulo, minutosGravando, podeMexer, estaGravando, letraSemMarcas, VALIDADE_PROPOSTA_MS } from './ajusteAtendente.js';
 
 const MAX_PASSOS = 5;
@@ -191,16 +192,18 @@ A MÚSICA OU A LETRA "NÃO É ESSA"
 - Achou outro pedido dela que combina: diga qual é (para quem é e do que a letra fala, em poucas palavras) e pergunte se é essa. Confirmou: mandar_musicas com {"so_esta": true} se estiver paga; se não estiver, mande a página do pedido.
 - Achou numa versão antiga do mesmo pedido: conte que a música foi regravada e ofereça voltar para aquela versão, sem custo (voltar_versao com o número dela).
 - Ela ainda não contou do que a música falava: faça UMA pergunta simples, tipo "do que ela falava, ou para quem era?".
-- Nenhuma combina: diga com sinceridade que nos pedidos deste número não tem nenhuma assim e pergunte se ela fez com outro número de WhatsApp, e qual. Mandou: procurar_pedido. Só depois disso use chamar_equipe, com o motivo contando como era a música que ela procura.
+- Nenhuma combina: diga com sinceridade que nos pedidos deste número não tem nenhuma assim e ANTES de dizer isso, use procurar_pedido com o "nome" que ela disse. Não achou: pergunte se ela fez com outro número de WhatsApp, e qual. Mandou: procurar_pedido de novo. Só depois disso use chamar_equipe, com o motivo contando como era a música que ela procura.
 - Nunca diga que achou uma música que não está nas LETRAS, nem concorde que "saiu errado" antes de comparar. Letra que combina só um pouco é dúvida: pergunte.
 - Não copie a letra inteira na sua mensagem; para isso existe mandar_letra.
 
 VÁRIOS PEDIDOS
+- "Também fiz uma para o Fulano" e ele não está nos PEDIDOS: use procurar_pedido com {"nome":"Fulano"} na mesma hora, antes de responder. Pedido marcado com DDD ERRADO é dela sim: entregue normalmente e avise, com leveza, que o DDD foi digitado diferente naquele pedido (diga qual ficou).
+- Não mande de novo músicas que você acabou de mandar nesta conversa. Falou de outra pessoa? É da música dessa outra pessoa que ela precisa.
 - Os PEDIDOS são todos os que achamos no número da pessoa. Se ela tem mais de um e não ficou claro de qual fala, diga quais são numa frase (nome do homenageado e se está pago) e pergunte. Se ela pedir para ver os pedidos, liste todos, um por linha: homenageado, ritmo, pago ou não.
 
 AÇÕES (no máximo uma por resposta)
 Consultas (o resultado volta para você ANTES de falar com o cliente; deixe "resposta" vazia):
-- procurar_pedido {"referencia": "telefone com DDD, link do pedido ou código"}
+- procurar_pedido {"referencia": "telefone com DDD, link do pedido ou código", "nome": "para quem é a música, como a pessoa disse"} : pode ir só com um dos dois. Com "nome", procura também este mesmo número com o DDD digitado errado.
 - conferir_pagamento {} : olha no banco agora; se caiu, o sistema libera.
 - ver_ajuste {} : situação do ajuste já pedido.
 - propor_ajuste {"tipo":"nome","errado":"como está na música","certo":"como deve ser"} ou {"tipo":"ritmo","estilo":"...","clima":"opcional"} ou {"tipo":"letra","instrucao":"o que mudar, nas palavras do cliente"}. Quem canta: {"tipo":"voz","voz":"feminina", "masculina" ou "dueto"}. Mudou a voz junto com nome, letra ou ritmo: mande "voz" no mesmo pedido. Mudou letra (ou nome) E ritmo juntos: mande "estilo"/"clima" no mesmo pedido, é uma gravação só.
@@ -321,6 +324,7 @@ const descreverPagoNoLugar = (lista) => lista.map((p) => {
 
 export function descreverPedido(p, lista = [], site = 'https://nsmusic.ia.br', mandaVideo = true) {
   const links = montarLinksDaMusica(p);
+  const ddd = p.dddTrocado ? partesDoNumero(p.customerPhone)?.ddd : '';
   const versoes = buildOrderAudioHistory(p, []).length;
   const video = pago(p) && videoLiberado(p);
   const montado = situacaoDoVideo(p);
@@ -330,6 +334,7 @@ export function descreverPedido(p, lista = [], site = 'https://nsmusic.ia.br', m
     `  cliente: ${p.customerName || '—'} · feito em ${String(p.createdAt || '').slice(0, 10) || '—'} · ritmo: ${p.musicStyle || '—'}${VOZ_EM_PALAVRAS[p.voiceType] ? ` · voz: ${VOZ_EM_PALAVRAS[p.voiceType]}` : ''}`,
     `  pagamento: ${pago(p) ? `PAGO${quandoPagou(p)}` : 'NÃO PAGO (só ouve a PRÉVIA de 60 segundos)'} · música: ${estaGravando(p) ? descreverGravacao(p, links.temMusica) : links.temMusica ? 'PRONTA' : gravacaoFalhou(p) ? 'A GRAVAÇÃO FALHOU, erro nosso, o cliente ficou sem música (use gravar_de_novo)' : 'ainda não ficou pronta'}${versoes > 1 ? ` (${versoes} versões gravadas)` : ''} · letra: ${p.lyrics ? 'tem' : 'não tem'}`,
     `  vídeo: ${pago(p) && situacao ? situacao : video ? 'LIBERADO, ainda não montado (o próprio cliente monta com as fotos na página do pedido)' : `não comprado (${dinheiro(getPriceForSku('video_addon'))})`} · carta: ${p.hasCartaAccess || p.cartaAddonPaid ? 'liberada' : 'não comprada'} · voz do cliente: ${p.hasCustomVoiceAccess || p.customVoiceAddonPaid ? 'LIBERADA (falta ele gravar na página, em "Minha voz", se ainda não gravou)' : 'não comprada'}`,
+    ddd ? `  DDD ERRADO: este pedido foi feito com o mesmo número, mas DDD ${ddd}. É desta mesma pessoa.` : '',
     `  página do pedido (ouvir, baixar, pagar, vídeo): ${links.linkEntrega}`,
     `  link de ajuste: ${site}/suporte?pedido=${encodeURIComponent(p.id)}`,
     descreverBonus(p, lista, site),
@@ -502,8 +507,9 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
 
     if (CONSULTAS.has(nome)) {
       if (nome === 'procurar_pedido') {
+        const nomeDito = nomeBate(args.nome, textoCliente) ? String(args.nome).slice(0, 80) : ''; // só nome que o cliente falou
         // eslint-disable-next-line no-await-in-loop
-        const achados = (await deps.procurarPedido?.(String(args.referencia || '').slice(0, 80))) || [];
+        const achados = (await deps.procurarPedido?.(String(args.referencia || '').slice(0, 80), nomeDito)) || [];
         const achado = achados[0];
         if (achado) {
           lista = [...achados, ...lista.filter((p) => !achados.some((a) => a.id === p.id))].slice(0, 12);
