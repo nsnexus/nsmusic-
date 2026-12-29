@@ -26,7 +26,7 @@ export default function Home() {
       title: 'A História de um Autista',
       occasion: 'Homenagem Emocionante',
       style: 'Folk / Sertanejo Acústico',
-      cover: '/demo/cover_autista.png',
+      cover: '/demo/cover_autista.webp',
       src: '/audio/historia-autista.mp3',
     },
     {
@@ -34,7 +34,7 @@ export default function Home() {
       title: 'Feliz Aniversário Filipe',
       occasion: 'Aniversário Especial',
       style: 'Pop Romântico HD',
-      cover: '/demo/cover_aniversario.png',
+      cover: '/demo/cover_aniversario.webp',
       src: '/audio/feliz-aniversario.mp3',
     },
     {
@@ -42,7 +42,7 @@ export default function Home() {
       title: 'Hino Inspirador',
       occasion: 'Homenagem Épica',
       style: 'Gospel / Orquestral',
-      cover: '/demo/cover_hino.png',
+      cover: '/demo/cover_hino.webp',
       src: '/audio/hino.mp3',
     },
   ];
@@ -157,7 +157,7 @@ export default function Home() {
       <header style={styles.header} className="glass-panel header-dark">
         <div style={styles.headerContainer}>
           <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none' }}>
-            <Image src="/logo.png" alt="NSMusic" width={38} height={38} style={{ height: '38px', width: 'auto' }} priority />
+            <Image src="/logo-120.webp" alt="NSMusic" width={38} height={38} style={{ height: '38px', width: 'auto' }} priority />
             <span className="gradient-text" style={{ fontSize: '1.3rem', fontWeight: '900', letterSpacing: '-0.5px' }}>
               NSMusic
             </span>
@@ -222,12 +222,15 @@ export default function Home() {
         <HeroVideoBackground />
         <div className="container" style={{ position: 'relative', zIndex: 1, width: '100%' }}>
           <div className="hero-conteudo">
-          <div style={{ ...styles.heroBadge, display: 'inline-flex', alignItems: 'center', gap: '8px', animationDelay: '0s' }} className="hero-rise">
-            <Sparkles size={15} aria-hidden="true" />
-            <span>Composta por IA, do zero, pra vocês</span>
-          </div>
-
-          <h1 style={{ ...styles.heroTitle, animationDelay: '0.1s' }} className="hero-rise">
+          {/* O selo fica DENTRO do h1: a frase da hero é bonita, mas não diz o que o site vende. Assim
+              o título principal contém "Música personalizada com IA" (o que a pessoa busca no Google)
+              sem mudar a chamada nem o desenho. */}
+          <h1 style={styles.heroTitle}>
+            <span style={{ ...styles.heroBadge, display: 'inline-flex', alignItems: 'center', gap: '8px', animationDelay: '0s' }} className="hero-rise">
+              <Sparkles size={15} aria-hidden="true" />
+              Música personalizada com IA
+            </span>{' '}
+            <span style={{ display: 'block', animationDelay: '0.1s' }} className="hero-rise">
             Uma canção que <span className="hero-gradient-text">só existe porque </span>
             {/* "vocês existem" ganha o traço curvo do mockup. O SVG fica DENTRO do span para
                 acompanhar a quebra de linha do título — um traço posicionado por cima, em
@@ -250,6 +253,7 @@ export default function Home() {
                   strokeLinecap="round"
                 />
               </svg>
+            </span>
             </span>
           </h1>
 
@@ -418,7 +422,9 @@ export default function Home() {
                 <div style={{ position: 'relative', width: '100%', aspectRatio: '1', borderRadius: '14px', overflow: 'hidden', boxShadow: '0 8px 20px rgba(0,0,0,0.12)' }}>
                   <img 
                     src={item.cover} 
-                    alt={item.title} 
+                    alt={`Capa da música ${item.title}`}
+                    loading="lazy"
+                    decoding="async"
                     style={{ 
                       width: '100%', 
                       height: '100%', 
@@ -618,15 +624,14 @@ export default function Home() {
               },
             ].map((item, idx) => (
               <div key={idx} style={styles.faqItem} className="glass-card">
-                <button onClick={() => toggleFaq(idx)} style={styles.faqQuestion} aria-expanded={!!faqOpen[idx]}>
+                <button type="button" onClick={() => toggleFaq(idx)} style={styles.faqQuestion} aria-expanded={!!faqOpen[idx]} aria-controls={`faq-resposta-${idx}`}>
                   <span>{item.q}</span>
                   <ChevronDown size={18} aria-hidden="true" style={{ transform: faqOpen[idx] ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', color: 'var(--primary)', flexShrink: 0 }} />
                 </button>
-                {faqOpen[idx] && (
-                  <div style={styles.faqAnswer}>
-                    <p>{item.a}</p>
-                  </div>
-                )}
+                {/* Sempre no HTML, só escondida: montada apenas no clique, a resposta não existia para o Google. */}
+                <div id={`faq-resposta-${idx}`} hidden={!faqOpen[idx]} style={styles.faqAnswer}>
+                  <p>{item.a}</p>
+                </div>
               </div>
             ))}
           </div>
@@ -667,7 +672,7 @@ export default function Home() {
       <footer style={styles.footer}>
         <div className="container" style={styles.footerContainer}>
           <div style={styles.footerBrand}>
-            <Image src="/logo.png" alt="NSMusic" width={36} height={36} style={{ height: '36px', width: 'auto', marginBottom: '8px' }} />
+            <Image src="/logo-120.webp" alt="NSMusic" width={36} height={36} style={{ height: '36px', width: 'auto', marginBottom: '8px' }} />
             <p style={styles.footerTagline}>Eternizando momentos marcantes através de acordes e versos únicos.</p>
           </div>
           
@@ -742,6 +747,9 @@ const styles = {
     fontSize: '0.82rem',
     fontWeight: '600',
     marginBottom: '24px',
+    lineHeight: '1.6',
+    letterSpacing: 'normal',
+    fontFamily: 'var(--font-family-body)',
     color: '#F4F1FF',
     backgroundColor: 'rgba(255,255,255,0.06)',
     border: '1px solid rgba(255,255,255,0.14)',
