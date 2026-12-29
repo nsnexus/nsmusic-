@@ -18,6 +18,7 @@ import PainelPlayback from '@/components/admin/PainelPlayback';
 import AdminAudioPlayer from '@/components/admin/AdminAudioPlayer';
 import PlatformIcon from '@/components/admin/PlatformIcon';
 import EditarTelefoneCliente from '@/components/admin/EditarTelefoneCliente';
+import LiberarPacoteFamilia from '@/components/admin/LiberarPacoteFamilia';
 import { getOrderPlatform, PLATFORMS } from '@/lib/trafficSource';
 import { isStripePayment, calculateStripeFee, calculateStripeNet, getPayoutStatus } from '@/lib/paymentFees';
 import { isUSOrder } from '@/lib/country';
@@ -1190,6 +1191,7 @@ export default function OrderDetailsAdmin() {
                   ))}
                 </div>
                 <p style={{ margin: '10px 0 0', fontSize: '0.8rem', color: '#64748b' }}>Toque para liberar ou tirar e depois em Salvar.</p>
+                {!ehBonus && <LiberarPacoteFamilia order={order} orderId={order.id || orderId} onLiberado={fetchOrder} />}
                 {pago && (
                   <div style={{ marginTop: '14px' }}>
                     <button type="button" onClick={handleNotifyPayment} disabled={notifying || notifyCooldown > 0} style={{ ...styles.acao, width: '100%' }}>
