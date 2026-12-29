@@ -37,7 +37,7 @@ import { trackGooglePurchase } from '@/lib/googleAds';
 import { trackFbPurchase } from '@/lib/metaPixel';
 import { isOrderFromMeta, isOrderFromTikTok } from '@/lib/trafficSource';
 import { seloRedes, SeloRedesEstilo } from '@/lib/deliveryPackages';
-import OfertaLivroInfantil from '@/components/delivery/OfertaLivroInfantil';
+import OfertasEntrega from '@/components/delivery/OfertasEntrega';
 import ReceberPeloWhatsapp from '@/components/delivery/ReceberPeloWhatsapp';
 import { useNovaVersaoGravando } from '@/components/delivery/useNovaVersaoGravando';
 import DeliveryExperience from '@/components/delivery/DeliveryExperience';
@@ -2298,7 +2298,7 @@ function EntregaContent() {
           supportUrl={linkWhatsapp(whatsappSuporte, `Olá! Preciso de ajuda com o pedido ${activeOrder?.orderNumber || activeOrderId || orderId}.`)}
         />
         <ReceberPeloWhatsapp orderId={orderId} temMusica={Boolean(order?.audioUrl || order?.audioFiles?.length)} />
-        <OfertaLivroInfantil order={order} orderId={orderId} pago={isPaid} />
+        <OfertasEntrega order={order} orderId={orderId} pago={isPaid} />
         <CoverCropperModal
           isOpen={cropperModalOpen}
           imageSrc={cropperImageSrc}
