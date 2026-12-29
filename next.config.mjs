@@ -1,5 +1,24 @@
+
+// Endereços que servem uma cópia do site. Só as páginas PÚBLICAS vão para o domínio oficial (301).
+// De fora, de propósito: /api (webhooks), /voz (o painel gera link direto no pages.dev), /admin,
+// /entrega e demais páginas de cliente — nada do que já foi enviado por WhatsApp pode mudar.
+const HOSTS_COPIA = ['www.nsmusic.ia.br', 'nsmusic.pages.dev'];
+const PAGINAS_PUBLICAS = [
+  '/',
+  '/:pagina(criar|apoie|termos-de-uso|politica-de-privacidade)',
+  '/:pagina(musica-[a-z0-9-]+)',
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async redirects() {
+    return HOSTS_COPIA.flatMap((host) => PAGINAS_PUBLICAS.map((source) => ({
+      source,
+      has: [{ type: 'host', value: host.replaceAll('.', '\\.') }],
+      destination: `https://nsmusic.ia.br${source === '/' ? '/' : '/:pagina'}`,
+      statusCode: 301,
+    })));
+  },
   reactStrictMode: true,
   eslint: {
     ignoreDuringBuilds: true,

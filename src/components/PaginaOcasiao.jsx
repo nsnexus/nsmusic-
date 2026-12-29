@@ -69,7 +69,7 @@ export default function PaginaOcasiao({ ocasiao }) {
       <header style={s.header} className="glass-panel">
         <div className="container" style={s.headerContainer}>
           <Link href="/" style={s.marca}>
-            <Image src="/logo.png" alt="NSMusic" width={36} height={36} style={{ height: '36px', width: 'auto' }} />
+            <Image src="/logo-120.webp" alt="NSMusic" width={36} height={36} style={{ height: '36px', width: 'auto' }} />
             <span className="gradient-text" style={s.marcaTexto}>NSMusic</span>
           </Link>
           <Link href={linkCriar} className="btn btn-primary" style={s.ctaHeader}>

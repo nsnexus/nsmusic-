@@ -10,21 +10,20 @@ export const runtime = 'edge';
 
 const BASE = SITE_URL;
 
+// Sem lastModified de propósito: antes toda página dizia ter mudado "agora" a cada acesso, e o
+// Google passa a ignorar a data quando ela não é confiável. Melhor não informar do que informar errado.
 export default function sitemap() {
-  const agora = new Date();
-
   return [
-    { url: `${BASE}/`, lastModified: agora, changeFrequency: 'weekly', priority: 1 },
-    { url: `${BASE}/criar`, lastModified: agora, changeFrequency: 'weekly', priority: 0.9 },
+    { url: `${BASE}/`, changeFrequency: 'weekly', priority: 1 },
+    { url: `${BASE}/criar`, changeFrequency: 'weekly', priority: 0.9 },
     // Páginas de ocasião: é por onde a busca de cauda longa ("música para o dia das mães") chega.
     ...ocasioes.map((o) => ({
       url: `${BASE}/${o.slug}`,
-      lastModified: agora,
       changeFrequency: 'monthly',
       priority: 0.8,
     })),
-    { url: `${BASE}/apoie`, lastModified: agora, changeFrequency: 'monthly', priority: 0.3 },
-    { url: `${BASE}/termos-de-uso`, lastModified: agora, changeFrequency: 'yearly', priority: 0.2 },
-    { url: `${BASE}/politica-de-privacidade`, lastModified: agora, changeFrequency: 'yearly', priority: 0.2 },
+    { url: `${BASE}/apoie`, changeFrequency: 'monthly', priority: 0.3 },
+    { url: `${BASE}/termos-de-uso`, changeFrequency: 'yearly', priority: 0.2 },
+    { url: `${BASE}/politica-de-privacidade`, changeFrequency: 'yearly', priority: 0.2 },
   ];
 }
