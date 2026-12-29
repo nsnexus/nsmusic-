@@ -84,6 +84,7 @@ Não. Criar conta serve só para reencontrar as músicas depois, em "Minhas Mús
 
 - [Página inicial](${base}/)
 - [Criar minha música](${base}/criar)
+- [Quanto custa uma música personalizada](${base}/quanto-custa-uma-musica-personalizada)
 - [Termos de uso](${base}/termos-de-uso)
 - [Política de privacidade](${base}/politica-de-privacidade)
 

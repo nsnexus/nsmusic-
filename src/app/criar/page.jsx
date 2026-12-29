@@ -10,7 +10,7 @@ import { pushAdvancedMatching } from '@/lib/metaPixel';
 import { identifyTikTok, trackTikTok } from '@/lib/tiktokPixel';
 import { trackGooglePurchase } from '@/lib/googleAds';
 import { styles } from './wizardStyles';
-import { occasions } from './wizardOptions';
+import { occasions, recipients } from './wizardOptions';
 import { getStoredTrafficSource, isOrderFromTikTok } from '@/lib/trafficSource';
 import CustomAudioPreview from './CustomAudioPreview';
 import { usePromoverAudio } from '@/lib/usePromoverAudio';
@@ -526,6 +526,10 @@ export default function CriarMusica() {
         const resetParam = urlParams.get('reset') || urlParams.get('new') || urlParams.get('novo');
         const ocasiaoParam = urlParams.get('ocasiao');
         const ocasiaoValida = occasions.some((o) => o.id === ocasiaoParam) ? ocasiaoParam : '';
+        // ?para=Esposa (páginas por pessoa): já abre com a pessoa marcada. Só id do catálogo.
+        const paraParam = urlParams.get('para');
+        const pessoaDoLink = recipients.some((p) => p.id === paraParam && !['Outro', 'Eu mesmo'].includes(p.id))
+          ? { recipientType: paraParam, relationship: paraParam } : null;
         const origemParam = urlParams.get('origem');
         const orderRefParam = urlParams.get('orderRef');
 
@@ -548,6 +552,7 @@ export default function CriarMusica() {
           localStorage.removeItem('nsmusic_order_draft');
           const initialUpdates = {};
           if (ocasiaoValida) initialUpdates.occasion = ocasiaoValida;
+          if (pessoaDoLink) Object.assign(initialUpdates, pessoaDoLink);
           if (isNewFamilySong) {
             initialUpdates.familiaRef = urlParams.get('familiaRef');
             const chaveWhatsApp = CHAVE_WHATSAPP_PACOTE_FAMILIA + initialUpdates.familiaRef;
@@ -588,13 +593,14 @@ export default function CriarMusica() {
               ...prev,
               ...parsed.formData,
               ...(ocasiaoValida && !parsed.formData.occasion ? { occasion: ocasiaoValida } : {}),
+              ...(pessoaDoLink && !parsed.formData.relationship ? pessoaDoLink : {}),
               ...(orderRefParam ? { orderRef: orderRefParam, origem: origemParam || parsed.formData.origem || 'segunda_geracao', isSecondGeneration: true } : {}),
             }));
             if (parsed.formData.relationship === 'Eu mesmo' || parsed.formData.recipientType === 'Eu mesmo') {
               setIsSelfTribute(true);
             }
-          } else if (ocasiaoValida) {
-            setFormData((prev) => ({ ...prev, occasion: ocasiaoValida }));
+          } else if (ocasiaoValida || pessoaDoLink) {
+            setFormData((prev) => ({ ...prev, ...(ocasiaoValida ? { occasion: ocasiaoValida } : {}), ...(pessoaDoLink || {}) }));
           }
 
           if (parsed.orderId) setOrderId(parsed.orderId);
@@ -625,8 +631,8 @@ export default function CriarMusica() {
           } else if (currentOrderId && parsed.step >= 5) {
             checkOrderStatusInFirestore(currentOrderId, savedTaskId);
           }
-        } else if (ocasiaoValida) {
-          setFormData((prev) => ({ ...prev, occasion: ocasiaoValida }));
+        } else if (ocasiaoValida || pessoaDoLink) {
+          setFormData((prev) => ({ ...prev, ...(ocasiaoValida ? { occasion: ocasiaoValida } : {}), ...(pessoaDoLink || {}) }));
         }
       } catch (e) {
         console.warn("Erro ao restaurar rascunho:", e);

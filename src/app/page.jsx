@@ -642,7 +642,7 @@ export default function Home() {
           as páginas de ocasião — página sem link de dentro do site custa muito mais para indexar. */}
       <section className="container" style={{ padding: '30px 0 10px' }}>
         <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '14px', textAlign: 'center' }}>
-          Música personalizada por ocasião
+          Música personalizada por ocasião e por pessoa
         </h2>
         {/* Grade em vez de linha que quebra: os títulos têm comprimentos muito diferentes, e no
             celular cada um virava uma linha de largura própria — a coluna ficava serrilhada. */}
@@ -678,6 +678,7 @@ export default function Home() {
           
           <div className="footer-rights" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div className="footer-links" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+              <Link href="/quanto-custa-uma-musica-personalizada" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Quanto custa uma música personalizada</Link>
               <Link href="/politica-de-privacidade" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Política de Privacidade</Link>
               <Link href="/termos-de-uso" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Termos de Uso</Link>
             </div>
