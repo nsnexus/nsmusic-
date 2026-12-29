@@ -14,7 +14,9 @@ const nextConfig = {
   async redirects() {
     return HOSTS_COPIA.flatMap((host) => PAGINAS_PUBLICAS.map((source) => ({
       source,
-      has: [{ type: 'host', value: host.replaceAll('.', '\\.') }],
+      // Sem escapar os pontos: na Cloudflare (next-on-pages) o host é comparado como texto exato, não
+      // como regex. Com "\\." funcionava no next start e não redirecionava em produção.
+      has: [{ type: 'host', value: host }],
       destination: `https://nsmusic.ia.br${source === '/' ? '/' : '/:pagina'}`,
       statusCode: 301,
     })));
