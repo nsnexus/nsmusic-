@@ -31,7 +31,11 @@ export function organizationJsonLd() {
     description:
       'Estúdio brasileiro que cria músicas personalizadas com inteligência artificial a partir da história contada pelo cliente.',
     // Perfis oficiais: é o que liga o site à marca para o Google. Só entra endereço confirmado.
-    sameAs: ['https://www.instagram.com/_nsmusic'],
+    sameAs: [
+      'https://www.instagram.com/_nsmusic',
+      'https://www.facebook.com/profile.php?id=61593071278564',
+      'https://www.tiktok.com/@nsmusic_',
+    ],
     areaServed: 'BR',
     contactPoint: {
       '@type': 'ContactPoint',
