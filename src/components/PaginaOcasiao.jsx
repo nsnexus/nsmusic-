@@ -55,7 +55,8 @@ function jsonLdDaOcasiao(ocasiao) {
 }
 
 export default function PaginaOcasiao({ ocasiao }) {
-  const linkCriar = `/criar?ocasiao=${encodeURIComponent(ocasiao.ocasiaoWizard)}`;
+  const linkCriar = `/criar?ocasiao=${encodeURIComponent(ocasiao.ocasiaoWizard)}`
+    + (ocasiao.pessoa ? `&para=${encodeURIComponent(ocasiao.pessoa)}` : '');
   const outras = ocasioes.filter((o) => o.slug !== ocasiao.slug);
 
   return (
@@ -110,6 +111,30 @@ export default function PaginaOcasiao({ ocasiao }) {
           </ul>
         </section>
 
+        {ocasiao.guia && (
+          <section className="container" style={s.secao}>
+            <h2 style={s.h2}>{ocasiao.guia.titulo}</h2>
+            <p style={s.paragrafo}>{ocasiao.guia.texto}</p>
+            <ul style={s.lista}>
+              {ocasiao.guia.itens.map(([rotulo, texto]) => (
+                <li key={rotulo} style={s.listaItem}><strong>{rotulo}:</strong> {texto}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {ocasiao.exemplo && (
+          <section className="container" style={s.secao}>
+            <h2 style={s.h2}>{ocasiao.exemplo.titulo}</h2>
+            <p style={s.paragrafo}>Exemplo ilustrativo. A pessoa conta assim:</p>
+            <p style={s.paragrafo}>{ocasiao.exemplo.historia}</p>
+            <p style={s.paragrafo}>E um trecho da letra pode ficar assim:</p>
+            <blockquote style={s.letra}>
+              {ocasiao.exemplo.letra.map((verso) => <span key={verso} style={{ display: 'block' }}>{verso}</span>)}
+            </blockquote>
+          </section>
+        )}
+
         <section className="container" style={s.secao}>
           <h2 style={s.h2}>Como funciona</h2>
           <ol style={s.passos}>
@@ -130,7 +155,7 @@ export default function PaginaOcasiao({ ocasiao }) {
         </section>
 
         <section className="container" style={s.secao}>
-          <h2 style={s.h2}>Estilos que combinam com essa ocasião</h2>
+          <h2 style={s.h2}>Estilos que combinam {ocasiao.pessoa ? 'com ela' : 'com essa ocasião'}</h2>
           <div style={s.chips}>
             {ocasiao.estilos.map((estilo) => (
               <span key={estilo} style={s.chip}>{estilo}</span>
@@ -162,7 +187,9 @@ export default function PaginaOcasiao({ ocasiao }) {
               cantar junto.
             </li>
           </ul>
-          <p style={s.paragrafoPequeno}>Pagamento por Pix ou cartão de crédito. Sem assinatura e sem mensalidade.</p>
+          <p style={s.paragrafoPequeno}>Pagamento por Pix ou cartão de crédito. Sem assinatura e sem mensalidade.{' '}
+            <Link href="/quanto-custa-uma-musica-personalizada" style={{ color: 'var(--primary)', fontWeight: 600 }}>Compare com outros jeitos de fazer</Link>.
+          </p>
         </section>
 
         <section className="container" style={s.secao}>
@@ -188,7 +215,7 @@ export default function PaginaOcasiao({ ocasiao }) {
         </section>
 
         <section className="container" style={s.secao}>
-          <h2 style={s.h2}>Outras ocasiões</h2>
+          <h2 style={s.h2}>Outras músicas personalizadas</h2>
           <div style={s.chips}>
             {outras.map((outra) => (
               <Link key={outra.slug} href={`/${outra.slug}`} style={s.chipLink}>
@@ -253,6 +280,10 @@ const s = {
 
   lista: { listStyle: 'disc', paddingLeft: '22px', display: 'flex', flexDirection: 'column', gap: '10px' },
   listaItem: { color: 'var(--text-secondary)', lineHeight: '1.65', fontSize: '0.98rem' },
+  letra: {
+    margin: '0 0 14px', padding: '18px 20px', borderRadius: '14px', backgroundColor: 'var(--primary-light)',
+    color: 'var(--text-primary)', fontStyle: 'italic', lineHeight: '1.8', fontSize: '1.02rem',
+  },
   passos: { paddingLeft: '22px', display: 'flex', flexDirection: 'column', gap: '12px' },
   passo: { color: 'var(--text-secondary)', lineHeight: '1.65', fontSize: '0.98rem' },
 

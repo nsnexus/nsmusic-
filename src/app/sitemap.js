@@ -22,6 +22,7 @@ export default function sitemap() {
       changeFrequency: 'monthly',
       priority: 0.8,
     })),
+    { url: `${BASE}/quanto-custa-uma-musica-personalizada`, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${BASE}/apoie`, changeFrequency: 'monthly', priority: 0.3 },
     { url: `${BASE}/termos-de-uso`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${BASE}/politica-de-privacidade`, changeFrequency: 'yearly', priority: 0.2 },

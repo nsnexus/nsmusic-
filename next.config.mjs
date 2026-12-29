@@ -5,7 +5,7 @@
 const HOSTS_COPIA = ['www.nsmusic.ia.br', 'nsmusic.pages.dev'];
 const PAGINAS_PUBLICAS = [
   '/',
-  '/:pagina(criar|apoie|termos-de-uso|politica-de-privacidade)',
+  '/:pagina(criar|apoie|quanto-custa-uma-musica-personalizada|termos-de-uso|politica-de-privacidade)',
   '/:pagina(musica-[a-z0-9-]+)',
 ];
 

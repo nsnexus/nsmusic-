@@ -133,7 +133,7 @@ export const ocasioes = [
         'Pode. Escolha a ocasião Pedido de Namoro no formulário e escreva na história o que você '
         + 'quer pedir. A letra é construída em cima disso.'],
       ['Consigo escolher a voz que canta?',
-        'Consegue. Voz masculina, feminina ou dueto, e o estilo musical entre 18 opções.'],
+        'Consegue. Voz masculina, feminina ou dueto, e o estilo musical entre mais de 25 opções.'],
       ['Posso mandar a música com uma carta junto?',
         'Pode. A Carta Virtual (R$ 3,99) é escrita a partir da mesma história e abre numa página '
         + 'própria, com envelope animado, para você mandar o link.'],
@@ -477,6 +477,126 @@ export const ocasioes = [
         'Serve. É barato (R$ 9,99) e fica pronto em minutos, então dá para fazer em cima da hora.'],
       ['Pode ser para alguém que vai passar o Natal longe?',
         'Pode. Você manda o link ou o MP3 pelo WhatsApp e a pessoa ouve onde estiver.'],
+    ],
+  },
+  // Páginas por PESSOA (29/12/2026). Mesma estrutura das de ocasião; `pessoa` é um id de
+  // wizardOptions.js:recipients e já abre o formulário com ela marcada. Poucas e escritas uma a uma,
+  // de propósito: página repetida só trocando o nome é o que o Google trata como spam.
+  {
+    slug: 'musica-para-esposa',
+    ocasiaoWizard: 'Declaração de Amor',
+    pessoa: 'Esposa',
+    titulo: 'Música para Esposa Personalizada com IA',
+    h1: 'Música para esposa, com o nome dela e a vida que vocês construíram',
+    descricao:
+      'Crie uma música para sua esposa com o nome dela e a história de vocês: o começo, os filhos, '
+      + 'a rotina. Ouça a prévia grátis e leve 2 versões em MP3 HD por R$ 9,99.',
+    palavrasChave: [
+      'música para esposa', 'música personalizada para esposa', 'presente para esposa',
+      'homenagem para esposa em música',
+    ],
+    intro: [
+      'Depois de alguns anos juntos, "eu te amo" vira bom-dia. O que ainda pega a pessoa de surpresa é '
+      + 'perceber que você reparou: no café que ela deixa pronto, na força que ela fez naquele ano '
+      + 'difícil, no jeito que ela ri de si mesma.',
+      'É esse tipo de detalhe que vira letra aqui. Você conta, a inteligência artificial escreve e '
+      + 'grava a canção, e você ouve a prévia antes de pagar. Não precisa de data marcada: '
+      + 'serve até para uma terça-feira qualquer.',
+    ],
+    bullets: [
+      'O nome ou o apelido dela cantado na letra.',
+      'Você lê e ajusta a letra antes de a música ser gravada.',
+      'Duas versões completas em MP3 HD, com arranjos diferentes.',
+      'Voz masculina, para soar como você falando com ela, ou feminina, ou dueto.',
+    ],
+    guia: {
+      titulo: 'O que contar para a letra falar dela de verdade',
+      texto: 'Quanto mais concreto, melhor. "Ela é maravilhosa" serve para qualquer esposa; os exemplos abaixo só servem para a sua.',
+      itens: [
+        ['Como começou', 'onde se viram pela primeira vez, quem puxou assunto, o que quase deu errado.'],
+        ['Uma fase difícil', 'desemprego, mudança, doença na família, e o que ela fez quando apertou.'],
+        ['O dia a dia', 'a mania, a comida, a frase que ela repete, a música que ela canta errado.'],
+        ['Quem vocês viraram', 'os filhos, a casa, o sonho que ainda falta.'],
+      ],
+    },
+    exemplo: {
+      titulo: 'Da história para a letra',
+      historia: '"Conheci a Renata na fila do ônibus, em 2009. A gente casou sem dinheiro nenhum e jantou pastel na lua de mel."',
+      letra: ['Era só uma fila e um ônibus que não vinha,', 'e eu torcendo pra demorar mais.', 'Lua de mel de pastel e guardanapo,', 'Renata, eu nunca quis nada a mais.'],
+    },
+    estilos: ['Romântica', 'Sertanejo Raiz', 'MPB / Bossa Nova', 'Pagode Anos 90', 'Gospel / Adoração', 'Flash Back'],
+    climaSugerido: 'Romântica ou Nostálgica',
+    faq: [
+      ['Serve para aniversário de casamento?',
+        'Serve. Conte quantos anos vocês fazem e o que marcou cada fase. No formulário, troque a ocasião '
+        + 'para Aniv. de Casamento e a letra segue por aí.'],
+      ['Não sei escrever coisa romântica. Consigo fazer?',
+        'Consegue. Você só conta os fatos, do seu jeito, como contaria para um amigo. Quem transforma em '
+        + 'verso é a inteligência artificial, e você ajusta o que não soar como você.'],
+      ['Como entregar a música para ela?',
+        'Pelo WhatsApp no meio do expediente, no som do carro ou no jantar. Se quiser algo para ela '
+        + 'assistir, o Vídeo Homenagem (R$ 6,90) junta de 10 a 20 fotos de vocês com a música.'],
+      ['Dá para usar num pedido de desculpa?',
+        'Dá. Diga na história o que aconteceu e o que você quer dizer agora. A letra sai em cima disso, e '
+        + 'você confere cada linha antes de gravar.'],
+    ],
+  },
+  {
+    slug: 'musica-para-mae',
+    ocasiaoWizard: 'Homenagem',
+    pessoa: 'Mãe',
+    titulo: 'Música para Mãe Personalizada com IA',
+    h1: 'Música para mãe, contando o que ela fez e nunca cobrou',
+    descricao:
+      'Homenageie sua mãe em qualquer data: conte a história dela e receba uma música com o nome e as '
+      + 'lembranças que só a família conhece. Prévia grátis e 2 versões em MP3 HD por R$ 9,99.',
+    palavrasChave: [
+      'música para mãe', 'música personalizada para mãe', 'homenagem para mãe',
+      'música de aniversário para mãe',
+    ],
+    intro: [
+      'Mãe costuma guardar tudo: desenho da escola, dente de leite, áudio de WhatsApp. Uma música com '
+      + 'o nome dela, contando a história dela, entra nessa coleção e não sai mais.',
+      'Serve para o aniversário, para os 60 ou 70 anos, para a aposentadoria, para agradecer sem motivo '
+      + 'ou para lembrar de quem já partiu. Você escreve as lembranças, lê a letra pronta e ouve a '
+      + 'prévia antes de decidir.',
+    ],
+    bullets: [
+      'O nome dela, dos filhos e dos netos podem entrar na letra.',
+      'Você lê e ajusta a letra antes de a música ser gravada.',
+      'Duas versões completas em MP3 HD, com arranjos diferentes.',
+      'Dá para fazer em nome de todos os irmãos, com uma lembrança de cada um.',
+    ],
+    guia: {
+      titulo: 'Perguntas que ajudam a lembrar',
+      texto: 'Se travar na hora de escrever, responda duas ou três destas. Já é material suficiente para uma letra boa.',
+      itens: [
+        ['No que ela trabalhou', 'costura, roça, sala de aula, casa dos outros, e a hora em que saía de casa.'],
+        ['O cheiro da casa', 'o bolo, o café, o feijão, o quintal, a planta que ninguém podia tocar.'],
+        ['A frase dela', 'aquela que os filhos repetem rindo até hoje.'],
+        ['O que você só entendeu depois', 'o que ela abriu mão e nunca comentou.'],
+      ],
+    },
+    exemplo: {
+      titulo: 'Da história para a letra',
+      historia: '"Minha mãe, dona Lurdes, costurava até de madrugada pra pagar a escola dos três filhos. A gente dormia com o barulho da máquina."',
+      letra: ['A máquina cantava enquanto a casa dormia,', 'cada ponto, um caderno, um lápis, um chão.', 'Dona Lurdes, seus três viraram gente', 'na linha que passou pela sua mão.'],
+    },
+    estilos: ['Sertanejo Raiz', 'Gospel / Adoração', 'MPB / Bossa Nova', 'Samba / Pagode', 'Folk Acústico', 'Flash Back'],
+    climaSugerido: 'Emocionante ou Nostálgica',
+    faq: [
+      ['Serve para o aniversário da minha mãe?',
+        'Serve. No formulário, troque a ocasião para Aniversário e diga quantos anos ela faz. A letra '
+        + 'junta a comemoração com a história dela.'],
+      ['Posso homenagear minha mãe que já faleceu?',
+        'Pode. Escolha o clima Nostálgica ou Melancólica e conte as lembranças que quer guardar. Você lê a '
+        + 'letra inteira antes da gravação, para ter certeza de que está do jeito que ela merece.'],
+      ['Somos vários irmãos. Dá para fazer uma música de todos?',
+        'Dá. Junte num texto só uma lembrança de cada filho, com os nomes. A letra cita quem você '
+        + 'informar, e o valor é o mesmo.'],
+      ['Ela não usa bem o celular. Como faço para ela ouvir?',
+        'Baixe o MP3 e toque você mesmo, na caixa de som ou na televisão. O arquivo é seu e não depende de '
+        + 'aplicativo nem de internet depois de baixado.'],
     ],
   }
 ];

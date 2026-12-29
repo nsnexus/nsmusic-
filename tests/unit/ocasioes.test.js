@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync } from 'node:fs';
 import { ocasioes, getOcasiao } from '@/lib/ocasioes';
-import { occasions } from '../../src/app/criar/wizardOptions';
+import { occasions, recipients } from '../../src/app/criar/wizardOptions';
 
 // As páginas de ocasião existem para serem lidas por buscador e assistente. Um slug duplicado, uma
 // FAQ vazia ou um `ocasiaoWizard` que não existe no formulário quebram exatamente isso — e sem
@@ -21,6 +22,17 @@ describe('páginas de ocasião', () => {
       // tem que escolher de novo a ocasião que ele já escolheu ao clicar.
       expect(ids.has(ocasiao.ocasiaoWizard)).toBe(true);
     }
+  });
+
+  it('página por pessoa aponta para alguém do catálogo do wizard', () => {
+    const ids = new Set(recipients.map((r) => r.id));
+    const porPessoa = ocasioes.filter((o) => o.pessoa);
+    expect(porPessoa.length).toBeGreaterThanOrEqual(2);
+    for (const o of porPessoa) expect(ids.has(o.pessoa)).toBe(true);
+  });
+
+  it('toda página da lista tem a rota criada', () => {
+    for (const o of ocasioes) expect(existsSync(`src/app/${o.slug}/page.jsx`)).toBe(true);
   });
 
   it('todo campo que vira metadado está preenchido', () => {
