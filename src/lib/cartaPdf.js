@@ -138,6 +138,18 @@ function raminho(doc, x, y, dx, dy) {
   comOpacidade(doc, 0.55, () => doc.circle(x + dx * 30, y + dy * 24, 1.2, 'F'));
 }
 
+const TOPO_OUTRAS = 48; // abaixo do raminho do canto
+
+// Tamanhos do texto, do normal ao menor que ainda se lê bem impresso. A carta usa o maior
+// que gasta menos folhas (29/12/2026: o cliente quer imprimir uma página só, com o QR Code nela).
+const TAMANHOS = [
+  { fonte: 12.2, passo: 6.9, margem: 26 },
+  { fonte: 11.6, passo: 6.4, margem: 25 },
+  { fonte: 11, passo: 5.9, margem: 24 },
+  { fonte: 10.5, passo: 5.5, margem: 22 },
+  { fonte: 10, passo: 5.1, margem: 21 },
+];
+
 export async function gerarCartaPdf({ texto, honoree, remetente, url, fontes = null, foto = null }) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -213,29 +225,47 @@ export async function gerarCartaPdf({ texto, honoree, remetente, url, fontes = n
   y = Math.max(y + 14, foto ? 82 : 0);
 
   // Corpo
-  const larg = W - M * 2;
-  const passo = 6.9;
   const limite = H - 46;
-  const corpo = () => { doc.setFont(fSerif, 'normal'); doc.setFontSize(12.2); doc.setTextColor(...COR.tinta); };
-  corpo();
+  const assinatura = textoParaPdf(remetente);
   const paragrafos = textoParaPdf(texto).split('\n');
+  // Mesma conta do desenho abaixo, sem desenhar: quantas folhas a carta gasta neste tamanho?
+  const contarFolhas = (t) => {
+    doc.setFont(fSerif, 'normal'); doc.setFontSize(t.fonte);
+    let yy = y; let folhas = 1;
+    for (const par of paragrafos) {
+      if (!par.trim()) { yy += t.passo * 0.55; continue; }
+      const n = doc.splitTextToSize(par.trim(), W - t.margem * 2).length;
+      for (let i = 0; i < n; i += 1) {
+        if (yy > limite) { folhas += 1; yy = TOPO_OUTRAS; }
+        yy += t.passo;
+      }
+      yy += t.passo * 0.35;
+    }
+    return assinatura && yy + 6 > limite - 8 ? folhas + 1 : folhas;
+  };
+  // O maior texto que gasta menos folhas: evita também a assinatura sozinha na última.
+  const folhas = TAMANHOS.map(contarFolhas);
+  const { fonte, passo, margem: mx } = TAMANHOS[folhas.indexOf(Math.min(...folhas))];
+  const larg = W - mx * 2;
+  const corpo = () => { doc.setFont(fSerif, 'normal'); doc.setFontSize(fonte); doc.setTextColor(...COR.tinta); };
+  corpo();
   let primeiraLinha = true;
   for (const par of paragrafos) {
     if (!par.trim()) { y += passo * 0.55; continue; }
     const linhas = doc.splitTextToSize(par.trim(), larg);
     for (const linha of linhas) {
-      if (y > limite) { doc.addPage(); fundo(false); y = 40; corpo(); }
+      if (y > limite) { doc.addPage(); fundo(false); y = TOPO_OUTRAS; corpo(); }
       if (primeiraLinha) {
         // capitular: primeira letra maior, em script e rosa
         const letra = linha.charAt(0); const resto = linha.slice(1);
         doc.setFont(fScript, 'normal'); doc.setFontSize(26); doc.setTextColor(...COR.rosa);
-        doc.text(letra, M, y + 1.2);
+        doc.text(letra, mx, y + 1.2);
         const wLetra = doc.getTextWidth(letra) + 0.8;
         corpo();
-        doc.text(resto, M + wLetra, y);
+        doc.text(resto, mx + wLetra, y);
         primeiraLinha = false;
       } else {
-        doc.text(linha, M, y);
+        doc.text(linha, mx, y);
       }
       y += passo;
     }
@@ -243,23 +273,22 @@ export async function gerarCartaPdf({ texto, honoree, remetente, url, fontes = n
   }
 
   // Assinatura
-  const assinatura = textoParaPdf(remetente);
   if (assinatura) {
     y += 6;
     if (y > limite - 8) { doc.addPage(); fundo(false); y = 50; }
     doc.setFont(fSerifIt, estiloIt); doc.setFontSize(11); doc.setTextColor(...COR.suave);
-    doc.text('com todo carinho,', W - M, y, { align: 'right' });
+    doc.text('com todo carinho,', W - mx, y, { align: 'right' });
     y += 12;
     doc.setFont(fScript, 'normal'); doc.setFontSize(30); doc.setTextColor(...COR.ouro);
-    doc.text(assinatura, W - M, y, { align: 'right' });
+    doc.text(assinatura, W - mx, y, { align: 'right' });
   }
 
-  // Rodapé em todas as páginas
+  // Rodapé em todas as páginas, com o QR Code em todas: quem imprime só a primeira também leva ele.
   const total = doc.getNumberOfPages();
   for (let p = 1; p <= total; p += 1) {
     doc.setPage(p);
     const yR = H - 26;
-    if (url && p === total) {
+    if (url) {
       const rotulo = 'Ouça a música desta carta';
       doc.setFont(fSerif, 'normal'); doc.setFontSize(9.5);
       const wRot = doc.getTextWidth(rotulo) + 16;
