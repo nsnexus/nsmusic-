@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { abrirRotaAdmin } from '@/lib/adminRoute';
-import { lerTreino, salvarPersona, ensinar, apagarLicao, apagarDuvida } from '@/lib/personaConfig';
+import { semAtendente } from '@/lib/ausencia';
+import { lerTreino, lerAusencia, salvarAusencia, marcarPresenca, salvarPersona, ensinar, apagarLicao, apagarDuvida } from '@/lib/personaConfig';
 
 export const runtime = 'edge';
 
@@ -10,10 +11,14 @@ const falha = (err) => {
   return NextResponse.json({ error: 'Não deu para falar com o banco agora. Tente de novo.' }, { status: 500 });
 };
 
+const presenca = (ausencia) => NextResponse.json({ ausencia, fora: semAtendente(ausencia) });
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export async function GET(req) {
   const { env, resposta } = await abrirRotaAdmin(req);
   if (resposta) return resposta;
   try {
+    if (new URL(req.url).searchParams.get('so') === 'ausencia') return presenca(await lerAusencia(env));
     return NextResponse.json(await lerTreino(env));
   } catch (err) {
     return falha(err);
@@ -28,6 +33,13 @@ export async function POST(req) {
   try {
     if (acao === 'salvar_persona') {
       return NextResponse.json({ persona: await salvarPersona({ ligada: body.ligada !== false, nome: body.nome, jeito: body.jeito }, env) });
+    }
+    if (acao === 'marcar_presenca') return presenca(await marcarPresenca(body.fora === true, env));
+    if (acao === 'salvar_ausencia') {
+      const inicio = String(body.inicio || '');
+      const fim = String(body.fim || '');
+      if (!HORA.test(inicio) || !HORA.test(fim) || inicio === fim) return NextResponse.json({ error: 'Escolha dois horários diferentes.' }, { status: 400 });
+      return presenca(await salvarAusencia({ ligado: body.ligado !== false, inicio, fim }, env));
     }
     if (acao === 'ensinar') {
       const situacao = String(body.situacao || '').trim();

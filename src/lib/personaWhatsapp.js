@@ -13,6 +13,7 @@ import { conferirPagamento, letraComparavel, montarLinksDaMusica } from './agent
 import { videoLiberado } from './agentSuporte.js';
 import { lerConfigAtendente } from './atendenteConhecimento.js';
 import { lerPersona } from './personaConfig.js';
+import { instrucaoSemAtendente, serveSemAtendente, textoSemAtendente } from './ausencia.js';
 import { getPriceForSku } from './pricing.js';
 import { bonusDisponivel, bonusVinculadoId, pedidoEhBonus, pedidoJaGerou } from './bonusAutomatico.js';
 import { pagoNoLugar } from './pagoNoLugar.js';
@@ -421,7 +422,7 @@ function comPrazo(promessa, ms) {
  * Um turno da atendente.
  * @returns {Promise<{falhou: true, motivo: string} | {resposta: string, acao: string, pedido: object|null, nota: string, duvida: string}>}
  */
-export async function conversar({ mensagens, historico = [], nota = '', pedidos = [], pedidoId = '', esperandoComprovante = false, proposta: propostaAnterior = null, telefone = '', recursos = [] }, env = {}, deps = {}) {
+export async function conversar({ mensagens, historico = [], nota = '', pedidos = [], pedidoId = '', esperandoComprovante = false, proposta: propostaAnterior = null, telefone = '', recursos = [], ausente = false, naFila = false }, env = {}, deps = {}) {
   const ia = deps.ia || runJsonCompletion;
   if (!deps.ia && !temIA(env)) return { falhou: true, motivo: 'sem_ia' };
   const [persona, conhecimento] = await Promise.all([
@@ -486,6 +487,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       `AGORA: ${agora}`,
       nota ? `SUA NOTA SOBRE O CLIENTE: ${nota}` : '',
       esperandoComprovante ? 'Você está esperando o comprovante do Pix deste cliente.' : '',
+      ausente ? instrucaoSemAtendente(naFila) : '',
       `CONVERSA ATÉ AQUI:\n${conversaTxt || '(primeira mensagem)'}`,
       `MENSAGENS NOVAS DO CLIENTE:\n${mensagens.map((m) => `> ${String(m).slice(0, 1200)}`).join('\n')}`,
     ].filter(Boolean).join('\n\n');
@@ -677,11 +679,16 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       : problemaNaResposta(resposta, dados, lista.some(pago));
     if (problema) { resultados.push(`Sua resposta foi barrada: ${problema}. Escreva de novo só com o que está nos dados.`); continue; }
 
+    // Sem ninguém para atender: não pode prometer hora, e quem espera música aprende a baixar sozinho.
+    const linkBaixar = acao === 'mandar_musicas' ? montarLinksDaMusica(alvo).linkEntrega : '';
+    const final = ausente && ['mandar_musicas', 'chamar_equipe'].includes(acao) && !serveSemAtendente(resposta, linkBaixar)
+      ? textoSemAtendente(linkBaixar) : resposta;
+
     // Recebeu as 2 e tem bônus esperando: já fica sabendo onde estão as outras 2.
     const linkBonus = acao === 'mandar_musicas' ? linkBonusPendente(alvo, lista) : '';
-    const jaSabe = !linkBonus || [resposta, ...historico.map((m) => String(m.texto))].some((t) => t.includes('origem=segunda_geracao'));
+    const jaSabe = !linkBonus || [final, ...historico.map((m) => String(m.texto))].some((t) => t.includes('origem=segunda_geracao'));
     return {
-      resposta: jaSabe ? resposta : `${resposta}\n\nE ainda tem mais 2 pra você: são da sua música bônus, que é grátis. Você cria com outra história ou outro ritmo. Não tem prazo, só precisa entrar por este link, que é o do seu pedido pago:\n${linkBonus}`,
+      resposta: jaSabe ? final : `${final}\n\nE ainda tem mais 2 pra você: são da sua música bônus, que é grátis. Você cria com outra história ou outro ritmo. Não tem prazo, só precisa entrar por este link, que é o do seu pedido pago:\n${linkBonus}`,
       acao,
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),
