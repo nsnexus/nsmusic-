@@ -12,6 +12,9 @@ const pedidoPago = {
   audioFiles: ['https://cdn/v1.mp3', 'https://cdn/v2.mp3'],
 };
 
+// O horário real do relógio não pode mudar o resultado dos testes.
+let semGente = false;
+vi.mock('@/lib/ausencia.js', async (original) => ({ ...(await original()), semAtendente: () => semGente }));
 vi.mock('@/lib/agentSuporte.js', () => ({
   tentarAtenderSuporte: async () => suporteResposta,
   classificarIntencao: async () => ({ intencao: 'OUTRO', detalhe: '' }),
@@ -52,6 +55,7 @@ const { situacaoDoAjuste, tipoDeMidia, lerPayloadAutoResponder, processarAutoRes
 beforeEach(() => {
   estado = {};
   pausado = false;
+  semGente = false;
   suporteResposta = { atendido: false };
 });
 
@@ -215,5 +219,43 @@ describe('AutoResponder for WA handler', () => {
     expect(t1).toContain('instagram.com/_nsmusic');
     expect(pausado).toBe(true); // continua pausado!
     expect((await q('obg')).replies).toEqual([]); // não repete em menos de 6h
+  });
+
+  it('sem atendente: não promete, ensina os três pontinhos, segue respondendo e não duplica a fila', async () => {
+    semGente = true;
+    const r = await q('3');
+    const t = r.replies[0].message;
+    expect(t).toContain('não tem nenhum atendente disponível');
+    expect(t).toContain('três pontinhos');
+    expect(t).toContain('https://nsmusic.ia.br/entrega?orderId=ord1');
+    expect(t).not.toMatch(/instantinho|\d ?h\b/);
+    expect(r.audioJob.orderId).toBe('ord1'); // continua na fila do dono
+
+    suporteResposta = { atendido: true, resposta: 'Claro, me conta em qual passo travou?' };
+    expect(await dizer('não achei esses pontinhos')).toContain('qual passo');
+    suporteResposta = { atendido: true, opcao: 'musicas' };
+    expect((await q('me manda as músicas aqui')).audioJob).toBeUndefined();
+
+    // Ele voltou: a conversa é dele, ela fica quieta.
+    semGente = false;
+    expect((await q('oi, alguém aí?')).replies).toEqual([]);
+  });
+
+  it('sem atendente: quem pede uma pessoa entra na lista do dono uma vez só', async () => {
+    semGente = true;
+    await q('menu');
+    const r = await q('6');
+    expect(r.replies[0].message).toContain('não tem nenhum atendente disponível');
+    expect(r.atendimento.novo).toBe(true);
+    suporteResposta = { atendido: true, entregarHumano: true };
+    const de_novo = await q('quero falar com alguém');
+    expect(de_novo.atendimento.novo).toBe(false);
+    expect(de_novo.replies).toHaveLength(1);
+  });
+
+  it('quem já estava com o dono antes de ele sair continua em silêncio', async () => {
+    await q('3');
+    semGente = true;
+    expect((await q('e aí')).replies).toEqual([]);
   });
 });

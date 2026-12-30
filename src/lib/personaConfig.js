@@ -5,6 +5,7 @@
 // texto de cliente — senão qualquer um ensinaria a atendente a prometer o que não existe.
 
 import { getSupabaseEdge } from './supabase-edge.js';
+import { normalizarAusencia, marcarManual } from './ausencia.js';
 
 export const CHAVE_PERSONA = 'atendente_persona';
 const PREFIXO_DUVIDA = 'atendente_duvida_';
@@ -26,6 +27,7 @@ export function normalizarPersona(v) {
     ligada: p.ligada !== false,
     nome: texto(p.nome, 30) || PERSONA_PADRAO.nome,
     jeito: texto(p.jeito, 1500) || PERSONA_PADRAO.jeito,
+    ausencia: normalizarAusencia(p.ausencia),
     licoes: (Array.isArray(p.licoes) ? p.licoes : [])
       .map((l) => ({ id: texto(l?.id, 40), situacao: texto(l?.situacao, 400), resposta: texto(l?.resposta, 600), em: texto(l?.em, 30) }))
       .filter((l) => l.id && l.situacao && l.resposta)
@@ -68,6 +70,24 @@ export async function salvarPersona({ ligada, nome, jeito }, env = {}) {
   const supabase = banco(env);
   const atual = await lerParaEditar(supabase);
   return gravar(supabase, normalizarPersona({ ...atual, ligada, nome, jeito }));
+}
+
+export async function lerAusencia(env = {}) {
+  return (await lerParaEditar(banco(env))).ausencia;
+}
+
+/** Horário fixo do dono. Não mexe no botão manual: quem marcou que saiu continua fora. */
+export async function salvarAusencia({ ligado, inicio, fim }, env = {}) {
+  const supabase = banco(env);
+  const atual = await lerParaEditar(supabase);
+  return (await gravar(supabase, normalizarPersona({ ...atual, ausencia: { ...atual.ausencia, ligado, inicio, fim } }))).ausencia;
+}
+
+/** Botão "Vou sair agora" / "Voltei". */
+export async function marcarPresenca(fora, env = {}) {
+  const supabase = banco(env);
+  const atual = await lerParaEditar(supabase);
+  return (await gravar(supabase, normalizarPersona({ ...atual, ausencia: marcarManual(atual.ausencia, fora) }))).ausencia;
 }
 
 export async function ensinar({ situacao, resposta, duvidaId = '' }, env = {}) {

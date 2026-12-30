@@ -29,6 +29,9 @@ let pedidos = [pedido];
 let pausado = false;
 const ia = vi.fn();
 
+// O horário real do relógio não pode mudar o resultado dos testes.
+let semGente = false;
+vi.mock('@/lib/ausencia.js', async (original) => ({ ...(await original()), semAtendente: () => semGente }));
 vi.mock('@/lib/supabase-edge.js', () => ({ getSupabaseEdge: () => banco }));
 vi.mock('@/lib/gemini.js', () => ({ runJsonCompletion: (...a) => ia(...a), runTextCompletion: async () => '' }));
 vi.mock('@/lib/orderLookup.js', () => ({
@@ -54,7 +57,7 @@ const deps = { persona: PERSONA_PADRAO, conhecimento: 'Música: R$ 9,99' };
 const falar = (resposta, resto = {}) => ({ resposta, acao: null, pedido: 'ord1', nota: '', duvida: '', ...resto });
 const mandar = (message, recursos = ['videos', 'acompanhar']) => processarAutoResponder({ recursos, messengerPackageName: 'com.whatsapp.w4b', query: { sender: '+5511999990000', message } }, env);
 
-beforeEach(() => { linhas.clear(); ia.mockReset(); pausado = false; pedidos = [pedido]; vi.useRealTimers(); });
+beforeEach(() => { linhas.clear(); ia.mockReset(); pausado = false; semGente = false; pedidos = [pedido]; vi.useRealTimers(); });
 
 describe('uma resposta por recado', () => {
   it('"Não tem luciana" + "Lidiana" viram UMA resposta, com a IA lendo as duas', async () => {
@@ -544,5 +547,23 @@ describe('ligação com o app', () => {
     ia.mockResolvedValue(falar('Só digital!'));
     await rapido('e CD?');
     expect(ia.mock.lastCall[1]).toContain('Só digital por enquanto');
+  });
+});
+
+describe('sem atendente no momento', () => {
+  it('a IA recebe a regra e, se prometer mesmo assim, sai o texto certo com o passo a passo', async () => {
+    ia.mockResolvedValue(falar('Já te mando em instantes!', { acao: { nome: 'mandar_musicas' } }));
+    const r = await conversar({ ...base, ausente: true }, env, { ...deps, ia });
+    expect(ia.mock.calls[0][1]).toContain('SEM ATENDENTE NO MOMENTO');
+    expect(r.resposta).toContain('nenhum atendente disponível');
+    expect(r.resposta).toContain('três pontinhos');
+    expect(r.resposta).toContain('orderId=ord1');
+    expect(r.resposta).not.toContain('instantes');
+  });
+  it('com gente, nada muda', async () => {
+    ia.mockResolvedValue(falar('Já te mando em instantes!', { acao: { nome: 'mandar_musicas' } }));
+    const r = await conversar(base, env, { ...deps, ia });
+    expect(ia.mock.calls[0][1]).not.toContain('SEM ATENDENTE');
+    expect(r.resposta).toContain('instantes');
   });
 });

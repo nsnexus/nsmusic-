@@ -32,7 +32,8 @@ import { conversar, temIA, LETRA_ENVIADA } from './personaWhatsapp.js';
 import { opcoesDeAprovacao } from './segundoPlano.js';
 import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { estaGravando as gravandoVersaoNova } from './ajusteAtendente.js';
-import { anotarDuvida } from './personaConfig.js';
+import { anotarDuvida, lerPersona } from './personaConfig.js';
+import { semAtendente, serveSemAtendente, textoSemAtendente } from './ausencia.js';
 import { jaTemVideoSalvo } from './acessoVideo.js';
 import { situacaoDoVideo } from './videoPronto.js';
 import { abrirLeva } from './rajadaMensagens.js';
@@ -222,7 +223,7 @@ export async function devolverParaAtendente(body, env = {}) {
   if (error) return { ok: false };
   if (telefone) await resumeAgentForPhone(telefone, env);
   if (data?.valor) {
-    const { pausadoEm: _p, atendimento: _a, ...resto } = data.valor;
+    const { pausadoEm: _p, atendimento: _a, ausencia: _f, ...resto } = data.valor;
     await gravarConversa(supabase, chave, resto);
   }
   return { ok: true };
@@ -245,8 +246,9 @@ export async function acompanharGravacao(body, env = {}, agora = Date.now()) {
   const a = conversa.acompanhando;
   if (!a?.pedidoId) return { replies: [], fim: true };
   if (a.aviso) return { replies: [{ message: a.aviso }], fim: true };
+  const ausente = semAtendente((await lerPersona(env)).ausencia, agora);
   // O dono assumiu a conversa: quem fala com o cliente agora é ele.
-  if (agora - Date.parse(conversa.pausadoEm || '') < PAUSA_MS) return { replies: [], fim: true };
+  if (agora - Date.parse(conversa.pausadoEm || '') < PAUSA_MS && !(ausente && conversa.ausencia)) return { replies: [], fim: true };
 
   let pedido = await findOrderByIdOrNumber(a.pedidoId, env).catch(() => null);
   if (!pedido) return { replies: [], fim: false };
@@ -266,7 +268,7 @@ export async function acompanharGravacao(body, env = {}, agora = Date.now()) {
     ? `Prontinho, ${a.antes ? `a versão nova${daMusica}` : `a música${nome ? ` para ${nome}` : ''}`} ficou pronta! 🎶 Ouve aqui:\n${links.linkEntrega}\n\n${paga
       ? !a.antes ? 'Me conta o que achou?' : 'Se aparecer a antiga, é só fechar a página e abrir de novo. Me conta se ficou do jeito que você queria?'
       : 'Se gostou, é nessa mesma página que você faz o Pix e libera a música completa. Me conta o que achou?'}`
-    : `${a.antes ? `A versão nova${daMusica}` : `A música${nome ? ` para ${nome}` : ''}`} está demorando mais do que devia, desculpa! 🙏 Já chamei uma pessoa da equipe pra ver isso e te respondem por aqui mesmo.`;
+    : `${a.antes ? `A versão nova${daMusica}` : `A música${nome ? ` para ${nome}` : ''}`} está demorando mais do que devia, desculpa! 🙏 ${ausente ? textoSemAtendente() : 'Já chamei uma pessoa da equipe pra ver isso e te respondem por aqui mesmo.'}`;
   const atendimento = pronta ? null : {
     motivo: `A versão nova não ficou pronta (${Math.round((agora - Date.parse(a.desde || '')) / 60000)} min). Ver a gravação no painel.`,
     cliente: String(pedido.customerName || '').trim().slice(0, 80),
@@ -279,7 +281,7 @@ export async function acompanharGravacao(body, env = {}, agora = Date.now()) {
     ...conversa,
     pedidoId: pedido.id,
     acompanhando: { ...a, aviso },
-    ...(atendimento ? { pausadoEm: new Date(agora).toISOString(), atendimento } : {}),
+    ...(atendimento ? { pausadoEm: new Date(agora).toISOString(), atendimento, ausencia: ausente } : {}),
     historico: acrescentarAoHistorico(conversa.historico, 'atendente', aviso),
   });
   return { replies: [{ message: aviso }], fim: true, ...(atendimento ? { atendimento: { novo: true, ...atendimento } } : {}) };
@@ -336,7 +338,8 @@ export async function processarAutoResponder(body, env = {}) {
       lerConversa(supabase, chave),
       telefone ? isAgentPausedForPhone(telefone, env) : false,
     ]);
-    if (pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS) return avisoDeEspera(antes, telefone, message);
+    if ((pausadoAntes || Date.now() - Date.parse(antes.pausadoEm || '') < PAUSA_MS)
+      && !(antes.ausencia && semAtendente((await lerPersona(env)).ausencia))) return avisoDeEspera(antes, telefone, message);
     // Já pedimos o print e veio o mesmo PDF: ele não entendeu, não é notificação repetida.
     const mesmoPdf = antes.pediuPrint && tipoDeMidia(message) === 'arquivo';
     if (!mesmoPdf && ehRepetida(message, antes.historico)) return { replies: [] };
@@ -375,16 +378,20 @@ async function textoDaFoto(imagem, { telefone, supabase, chave }, env) {
 }
 
 async function atender({ telefone, recursos, message, textos, chegouOutra, supabase, chave }, env) {
-  const [conversa, pausadoNoChip] = await Promise.all([
+  const [conversa, pausadoNoChip, persona] = await Promise.all([
     lerConversa(supabase, chave),
     telefone ? isAgentPausedForPhone(telefone, env) : false,
+    lerPersona(env),
   ]);
+  const ausente = semAtendente(persona.ausencia);
   const recente = (iso, prazo) => Boolean(iso) && Date.now() - Date.parse(iso) < prazo;
   const pausado = pausadoNoChip || recente(conversa.pausadoEm, PAUSA_MS);
   // Passou para o dono: o robô fica quieto por 12 h.
   // Exceção: agradecimento ("obg/obrigado") recebe 1 despedida com Instagram/dica a cada 6 h,
   // mantendo a pausa ativa para todo o resto. Só "menu" religa o robô.
-  if (pausado) {
+  // Passou para o dono enquanto ele não estava: ela segue ajudando até ele voltar. Aí a pausa vale.
+  const naFila = pausado && ausente && Boolean(conversa.ausencia) && !/^menu[.!\s]*$/i.test(message);
+  if (pausado && !naFila) {
     if (/^menu[.!\s]*$/i.test(message)) {
       if (telefone) await resumeAgentForPhone(telefone, env);
       delete conversa.pausadoEm;
@@ -420,13 +427,24 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       ...(campos.aguardando ? { em: new Date().toISOString() } : {}),
       historico: acrescentarAoHistorico(historicoComCliente, 'atendente', `${texto}${anotar}`),
     });
-    return { replies: [{ message: texto }], ...(respostaExtra || {}) };
+    // Já está com a equipe: o cartão do dono continua no app.
+    const cartao = naFila && conversa.atendimento ? { atendimento: { novo: false, ...conversa.atendimento } } : null;
+    return { replies: [{ message: texto }], ...(cartao || {}), ...(respostaExtra || {}) };
   };
   /** `motivo`: uma linha para o DONO ler no app. Com `audioJob`, o app já tem a fila de músicas. */
-  const passarParaGente = async (texto, extra = {}, respostaExtra = null, motivo = '', pedidoDaVez = null) => {
+  const passarParaGente = async (textoNormal, extra = {}, respostaExtra = null, motivo = '', pedidoDaVez = null) => {
     if (telefone) await pauseAgentForPhone(telefone, env);
-    const pausa = { ...extra, pausadoEm: new Date().toISOString() };
-    if (respostaExtra?.audioJob) return responder(texto, { ...pausa, atendimento: null }, respostaExtra);
+    const pausa = { ...extra, pausadoEm: new Date().toISOString(), ausencia: ausente };
+    const job = respostaExtra?.audioJob;
+    const link = job ? montarLinksDaMusica({ id: job.orderId }).linkEntrega : '';
+    const texto = ausente && !serveSemAtendente(textoNormal, link) ? textoSemAtendente(link) : textoNormal;
+    if (job) {
+      // As mesmas músicas já estão na fila do dono: não duplica no app.
+      const filaDeMusicas = naFila && Array.isArray(conversa.filaDeMusicas) ? conversa.filaDeMusicas : [];
+      const repetida = filaDeMusicas.includes(job.orderId);
+      const campos = { ...pausa, atendimento: naFila ? conversa.atendimento || null : null, filaDeMusicas: ausente ? [...new Set([...filaDeMusicas, job.orderId])] : [] };
+      return responder(texto, campos, repetida ? null : respostaExtra);
+    }
     const pedido = pedidoDaVez || (await pedidosDoCliente().catch(() => []))[0] || null;
     const atendimento = {
       motivo: String(motivo || 'Precisa de uma pessoa').trim().slice(0, 200),
@@ -435,7 +453,7 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       pedido: pedido?.orderNumber || '',
       telefone: telefone || '',
     };
-    return responder(texto, { ...pausa, atendimento }, { ...(respostaExtra || {}), atendimento: { novo: true, ...atendimento } });
+    return responder(texto, { ...pausa, atendimento }, { ...(respostaExtra || {}), atendimento: { novo: !(naFila && conversa.atendimento), ...atendimento } });
   };
 
   const responderHumano = async (objetivo, fallback, fatos = '', extra = {}, respostaExtra = null) => {
@@ -607,7 +625,10 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       proposta: conversa.proposta || null,
       telefone,
       recursos,
+      ausente,
+      naFila,
     }, env, {
+      persona,
       // Achou um: traz todos os do mesmo número junto, para ela poder listar.
       procurarPedido: async (ref, nome) => {
         if (nome) {
