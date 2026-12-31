@@ -391,7 +391,7 @@ describe('ligação com o app', () => {
       });
       it('não manda link de fora, arquivo que sumiu, webm nem vídeo de outro pedido', async () => {
         const casos = [
-          { ...principal, videoUrl: 'https://golpe.com/videos/ord1/video_1798000000000.mp4' },
+          { ...principal, videoUrl: 'https://golpe.com/qualquer.mp4' },
           comVideo(principal, 'video_1798000000000.webm'),
           { ...principal, videoUrl: `${r2}/videos/outro/video_1798000000000.mp4` },
         ];
@@ -401,6 +401,113 @@ describe('ligação com o app', () => {
         }
         pausado = false; linhas.clear(); pedidos = [comVideo(principal)]; env.nsmusic_media = { head: async () => null };
         expect((await pedir('ord1')).videos).toBeUndefined();
+      });
+      it('nome certo em endereço de fora: vai o arquivo do nosso armazenamento, nunca o link gravado', async () => {
+        pedidos = [{ ...principal, videoUrl: 'https://golpe.com/videos/ord1/video_1798000000000.mp4' }];
+        expect((await pedir('ord1')).videos[0].url).toBe(`${r2}/videos/ord1/video_1798000000000.mp4`);
+      });
+      it('vídeo, karaokê e playback feitos na VPS também vão (31/12/2026)', async () => {
+        pedidos = [{
+          ...principal,
+          videoUrl: `${r2}/videos/ord1-1798000000000.mp4`,
+          hasKaraokeAccess: true, karaokeStatus: 'CONCLUIDO', karaokeUrl: `${r2}/videos/karaoke_ord1-1798000000000.mp4`, karaokeComVozUrl: `${r2}/videos/karaoke_ord1_com_voz-1798000000001.mp4`,
+          hasPlaybackAccess: true, playbackStatus: 'READY', playbackUrl: `${r2}/playback/ord1-1798000000000.mp3`,
+        }];
+        const job = await pedir('ord1');
+        expect(job.tracks.map((t) => t.label)).toEqual(['Rosa - Versão 1', 'Rosa - Versão 2', 'Playback - Rosa']);
+        expect(job.videos.map((v) => v.label)).toEqual(['Video - Rosa', 'Karaoke 1 - Rosa', 'Karaoke com voz 2 - Rosa']);
+        expect(job.itens).toBeUndefined(); // anotação nossa, não vai para o app
+        expect(ia.mock.calls[0][1]).toContain('playback: PRONTO');
+      });
+      it('playback não comprado não vai, mesmo com arquivo', async () => {
+        pedidos = [{ ...principal, playbackStatus: 'READY', playbackUrl: `${r2}/playback/ord1-1798000000000.mp3` }];
+        expect((await pedir('ord1')).tracks).toHaveLength(2);
+      });
+
+      describe('não manda repetido', () => {
+        const quem = { sender: '+5511999990000' };
+        const feito = (extra = { entregue: true, pedido: 'NS-X-1' }) => devolverParaAtendente({ query: quem, ...extra }, env);
+        const pedirNovo = async (args, texto, recursos = ['videos', 'so_video']) => {
+          ia.mockReset();
+          ia.mockResolvedValueOnce(falar('Já te mando!', { acao: { nome: 'mandar_musicas', args } })).mockResolvedValue(falar('Já te mandei, está mais acima.'));
+          vi.useFakeTimers();
+          const p = mandar(texto, recursos);
+          await vi.advanceTimersByTimeAsync(7000);
+          vi.useRealTimers();
+          return p;
+        };
+        beforeEach(() => { pedidos = [comVideo({ ...principal, segundaGeracaoOrderId: null })]; });
+
+        it('"Feito" destrava, ela sabe o que já foi e não manda a mesma música de novo', async () => {
+          expect((await pedirNovo({ so: 'musicas' }, 'manda minha música')).audioJob.tracks).toHaveLength(2);
+          expect(pausado).toBe(true);
+          expect(await feito()).toEqual({ ok: true });
+          expect(pausado).toBe(false);
+
+          const r = await pedirNovo({ so: 'musicas' }, 'minha mãe amou a música demais');
+          expect(ia.mock.calls[0][1]).toContain('JÁ ENVIADO NESTA CONVERSA');
+          expect(ia.mock.calls[1][1]).toContain('NÃO mandei');
+          expect(r.audioJob).toBeUndefined();
+          expect(pausado).toBe(false);
+        });
+
+        it('pediu o vídeo depois: vai só o vídeo; no app antigo vai junto com as músicas', async () => {
+          await pedirNovo({ so: 'musicas' }, 'manda minha música');
+          await feito();
+          const job = (await pedirNovo({ so: 'video' }, 'e o vídeo, consegue mandar?')).audioJob;
+          expect(job.tracks).toEqual([]);
+          expect(job.videos).toHaveLength(1);
+          await feito();
+          expect((await pedirNovo({ so: 'video', reenviar: true }, 'não recebi o vídeo aqui', ['videos'])).audioJob.tracks).toHaveLength(2);
+        });
+
+        it('pediu tudo e parte já foi: refaz a frase e manda só o que falta', async () => {
+          await pedirNovo({ so: 'musicas' }, 'manda minha música');
+          await feito();
+          ia.mockReset();
+          ia.mockResolvedValue(falar('Te mando o vídeo!', { acao: { nome: 'mandar_musicas' } }));
+          vi.useFakeTimers();
+          const p = mandar('me manda tudo por aqui', ['videos', 'so_video']);
+          await vi.advanceTimersByTimeAsync(7000);
+          vi.useRealTimers();
+          expect((await p).audioJob).toMatchObject({ tracks: [], videos: [{ label: 'Video - Rosa' }] });
+          expect(ia.mock.calls[1][1]).toContain('vai SÓ: Video - Rosa');
+        });
+
+        it('disse que não recebeu: manda de novo. Versão nova da música: também vai', async () => {
+          await pedirNovo({ so: 'musicas' }, 'manda minha música');
+          await feito();
+          expect((await pedirNovo({ so: 'musicas', reenviar: true }, 'não recebi, manda de novo')).audioJob.tracks).toHaveLength(2);
+          await feito();
+          pedidos = [{ ...principal, segundaGeracaoOrderId: null, audioFiles: ['https://cdn/nova1.mp3', 'https://cdn/nova2.mp3'] }];
+          expect((await pedirNovo({ so: 'musicas' }, 'manda a que foi ajustada')).audioJob.tracks[0].url).toBe('https://cdn/nova1.mp3');
+        });
+
+        it('ainda não marcou "Feito": o que falta mandar continua no pacote', async () => {
+          await pedirNovo({ so: 'musicas' }, 'manda minha música');
+          pausado = false;
+          const chave = [...linhas.keys()].find((k) => k.includes('conversa_'));
+          linhas.get(chave).valor.pausadoEm = null;
+          const job = (await pedirNovo({ so: 'video' }, 'e o vídeo também quero')).audioJob;
+          expect(job.tracks).toHaveLength(2);
+          expect(job.videos).toHaveLength(1);
+        });
+
+        it('app antigo, que não diz qual botão foi: com arquivos na fila, conta como entregue', async () => {
+          await pedirNovo({ so: 'musicas' }, 'manda minha música');
+          await feito({});
+          await pedirNovo({ so: 'musicas' }, 'adorei a música, ficou linda');
+          expect(ia.mock.calls[0][1]).toContain('JÁ ENVIADO NESTA CONVERSA');
+        });
+
+        it('"Feito" com outro problema em aberto: anota a entrega e a conversa segue com o dono', async () => {
+          semGente = true;
+          ia.mockResolvedValue(falar('x', { acao: { nome: 'chamar_equipe' }, motivo: 'Quer reembolso' }));
+          await rapido('quero falar com alguém');
+          await pedirNovo({ so: 'musicas' }, 'e manda minha música');
+          expect(await feito()).toEqual({ ok: true, continua: true });
+          expect(pausado).toBe(true);
+        });
       });
       it('vídeo feito antes da música ser regravada não vai, e ela fica sabendo', async () => {
         const audioHistory = [
@@ -492,11 +599,11 @@ describe('ligação com o app', () => {
   it('chamou a equipe: o app recebe quem é e o motivo; "Resolvido" devolve para ela', async () => {
     ia.mockResolvedValue(falar('Vou chamar uma pessoa pra ver isso, tá?', { acao: { nome: 'chamar_equipe' }, motivo: 'Quer reembolso: pagou 2 vezes' }));
     const r = await rapido('cobraram duas vezes');
-    expect(r.atendimento).toMatchObject({ novo: true, motivo: 'Quer reembolso: pagou 2 vezes', cliente: 'Ana', pedido: 'NS-X-1', telefone: '5511999990000' });
+    expect(r.atendimento).toMatchObject({ novo: true, prioridade: 'alta', motivo: 'Quer reembolso: pagou 2 vezes', cliente: 'Ana', pedido: 'NS-X-1', telefone: '5511999990000' });
     expect(JSON.stringify(r.replies)).not.toContain('reembolso');
 
     const de_novo = await rapido('alguém aí? preciso resolver');
-    expect(de_novo).toMatchObject({ replies: [], atendimento: { novo: false, motivo: 'Quer reembolso: pagou 2 vezes' } });
+    expect(de_novo).toMatchObject({ replies: [], atendimento: { novo: false, prioridade: 'alta', motivo: 'Quer reembolso: pagou 2 vezes' } });
     expect(await rapido('ok')).toEqual({ replies: [] });
 
     expect(await devolverParaAtendente({ query: { sender: '+5511999990000' } }, env)).toEqual({ ok: true });

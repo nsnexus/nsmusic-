@@ -65,12 +65,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var queueContainer: LinearLayout
     private lateinit var waitingTitleText: TextView
     private lateinit var waitingContainer: LinearLayout
+    private lateinit var clearQueueBtn: Button
+    private lateinit var tabButtons: Map<Tab, Button>
+    private var chosenTab: Tab? = null // null = abre na primeira aba que tem alguém
     private lateinit var mutedTitleText: TextView
     private lateinit var mutedToggleBtn: Button
     private lateinit var mutedBodyLayout: LinearLayout
     private lateinit var mutedContainer: LinearLayout
     private lateinit var logsContainer: LinearLayout
     private var mutedExpanded = false
+
+    /** Abas do atendimento (v1.12): pagamento parado primeiro, o resto depois, arquivos para mandar à parte. */
+    private enum class Tab { URGENT, NORMAL, FILES }
     private val expandedThreads = mutableSetOf<String>()
 
     private val queueReceiver = object : BroadcastReceiver() {
@@ -105,7 +111,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(textPrimary)
         })
         root.addView(TextView(this).apply {
-            text = "Quem precisa de você + MP3 automático + conversas"
+            text = "Urgentes, normais e arquivos para enviar"
             textSize = 13f
             setTextColor(textMuted)
             setPadding(0, dp(2), 0, dp(16))
@@ -117,40 +123,48 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        waitingTitleText = sectionTitle("Precisam de você (0)").apply {
+        waitingTitleText = sectionTitle("Atendimentos (0)").apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(0, 0, 0, 0)
         }
         waitingHeader.addView(waitingTitleText)
-        waitingHeader.addView(smallButton("Atualizar") { renderWaiting() })
-        waitingCard.addView(waitingHeader)
-        waitingCard.addView(spacer(8))
-        waitingContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        waitingCard.addView(waitingContainer)
-        root.addView(waitingCard)
-        root.addView(spacer(14))
-
-        // Card: Fila de músicas (colocado no topo na v1.1 para acesso rápido!)
-        val queueCard = card()
-        val queueHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        queueHeader.addView(sectionTitle("Fila de músicas pendentes").apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(0, 0, 0, 0)
-        })
-        queueHeader.addView(smallButton("Atualizar") { renderQueue() })
-        queueHeader.addView(spacerH(6))
-        queueHeader.addView(smallButton("Limpar") {
+        clearQueueBtn = smallButton("Limpar") {
             ResponderStore.clearAudioQueue(this)
             renderQueue()
+        }
+        waitingHeader.addView(clearQueueBtn)
+        waitingHeader.addView(spacerH(6))
+        waitingHeader.addView(smallButton("Atualizar") {
+            renderWaiting()
+            renderQueue()
         })
-        queueCard.addView(queueHeader)
-        queueCard.addView(spacer(8))
+        waitingCard.addView(waitingHeader)
+        waitingCard.addView(spacer(10))
+        val tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabButtons = Tab.entries.associateWith { tab ->
+            smallButton("") {
+                chosenTab = tab
+                renderWaiting()
+                renderQueue()
+            }.apply {
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                minHeight = dp(44)
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            }
+        }
+        tabButtons.values.forEachIndexed { idx, btn ->
+            tabsRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx > 0) leftMargin = dp(6)
+            })
+        }
+        waitingCard.addView(tabsRow)
+        waitingCard.addView(spacer(10))
+        waitingContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        waitingCard.addView(waitingContainer)
         queueContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        queueCard.addView(queueContainer)
-        root.addView(queueCard)
+        waitingCard.addView(queueContainer)
+        root.addView(waitingCard)
         root.addView(spacer(14))
 
         // Card: Conversas (1 cartão por número/contato — toque para abrir histórico)
@@ -418,15 +432,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Números das abas e qual delas está aberta. */
+    private fun renderTabs(): Tab {
+        val waiting = ResponderStore.getWaiting(this)
+        val counts = mapOf(
+            Tab.URGENT to waiting.count { it.urgent },
+            Tab.NORMAL to waiting.count { !it.urgent },
+            Tab.FILES to ResponderStore.getAudioQueue(this).size,
+        )
+        val current = chosenTab ?: Tab.entries.firstOrNull { (counts[it] ?: 0) > 0 } ?: Tab.URGENT
+        val total = counts.values.sum()
+        waitingTitleText.text = "Atendimentos ($total)"
+        for ((tab, btn) in tabButtons) {
+            val n = counts[tab] ?: 0
+            val color = when (tab) {
+                Tab.URGENT -> red
+                Tab.NORMAL -> amber
+                Tab.FILES -> green
+            }
+            val name = when (tab) {
+                Tab.URGENT -> "Urgente"
+                Tab.NORMAL -> "Normal"
+                Tab.FILES -> "Enviar"
+            }
+            val open = tab == current
+            btn.text = "$name ($n)"
+            btn.isSelected = open
+            btn.setTextColor(if (open) (if (tab == Tab.URGENT) textPrimary else greenDark) else if (n > 0) color else textMuted)
+            btn.background = roundedBox(if (open) color else bgColor, if (n > 0 || open) color else borderColor, 10)
+        }
+        waitingContainer.visibility = if (current == Tab.FILES) View.GONE else View.VISIBLE
+        queueContainer.visibility = if (current == Tab.FILES) View.VISIBLE else View.GONE
+        clearQueueBtn.visibility = if (current == Tab.FILES && (counts[Tab.FILES] ?: 0) > 0) View.VISIBLE else View.GONE
+        return current
+    }
+
     private fun renderWaiting() {
-        val items = ResponderStore.getWaiting(this)
         WaitingBadge.update(this)
-        waitingTitleText.text = "Precisam de você (${items.size})"
-        waitingTitleText.setTextColor(if (items.isEmpty()) textPrimary else amber)
+        val urgentTab = renderTabs() == Tab.URGENT
+        val items = ResponderStore.getWaiting(this).filter { it.urgent == urgentTab }
         waitingContainer.removeAllViews()
         if (items.isEmpty()) {
             waitingContainer.addView(TextView(this).apply {
-                text = "Ninguém esperando por você agora."
+                text = if (urgentTab) "Nenhum problema de pagamento esperando." else "Ninguém esperando por você aqui."
                 textSize = 13f
                 setTextColor(textMuted)
                 setPadding(0, dp(4), 0, dp(4))
@@ -436,7 +484,7 @@ class MainActivity : AppCompatActivity() {
         for (item in items) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedBox(bgColor, amber, 12)
+                background = roundedBox(bgColor, if (item.urgent) red else amber, 12)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -502,15 +550,46 @@ class MainActivity : AppCompatActivity() {
         toast("Devolvendo para a atendente...")
         val url = AppConfig.load(this).webhookUrl
         io.execute {
-            val ok = WebhookClient.returnToBot(url, item.sender)
-            if (ok) {
-                ResponderStore.removeWaiting(this, item.id)
-                (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
-                    ?.cancel(WhatsAppNotificationListener.waitingNotificationId(item.id))
-            }
+            val ok = WebhookClient.returnToBot(url, item.sender, delivered = false).ok
+            if (ok) removeWaitingCard(item.id)
             runOnUiThread {
                 renderWaiting()
                 toast(if (ok) "Pronto! A atendente voltou a responder." else "Sem conexão agora. Toque em Resolvido de novo.")
+            }
+        }
+    }
+
+    private fun removeWaitingCard(id: String) {
+        ResponderStore.removeWaiting(this, id)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+            ?.cancel(WhatsAppNotificationListener.waitingNotificationId(id))
+    }
+
+    /**
+     * Feito: os arquivos foram mandados. A atendente anota (para não mandar de novo) e volta a
+     * responder. Antes, se o cliente escrevia enquanto esperava, a conversa ficava travada.
+     */
+    private fun finishDelivery(item: AudioQueueItem) {
+        toast("Avisando a atendente...")
+        val url = AppConfig.load(this).webhookUrl
+        io.execute {
+            val result = WebhookClient.returnToBot(url, item.sender, delivered = true, orderCode = item.orderCode)
+            val waitingId = ResponderStore.waitingId(item.sender)
+            val waiting = ResponderStore.getWaiting(this).firstOrNull { it.id == waitingId }
+            if (result.ok) {
+                ResponderStore.markAudioDone(this, item.id)
+                if (!result.stillOpen) removeWaitingCard(waitingId)
+            }
+            runOnUiThread {
+                renderWaiting()
+                renderQueue()
+                val message = when {
+                    !result.ok -> "Sem conexão agora. Toque em Feito de novo."
+                    result.stillOpen -> "Entrega anotada. Ele ainda espera você por outro assunto."
+                    waiting != null -> "Conversa liberada. Enquanto esperava, ele escreveu: “${waiting.lastMessage.take(90)}”"
+                    else -> "Pronto! A atendente voltou a responder."
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -695,11 +774,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderQueue() {
+        renderTabs()
         queueContainer.removeAllViews()
         val items = ResponderStore.getAudioQueue(this)
         if (items.isEmpty()) {
             queueContainer.addView(TextView(this).apply {
-                text = "Nenhum cliente aguardando MP3 agora."
+                text = "Nenhum arquivo para enviar agora."
                 textSize = 13f
                 setTextColor(textMuted)
                 setPadding(0, dp(4), 0, dp(4))
@@ -728,13 +808,14 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(textPrimary)
             })
 
-            val statusLabel = when (item.status) {
+            val onlyVideo = item.trackUrls.isEmpty() && item.localPaths.isEmpty() && item.videoUrls.isNotEmpty()
+            val statusLabel = if (onlyVideo) "Pediu o vídeo." else when (item.status) {
                 "baixando" -> "Baixando ${item.trackUrls.size} faixa(s) automaticamente..."
                 "pronto" -> "${item.localPaths.size} faixa(s) pronta(s) no celular!"
                 "erro" -> item.note.ifBlank { "Erro ao baixar MP3." }
                 else -> item.note
             }
-            val statusColor = when (item.status) {
+            val statusColor = if (onlyVideo) textMuted else when (item.status) {
                 "pronto" -> green
                 "baixando" -> amber
                 "erro" -> red
@@ -790,13 +871,7 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConfig.ATENDIMENTO_URL)))
                 },
                 actionButton("Feito", cardColor, textPrimary, bordered = true) {
-                    ResponderStore.markAudioDone(this, item.id)
-                    renderQueue()
-                    // Música entregue: a atendente volta a responder, se ele não está esperando por outra coisa.
-                    if (ResponderStore.getWaiting(this).none { it.id == ResponderStore.waitingId(item.sender) }) {
-                        val url = AppConfig.load(this).webhookUrl
-                        io.execute { WebhookClient.returnToBot(url, item.sender) }
-                    }
+                    finishDelivery(item)
                 }
             ))
             box.addView(spacer(6))

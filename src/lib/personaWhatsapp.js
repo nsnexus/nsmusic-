@@ -20,7 +20,7 @@ import { pagoNoLugar } from './pagoNoLugar.js';
 import { voltarVersao } from './voltarVersao.js';
 import { totalGeracoesExtras, pedidosQueUsaram, pedidoEhGeracaoExtra } from './geracoesExtrasRegras.js';
 import { gravacaoFalhou, gravarDeNovo } from './gravacaoFalhou.js';
-import { situacaoDoVideo } from './videoPronto.js';
+import { situacaoDoKaraoke, situacaoDoPlayback, situacaoDoVideo } from './videoPronto.js';
 import { buildOrderAudioHistory } from './audioHistory.js';
 import { nomeBate, partesDoNumero } from './dddTrocado.js';
 import { proporAjuste, gravarAjuste, trocarTitulo, minutosGravando, podeMexer, estaGravando, letraSemMarcas, VALIDADE_PROPOSTA_MS } from './ajusteAtendente.js';
@@ -115,9 +115,19 @@ VÍDEO COM FOTOS
 - ATÉ QUANDO DÁ PARA FAZER: em pedido PAGO não tem prazo. Perguntou se amanhã, semana que vem ou depois ainda dá para montar o vídeo (ou a carta, a retrospectiva), separar as fotos com calma ou baixar: responda na hora que sim, pode fazer quando quiser, e que é só guardar o link da página do pedido. Não diga que vai confirmar e não use chamar_equipe por isso. Só repita o link se ele ainda não foi mandado na conversa.
 - Exemplo do jeito: "Pode ficar tranquila, não tem prazo 😊 Separa as fotos com calma e monta quando quiser, é só abrir esse mesmo link do pedido."
 - Pedido NÃO PAGO é diferente: a prévia não fica guardada para sempre. Diga que, para garantir, é melhor não demorar para pagar, e depois de pago não tem prazo. Não invente uma data.
-- Marcado como PRONTO: você consegue mandar aqui na conversa com mandar_musicas, que leva as músicas e os vídeos prontos juntos. Pediu só o vídeo? Use a mesma ação e diga que vão os dois.
+- Marcado como PRONTO: você consegue mandar aqui na conversa com mandar_musicas. Pediu só o vídeo, ou já recebeu as músicas? {"so": "video"} manda só ele.
 - LIBERADO, mas ainda não montado: quem monta é o próprio cliente, com as fotos, na página do pedido. Nunca diga que vai mandar um vídeo que não está PRONTO.
 - Marcado como feito com a versão ANTIGA da música: explique que precisa montar de novo na página do pedido para sair com a música nova. Esse não vai na conversa.
+
+PLAYBACK E KARAOKÊ
+- PRONTO nos PEDIDOS: você manda aqui na conversa com mandar_musicas {"so": "playback"} ou {"so": "karaoke"}. Não mande a pessoa baixar no site.
+- Sendo feito: sai em poucos minutos, na página do pedido. Comprado e ainda não feito: a pessoa gera na página do pedido, na parte do playback ou do karaokê.
+- Não comprado: diga que existe, o preço de EXTRAS e que compra na página do pedido.
+
+JÁ ENVIADO NESTA CONVERSA
+- Se os dados trazem JÁ ENVIADO NESTA CONVERSA, aqueles arquivos chegaram para a pessoa aqui no WhatsApp. NUNCA ofereça nem mande de novo por conta própria, mesmo que ela volte a escrever, agradeça ou fale da música.
+- Só mande outra vez se ela disser que não recebeu, que apagou ou que não abre, ou pedir de novo com todas as letras: aí use {"reenviar": true}.
+- Pediu algo que ainda não foi (o vídeo, o playback)? Mande só isso, com "so".
 
 LETRA
 - Pediu a letra para ler ou copiar: mandar_letra, UMA vez. Se no histórico já tem ${LETRA_ENVIADA}, não mande de novo sem a pessoa pedir.
@@ -215,7 +225,7 @@ Consultas (o resultado volta para você ANTES de falar com o cliente; deixe "res
 - gravar_ajuste {} : manda gravar a PROPOSTA ESPERANDO O OK.
 - gravar_de_novo {} : só para pedido com A GRAVAÇÃO FALHOU. Grava a mesma letra e o mesmo ritmo, sem custo.
 Finais (vão junto com a sua "resposta"):
-- mandar_musicas {} : se o cliente tem a principal E a bônus prontas, vão as 4 músicas de uma vez (diga isso, com o nome das duas). Se só uma está pronta, vão as 2 dela: conte que a outra ainda está gravando ou não foi criada. Vídeo marcado como PRONTO vai junto: conte isso também, com a quantidade certa. Pediu só uma das canções? {"so_esta": true}. Só pedido PAGO e pronto; os arquivos vão nesta conversa em instantes. Prefira isto a mandar link de download.
+- mandar_musicas {} : se o cliente tem a principal E a bônus prontas, vão as 4 músicas de uma vez (diga isso, com o nome das duas). Se só uma está pronta, vão as 2 dela: conte que a outra ainda está gravando ou não foi criada. Vídeo, karaokê e playback marcados como PRONTO vão juntos: conte isso também, com a quantidade certa. Quer só uma parte: {"so": "musicas"}, "video", "playback" ou "karaoke". Já foi enviado e a pessoa pediu de novo: {"reenviar": true}. Pediu só uma das canções? {"so_esta": true}. Só pedido PAGO e pronto; os arquivos vão nesta conversa em instantes. Prefira isto a mandar link de download.
 - mandar_letra {} : a letra completa vai logo abaixo da sua mensagem.
 - chamar_equipe {} : uma pessoa assume esta conversa. Reembolso, cobrança em dobro, reclamação séria, pedido de falar com gente, ou algo que você não resolve.
 - (Agradeceu depois de você resolver? É despedida, nunca repita o que já mandou.)
@@ -321,6 +331,18 @@ const CARTAO_EM_PALAVRAS = {
   nao_concluido: ' A pessoa abriu o pagamento no CARTÃO, mas ele não foi concluído. Ela pode terminar na página do pedido.',
 };
 
+const EXTRA_EM_PALAVRAS = {
+  nao_comprado: 'não comprado',
+  gerando: 'sendo feito agora',
+  pronto: 'PRONTO (vai em mandar_musicas)',
+  antigo: 'feito com a versão ANTIGA da música: se ele quiser da nova, chamar_equipe',
+  formato: 'pronto, mas só dá para baixar na página do pedido',
+  '': 'comprado, ainda não feito (gera na página do pedido)',
+};
+
+const horaBr = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const descreverEnviados = (enviados) => (enviados || []).filter((e) => Date.parse(e?.em || '')).map((e) => `- ${horaBr(e.em)}: ${e.resumo}`).join('\n');
+
 const quandoPagou = (p) => (Date.parse(p.paidAt || '')
   ? ` em ${new Date(p.paidAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
   : '');
@@ -343,6 +365,7 @@ export function descreverPedido(p, lista = [], site = 'https://nsmusic.ia.br', m
     `  cliente: ${p.customerName || '—'} · feito em ${String(p.createdAt || '').slice(0, 10) || '—'} · ritmo: ${p.musicStyle || '—'}${VOZ_EM_PALAVRAS[p.voiceType] ? ` · voz: ${VOZ_EM_PALAVRAS[p.voiceType]}` : ''}`,
     `  pagamento: ${pago(p) ? `PAGO${quandoPagou(p)}` : 'NÃO PAGO (só ouve a PRÉVIA de 60 segundos)'} · música: ${estaGravando(p) ? descreverGravacao(p, links.temMusica) : links.temMusica ? 'PRONTA' : gravacaoFalhou(p) ? 'A GRAVAÇÃO FALHOU, erro nosso, o cliente ficou sem música (use gravar_de_novo)' : 'ainda não ficou pronta'}${versoes > 1 ? ` (${versoes} versões gravadas)` : ''} · letra: ${p.lyrics ? 'tem' : 'não tem'}`,
     `  vídeo: ${pago(p) && situacao ? situacao : video ? 'LIBERADO, ainda não montado (o próprio cliente monta com as fotos na página do pedido)' : `não comprado (${dinheiro(getPriceForSku('video_addon'))})`} · carta: ${p.hasCartaAccess || p.cartaAddonPaid ? 'liberada' : 'não comprada'} · voz do cliente: ${p.hasCustomVoiceAccess || p.customVoiceAddonPaid ? 'LIBERADA (falta ele gravar na página, em "Minha voz", se ainda não gravou)' : 'não comprada'}`,
+    pago(p) ? `  playback: ${EXTRA_EM_PALAVRAS[situacaoDoPlayback(p)]} · karaokê: ${EXTRA_EM_PALAVRAS[situacaoDoKaraoke(p)]}` : '',
     ddd ? `  DDD ERRADO: este pedido foi feito com o mesmo número, mas DDD ${ddd}. É desta mesma pessoa.` : '',
     `  página do pedido (ouvir, baixar, pagar, vídeo): ${links.linkEntrega}`,
     `  link de ajuste: ${site}/suporte?pedido=${encodeURIComponent(p.id)}`,
@@ -430,7 +453,7 @@ function comPrazo(promessa, ms) {
  * Um turno da atendente.
  * @returns {Promise<{falhou: true, motivo: string} | {resposta: string, acao: string, pedido: object|null, nota: string, duvida: string}>}
  */
-export async function conversar({ mensagens, historico = [], nota = '', pedidos = [], pedidoId = '', esperandoComprovante = false, proposta: propostaAnterior = null, telefone = '', recursos = [], ausente = false, naFila = false }, env = {}, deps = {}) {
+export async function conversar({ mensagens, historico = [], nota = '', pedidos = [], pedidoId = '', esperandoComprovante = false, proposta: propostaAnterior = null, telefone = '', recursos = [], ausente = false, naFila = false, enviados = [] }, env = {}, deps = {}) {
   const ia = deps.ia || runJsonCompletion;
   if (!deps.ia && !temIA(env)) return { falhou: true, motivo: 'sem_ia' };
   const [persona, conhecimento] = await Promise.all([
@@ -451,6 +474,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
   let titulo = null; // pedido com o título trocado neste turno
   let voltou = null; // versão antiga posta de volta neste turno
   let gravou = null; // pedido mandado para o estúdio neste turno
+  let avisouCorte = false; // ela já sabe que parte dos arquivos ficou de fora
   const textoCliente = [...historico.filter((m) => m.de === 'cliente').map((m) => m.texto), ...mensagens].join('\n');
   // Já mandou gravar e a IA caiu antes de contar: o cliente precisa saber mesmo assim.
   const desistir = (motivo) => (gravou ? {
@@ -484,6 +508,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       trocados ? `PAGAMENTO EM OUTRO PEDIDO:\n${trocados}` : '',
       atual ? `PEDIDO EM CONVERSA: ${atual.id}` : '',
       recursos.includes('acompanhar') ? 'AVISO AUTOMÁTICO LIGADO: quando a gravação em andamento terminar, o sistema escreve sozinho nesta conversa, com o link. Ao contar que está gravando, diga que você avisa aqui mesmo quando ficar pronta (não mande a pessoa ficar olhando a página).' : '',
+      enviados.length ? `JÁ ENVIADO NESTA CONVERSA (arquivos que a pessoa já recebeu aqui):\n${descreverEnviados(enviados)}` : '',
       proposta ? `PROPOSTA ESPERANDO O OK (pedido ${proposta.pedidoId}): ${proposta.resumo}` : '',
       resultados.length ? `RESULTADO DAS CONSULTAS DE AGORA:\n${resultados.join('\n')}` : '',
     ].filter(Boolean).join('\n\n');
@@ -664,6 +689,23 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       resultados.push('mandar_musicas: tem versão nova gravando, iria a ANTIGA. Diga para esperar uns minutinhos. Só se a pessoa quiser mesmo a de antes, use {"antiga": true}.');
       continue;
     }
+    let envio = null;
+    if (acao === 'mandar_musicas' && deps.prepararEnvio) {
+      // eslint-disable-next-line no-await-in-loop
+      const e = await deps.prepararEnvio(alvo, { soEsta: args.so_esta === true, so: String(args.so || ''), reenviar: args.reenviar === true });
+      if (!e.job) {
+        resultados.push(e.motivo === 'ja_enviado'
+          ? 'mandar_musicas: NÃO mandei, porque isso JÁ FOI ENVIADO nesta conversa (veja JÁ ENVIADO). Responda ao que ela disse agora; se for o caso, diga que está um pouco mais acima na conversa. Só se ela disse que não recebeu ou pediu de novo, use {"reenviar": true}.'
+          : 'mandar_musicas: isso que você quer mandar ainda não está pronto neste pedido. Veja a situação nos PEDIDOS e explique.');
+        continue;
+      }
+      if (e.cortou && !avisouCorte) {
+        avisouCorte = true;
+        resultados.push(`mandar_musicas: o resto já foi enviado antes, então vai SÓ: ${e.resumo}. Use mandar_musicas de novo, com a resposta dizendo só isso.`);
+        continue;
+      }
+      envio = e.job;
+    }
     if (acao === 'mandar_letra' && historico.some((m) => String(m.texto).includes(LETRA_ENVIADA)) && !mensagens.some((m) => /letra/i.test(m))) {
       resultados.push('mandar_letra: a letra JÁ foi enviada nesta conversa e a pessoa não pediu de novo. Responda só ao que ela disse (se agradeceu, use despedida).');
       continue;
@@ -701,7 +743,7 @@ export async function conversar({ mensagens, historico = [], nota = '', pedidos 
       pedido: alvo,
       nota: String(saida?.nota || nota).slice(0, 300),
       duvida: String(saida?.duvida || '').trim().slice(0, 300),
-      soEsta: args.so_esta === true,
+      envio,
       motivo: String(saida?.motivo || '').trim().slice(0, 200),
       proposta,
       gravou: Boolean(gravou || voltou || titulo),

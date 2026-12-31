@@ -41,6 +41,7 @@ object WaitingBadge {
             )
         }
         val total = waiting.size
+        val urgent = waiting.count { it.urgent }
         val names = waiting.joinToString(", ") { it.customerName.ifBlank { it.sender } }
         val openApp = PendingIntent.getActivity(
             context,
@@ -52,7 +53,7 @@ object WaitingBadge {
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(if (total == 1) "1 cliente esperando você" else "$total clientes esperando você")
+            .setContentTitle((if (total == 1) "1 cliente esperando você" else "$total clientes esperando você") + (if (urgent > 0) " · $urgent urgente(s)" else ""))
             .setContentText(names)
             .setStyle(NotificationCompat.BigTextStyle().bigText(names))
             .setNumber(total)

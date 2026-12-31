@@ -27,7 +27,11 @@ data class WebhookHandoff(
     val honoreeName: String,
     val orderNumber: String,
     val phone: String,
+    val urgent: Boolean = false, // pagamento parado: vai para a aba Urgente
 )
+
+/** `stillOpen` = tinha outro assunto esperando o dono: a conversa continua com ele. */
+data class ReleaseResult(val ok: Boolean, val stillOpen: Boolean = false)
 
 data class WebhookResult(
     val ok: Boolean,
@@ -72,7 +76,7 @@ object WebhookClient {
         val payload = JSONObject()
             .put("appMessenger", appMessenger)
             .put("messengerPackageName", packageName)
-            .put("recursos", JSONArray(listOf("videos", "acompanhar", "imagem")))
+            .put("recursos", JSONArray(listOf("videos", "acompanhar", "imagem", "so_video")))
             .put(
                 "query",
                 JSONObject()
@@ -189,10 +193,26 @@ object WebhookClient {
         }
     }
 
-    /** Devolve a conversa para a atendente automática. Chamar fora da thread da tela. */
-    fun returnToBot(webhookUrl: String, sender: String): Boolean {
+    /**
+     * Devolve a conversa para a atendente automática. Chamar fora da thread da tela.
+     * `delivered` = o dono mandou os arquivos deste pedido: ela não manda os mesmos de novo.
+     */
+    fun returnToBot(webhookUrl: String, sender: String, delivered: Boolean, orderCode: String = ""): ReleaseResult {
+        for (attempt in 1..3) {
+            val result = tryReturnToBot(webhookUrl, sender, delivered, orderCode)
+            if (result.ok) return result
+            try {
+                if (attempt < 3) Thread.sleep(1_500L * attempt)
+            } catch (_: InterruptedException) {
+                return result
+            }
+        }
+        return ReleaseResult(false)
+    }
+
+    private fun tryReturnToBot(webhookUrl: String, sender: String, delivered: Boolean, orderCode: String): ReleaseResult {
         val cleanUrl = webhookUrl.trim()
-        if (!cleanUrl.startsWith("https://") || sender.isBlank()) return false
+        if (!cleanUrl.startsWith("https://") || sender.isBlank()) return ReleaseResult(false)
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
@@ -204,15 +224,17 @@ object WebhookClient {
             }
             val payload = JSONObject()
                 .put("acao", "devolver")
+                .put("entregue", delivered)
+                .put("pedido", orderCode)
                 .put("query", JSONObject().put("sender", sender))
                 .toString()
                 .toByteArray(Charsets.UTF_8)
             conn.outputStream.use { it.write(payload) }
-            if (conn.responseCode !in 200..299) return false
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            JSONObject(body).optBoolean("ok", false)
+            if (conn.responseCode !in 200..299) return ReleaseResult(false)
+            val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            ReleaseResult(json.optBoolean("ok", false), json.optBoolean("continua", false))
         } catch (_: Exception) {
-            false
+            ReleaseResult(false)
         } finally {
             conn?.disconnect()
         }
@@ -227,20 +249,22 @@ object WebhookClient {
             honoreeName = obj.optString("homenageado").trim(),
             orderNumber = obj.optString("pedido").trim(),
             phone = obj.optString("telefone").trim(),
+            urgent = obj.optString("prioridade").trim() == "alta",
         )
     }
 
     private fun parseAudioJob(obj: JSONObject?): WebhookAudioJob? {
         if (obj == null) return null
         val tracks = parseFiles(obj.optJSONArray("tracks"))
-        if (tracks.isEmpty()) return null
+        val videos = parseFiles(obj.optJSONArray("videos"))
+        if (tracks.isEmpty() && videos.isEmpty()) return null
         return WebhookAudioJob(
             orderId = obj.optString("orderId").trim(),
             orderNumber = obj.optString("orderNumber").trim(),
             honoreeName = obj.optString("honoreeName").trim(),
             phone = obj.optString("phone").trim(),
             tracks = tracks,
-            videos = parseFiles(obj.optJSONArray("videos")),
+            videos = videos,
         )
     }
 

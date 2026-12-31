@@ -10,6 +10,8 @@ App Android **100% próprio** (Kotlin, APIs oficiais do Android) para substituir
 - **Contatos silenciados (v1.2):** pause o bot para contatos específicos por **24h** ou **permanente** (por número ou nome, ou direto com 1 toque na Fila/Atividade) — bloqueia localmente antes mesmo de chamar o servidor.
 - **Atendimento paralelo e abrir conversa (v1.3):** timeout ampliado para `35s` com retry em `502`/`503`/`504`/rede, até `4` clientes atendidos em paralelo (um lento não trava os outros) e toque em qualquer item da **Atividade recente** ou botão **Abrir chat** para ir direto à conversa no WhatsApp Business.
 - **Conversas organizadas por contato e silenciados recolhido (v1.4):** mostra **1 cartão por número/contato** (toque para expandir o histórico completo + ações `Abrir chat` / `Silenciar 24h` / `Sempre` / `Reativar bot`) e deixa a seção **Silenciados (X)** recolhida por padrão.
+- **Abas de prioridade (v1.12):** `Urgente` (pagou e não liberou, comprovante, dificuldade para pagar, reembolso), `Normal` (ajuste que não chegou e o resto) e `Enviar` (músicas, playback e vídeos). O servidor manda `prioridade` em `atendimento` (`src/lib/prioridadeAtendimento.js`).
+- **Feito anota a entrega (v1.12):** `acao: "devolver"` com `entregue: true` e o `pedido`; a atendente volta a responder e não manda os mesmos arquivos de novo.
 - **Envio rápido de MP3 manual:** também aceita colar qualquer link `.mp3` e tocar em **Baixar e enviar MP3**.
 
 > **Limitação técnica do Android:** a notificação do WhatsApp (`RemoteInput`) aceita apenas texto. Por isso este app automatiza 100% do texto e deixa o envio do MP3 em 1 toque, estável e sem risco de quebrar quando o WhatsApp atualiza.
