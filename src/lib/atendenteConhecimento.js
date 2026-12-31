@@ -18,10 +18,10 @@ export function conhecimentoPadrao() {
   const p = (sku) => reais(getPriceForSku(sku));
   return `SOBRE A NS MUSIC
 - Fazemos músicas personalizadas de homenagem com IA: o cliente conta a história, a gente escreve a letra e grava 2 versões completas.
-- Como funciona: conta a história → aprova a letra → a música fica pronta em 1 a 3 minutos → ouve a prévia → paga no Pix → baixa os MP3.
+- Como funciona: conta a história → aprova a letra → a música fica pronta em 1 a 3 minutos → ouve a prévia → paga (Pix ou cartão de crédito) → baixa os MP3.
 - Site: nsmusic.ia.br · Instagram: @_nsmusic
 
-PREÇOS (Pix)
+PREÇOS (o mesmo valor no Pix e no cartão)
 - Só a música (2 versões): ${p('audio_only')}
 - Música + vídeo para status/reels: ${p('combo')}
 - Música + carta: ${p('combo_carta')} · Música + retrospectiva: ${p('combo_retrospectiva')}
@@ -31,8 +31,8 @@ PREÇOS (Pix)
 - Toda música paga dá direito a 1 música bônus grátis (outra história ou outro estilo).
 
 PAGAMENTO
-- Só Pix. A confirmação é automática em segundos, conferida direto no banco.
-- Comprovante não libera pedido: quem confirma é o banco. Se o cliente pagou e não liberou, confira o pagamento.
+- Pix ou cartão de crédito, direto no site, na página do pedido. Os dois confirmam sozinhos em instantes, e o pedido libera na hora.
+- Comprovante não libera pedido: quem confirma é o banco (no Pix) ou a operadora (no cartão). Se o cliente pagou e não liberou, confira o pagamento.
 - Reembolso, cobrança em dobro ou qualquer problema de dinheiro: chamar um atendente.
 
 DOWNLOAD E NAVEGADOR
@@ -51,6 +51,19 @@ JEITO DE FALAR
 - Nunca invente preço, prazo ou situação de pedido.`;
 }
 
+// O texto salvo no painel vale mais que o padrão, então quem salvou a versão de quando só havia Pix
+// continuava ensinando "Só Pix" para a Lia (31/12/2026). Troca só essas frases antigas.
+const FRASES_SO_PIX = [
+  [/^([ \t]*-?[ \t]*)Só Pix\.(?:[ \t]*A confirmação é automática em segundos, conferida direto no banco\.)?/gim,
+    '$1Pix ou cartão de crédito, direto no site, na página do pedido. Os dois confirmam sozinhos em instantes, e o pedido libera na hora.'],
+  [/→ paga no Pix →/g, '→ paga (Pix ou cartão de crédito) →'],
+  [/PREÇOS \(Pix\)/g, 'PREÇOS (o mesmo valor no Pix e no cartão)'],
+];
+
+export function atualizarFormasDePagamento(texto) {
+  return FRASES_SO_PIX.reduce((t, [de, para]) => t.replace(de, para), String(texto || ''));
+}
+
 export async function lerConfigAtendente(env = {}) {
   const padrao = { ligado: true, texto: conhecimentoPadrao(), personalizado: false };
   const supabase = getSupabaseEdge(env);
@@ -59,7 +72,7 @@ export async function lerConfigAtendente(env = {}) {
     const { data } = await supabase.from('config').select('valor').eq('chave', CHAVE_ATENDENTE).maybeSingle();
     const v = data?.valor;
     if (!v || typeof v !== 'object') return padrao;
-    const texto = typeof v.texto === 'string' && v.texto.trim() ? v.texto.slice(0, MAX_TEXTO) : padrao.texto;
+    const texto = typeof v.texto === 'string' && v.texto.trim() ? atualizarFormasDePagamento(v.texto.slice(0, MAX_TEXTO)) : padrao.texto;
     return { ligado: v.ligado !== false, texto, personalizado: Boolean(v.texto && v.texto.trim()), atualizadoEm: v.atualizadoEm || null };
   } catch (err) {
     console.warn('[atendenteConhecimento] Falha ao ler a configuração:', err?.message);

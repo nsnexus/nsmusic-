@@ -120,7 +120,7 @@ describe('a atendente', () => {
       .mockResolvedValueOnce({ resposta: 'Achei seu pagamento! Já te mando as músicas da Lena.', acao: { nome: 'mandar_musicas' }, pedido: 'primeiro' });
     const r = await conversar({ ...base, mensagens: ['Já foi feito o pagamento'], pedidos: [citado, quitado], pedidoId: 'segundo' }, env, { ...deps, ia, conferirPagamento });
     expect(ia.mock.calls[0][1]).toContain('PAGAMENTO EM OUTRO PEDIDO');
-    expect(ia.mock.calls[1][1]).toMatch(/ACHEI\. O Pix caiu no pedido primeiro .* em 24\/12.*22:44/);
+    expect(ia.mock.calls[1][1]).toMatch(/ACHEI\. O pagamento caiu no pedido primeiro .* em 24\/12.*22:44/);
     expect(r).toMatchObject({ acao: 'mandar_musicas', pedido: { id: 'primeiro' } });
   });
 
