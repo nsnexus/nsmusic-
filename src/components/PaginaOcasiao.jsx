@@ -42,13 +42,34 @@ function jsonLdDaOcasiao(ocasiao) {
       '@type': 'Product',
       name: ocasiao.titulo,
       description: ocasiao.descricao,
+      image: `${BASE}/og-homenagem.jpg`,
       brand: { '@type': 'Brand', name: 'NS Music' },
+      // Sem aggregateRating/review de propósito: só entram com avaliações reais de clientes.
       offers: {
         '@type': 'Offer',
         price: getPriceForSku('audio_only').toFixed(2),
         priceCurrency: 'BRL',
         availability: 'https://schema.org/InStock',
+        itemCondition: 'https://schema.org/NewCondition',
         url: `${url}`,
+        // Entrega digital: sem frete e sem prazo de envio.
+        shippingDetails: {
+          '@type': 'OfferShippingDetails',
+          shippingRate: { '@type': 'MonetaryAmount', value: '0', currency: 'BRL' },
+          shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'BR' },
+          deliveryTime: {
+            '@type': 'ShippingDeliveryTime',
+            handlingTime: { '@type': 'QuantitativeValue', minValue: 0, maxValue: 0, unitCode: 'DAY' },
+            transitTime: { '@type': 'QuantitativeValue', minValue: 0, maxValue: 0, unitCode: 'DAY' },
+          },
+        },
+        // Igual à seção 6 dos Termos de Uso: sem reembolso depois do áudio final pronto.
+        hasMerchantReturnPolicy: {
+          '@type': 'MerchantReturnPolicy',
+          applicableCountry: 'BR',
+          returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+          merchantReturnDays: 0,
+        },
       },
     },
   ];
