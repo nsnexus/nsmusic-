@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { selecionarConversasDm, montarMensagemDm, normalizarConfigDm, podarRespondidas, MENSAGEM_PADRAO } from '@/lib/dmAutomacao';
+import { selecionarConversasDm, montarMensagemDm, normalizarConfigDm, podarRespondidas, reclamaDePrecoMaior, MENSAGEM_PADRAO, MENSAGEM_PRECO } from '@/lib/dmAutomacao';
 
 const AGORA = Date.parse('2026-12-13T22:00:00Z');
 const min = (n) => new Date(AGORA - n * 60000).toISOString();
@@ -11,7 +11,7 @@ const conversa = (id, mensagens) => ({ id, mensagens });
 describe('selecionarConversasDm', () => {
   it('responde quando a última mensagem é do cliente e ninguém respondeu', () => {
     const r = selecionarConversasDm([conversa('c1', [{ deId: '999999', deUsuario: 'maria', em: min(5), texto: 'quanto custa?' }])], base);
-    expect(r).toEqual([{ conversaId: 'c1', destinatarioId: '999999', usuario: 'maria', texto: 'quanto custa?', em: min(5) }]);
+    expect(r).toEqual([{ conversaId: 'c1', destinatarioId: '999999', usuario: 'maria', texto: 'quanto custa?', em: min(5), textoRecente: 'quanto custa?' }]);
   });
 
   it('fica quieto se a última mensagem é nossa', () => {
@@ -62,5 +62,37 @@ describe('config e estado', () => {
   });
   it('poda conversas avisadas há mais de 7 dias', () => {
     expect(Object.keys(podarRespondidas({ a: min(10), b: min(60 * 24 * 8) }, AGORA))).toEqual(['a']);
+  });
+});
+
+describe('reclamação de preço maior que o anunciado (31/12/2026)', () => {
+  it.each([
+    'eu entrei e tal, promete que é R$9 mas tu vai pagar R$39',
+    'No anúncio fala 9,99 e quando entra é 39,90',
+    'vocês cobram 47 reais, propaganda enganosa',
+    'o valor é bem diferente do anúncio',
+    'não é 9 reais nada',
+  ])('reconhece: %s', (t) => expect(reclamaDePrecoMaior(t)).toBe(true));
+
+  it.each([
+    'quanto custa?', 'oi, quero uma música', 'é 9,99 mesmo?', 'paguei 39,90 e não recebi a música',
+    'mas demora quanto tempo?', 'minha mãe faz 60 anos, mas quero surpresa', 'cadê minha música? era 16,90', '',
+  ])('não confunde: %s', (t) => expect(reclamaDePrecoMaior(t)).toBe(false));
+
+  it('junta a frase que o cliente quebrou em várias mensagens', () => {
+    const [r] = selecionarConversasDm([conversa('c1', [
+      { deId: '999999', em: min(5), texto: 'vai pagar 39 reais' }, { deId: '999999', em: min(6), texto: 'promete 9' },
+    ])], base);
+    expect(r.textoRecente).toBe('promete 9 vai pagar 39 reais');
+    expect(reclamaDePrecoMaior(r.textoRecente)).toBe(true);
+  });
+
+  it('o texto traz preço, site e WhatsApp, sem esconder os pacotes', () => {
+    const t = montarMensagemDm(MENSAGEM_PRECO);
+    expect(t).toContain('somente a música custa R$ 9,99');
+    expect(t).toContain('outra plataforma');
+    expect(t).toContain('pacotes opcionais');
+    expect(t).toContain('nsmusic.ia.br/whatsapp?direto=1');
+    expect(t).not.toMatch(/\{(site|whatsapp|preco)\}/);
   });
 });

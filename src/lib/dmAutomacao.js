@@ -4,6 +4,9 @@
 // suporte (para quem já fez pedido ou precisa de ajuda), para a mensagem não ficar sem resposta
 // quando o dono não vê o Direct. Texto fixo, sem IA.
 //
+// Exceção (31/12/2026): quem chega dizendo que "promete R$ 9 e cobra R$ 39" recebe um texto próprio
+// (`MENSAGEM_PRECO`), porque muita gente faz o pedido em outra plataforma e pensa que é a NS Music.
+//
 // Roda de carona no agendador do /api/cron/recover (a cada 15 min), como os comentários.
 //
 // Travas:
@@ -45,6 +48,34 @@ A música sai por {preco} e você ouve a prévia antes de pagar.
 
 Já fez seu pedido ou precisa de ajuda? Chama a gente no WhatsApp: {whatsapp}`;
 
+export const MENSAGEM_PRECO = `Oi! 😊 Aqui é da NS Music 🎵
+
+Aqui, somente a música custa {preco}, e você ouve a prévia antes de pagar.
+
+Se te cobraram mais que isso só pela música, foi em outra plataforma. A nossa é esta: {site}
+
+No nosso site, valor maior é só nos pacotes opcionais, com vídeo e outros extras. É só escolher a opção de {preco}.
+
+Ficou com dúvida? Chama a gente no WhatsApp: {whatsapp}`;
+
+const RE_PEDIDO_PAGO = /\b(paguei|comprei)\b|n[aã]o\s+(recebi|chegou|veio)|cad[eê]|reembolso|estorno/i;
+const RE_CONTRASTE = /\b(mas|por[eé]m|s[oó]\s+que|promet\w*|an[uú]nci\w*|propaganda|cobr\w*|pagar|mentir\w*|engan\w*|golpe|era|dizia|diz|fala\w*)\b/i;
+const RE_VALOR_DIFERENTE = /(valor|pre[cç]o)\s+(\S+\s+){0,3}(diferente|errado|maior|mais\s+caro)|(outro|n[aã]o\s+[eé]\s+(esse|este|o\s+mesmo))\s+(valor|pre[cç]o)|n[aã]o\s+(custa|era|[eé])\s+(r\$\s*)?(9|nove)\b/i;
+
+/**
+ * O cliente está dizendo que o preço é maior que o prometido? Quem já pagou fica de fora: esse
+ * precisa do suporte, não de explicação de preço.
+ */
+export function reclamaDePrecoMaior(texto) {
+  const t = String(texto || '');
+  if (!t.trim() || RE_PEDIDO_PAGO.test(t)) return false;
+  if (RE_VALOR_DIFERENTE.test(t)) return true;
+  if (!RE_CONTRASTE.test(t)) return false;
+  const valores = [...t.matchAll(/r\$\s*(\d{1,3}(?:[.,]\d{2})?)|\b(\d{1,3}(?:[.,]\d{2})?)\s*(?:reais|real|conto)|\b(\d{2,3}[.,]\d{2})\b/gi)]
+    .map((m) => Number((m[1] || m[2] || m[3]).replace(',', '.')));
+  return valores.some((v) => v > SKU_PRICES.audio_only + 0.01);
+}
+
 export function configPadraoDm() {
   return {
     instagramLigado: false,
@@ -80,7 +111,7 @@ export function montarMensagemDm(modelo) {
 /**
  * Escolhe as conversas que devem receber o aviso. `proprios` = IDs da Página e do perfil do
  * Instagram (mensagens deles contam como "já respondido").
- * Devolve [{ conversaId, destinatarioId, usuario, texto, em }].
+ * Devolve [{ conversaId, destinatarioId, usuario, texto, em, textoRecente }].
  */
 export function selecionarConversasDm(conversas, { proprios = [], desdeIso = null, respondidas = {}, agora = Date.now() } = {}) {
   const nossos = new Set(proprios.filter(Boolean).map(String));
@@ -99,7 +130,10 @@ export function selecionarConversasDm(conversas, { proprios = [], desdeIso = nul
     if (nossaRecente) continue;
     const jaAvisada = respondidas[c.id] ? Date.parse(respondidas[c.id]) : NaN;
     if (!Number.isNaN(jaAvisada) && agora - jaAvisada < DIA_MS) continue;
-    saida.push({ conversaId: c.id, destinatarioId: ultima.deId, usuario: ultima.deUsuario, texto: ultima.texto, em: ultima.em });
+    // As pessoas quebram a frase em várias mensagens: junta as do cliente nas últimas 24 h.
+    const textoRecente = msgs.filter((m) => !nossos.has(m.deId) && agora - Date.parse(m.em) < DIA_MS)
+      .reverse().map((m) => m.texto || '').join(' ').trim();
+    saida.push({ conversaId: c.id, destinatarioId: ultima.deId, usuario: ultima.deUsuario, texto: ultima.texto, em: ultima.em, textoRecente });
   }
   return saida;
 }
@@ -165,7 +199,8 @@ export async function executarDm({ env = {}, simular = false, prazoMs = 20000 } 
   }
   if (!pagina) return { ok: false, motivo: 'sem_pagina', erro: 'O token não enxerga nenhuma Página do Facebook.', acoes: [] };
 
-  const texto = montarMensagemDm(config.mensagem);
+  const textoPadrao = montarMensagemDm(config.mensagem);
+  const textoPreco = montarMensagemDm(MENSAGEM_PRECO);
   const estado = await lerEstadoDm(ctx.supabase);
   const agora = Date.now();
   const proprios = [pagina.pageId, pagina.igUserId, ctx.config.igUserId];
@@ -191,7 +226,7 @@ export async function executarDm({ env = {}, simular = false, prazoMs = 20000 } 
       const acao = { rede, usuario: p.usuario || '', mensagemCliente: String(p.texto || '').slice(0, 140), em: new Date().toISOString() };
       if (simular) { acoes.push({ ...acao, resultado: 'responderia' }); continue; }
       try {
-        await enviarDm(pagina.token, pagina.pageId, p.destinatarioId, texto);
+        await enviarDm(pagina.token, pagina.pageId, p.destinatarioId, reclamaDePrecoMaior(p.textoRecente) ? textoPreco : textoPadrao);
         estado.respondidas[p.conversaId] = acao.em;
         enviadas += 1;
         acoes.push({ ...acao, resultado: 'respondida' });

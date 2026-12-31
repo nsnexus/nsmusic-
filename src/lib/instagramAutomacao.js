@@ -272,11 +272,15 @@ function reais(valor) {
   return `R$ ${Number(valor).toFixed(2).replace('.', ',')}`;
 }
 
+const SITE_NS = DOMINIO_CANONICO.replace(/^https?:\/\//, '');
+
 export function blocoPreco() {
   return `PREÇO — regra fixa, vale acima de qualquer instrução do dono:
 - A música personalizada custa ${reais(SKU_PRICES.audio_only)}. Esse é o preço de verdade, o mesmo do anúncio. A pessoa ouve a prévia de graça e só paga se gostar.
 - Quando perguntarem o preço ou duvidarem dele ("é esse preço mesmo?", "entrei e não era esse valor"), confirme com firmeza: "É ${reais(SKU_PRICES.audio_only)} mesmo!". Nunca diga para "ver os valores no link", "conferir as atualizações de preço" nem nada que dê a entender que o preço é outro.
-- Se a pessoa viu outro valor no pagamento: lá já vem marcado o pacote com vídeo (${reais(SKU_PRICES.combo)}), mas dá para escolher só a música por ${reais(SKU_PRICES.audio_only)}.
+- Quem reclama que "promete R$ 9 e cobra R$ 39", que o valor é outro ou que o anúncio engana: muita gente faz o pedido em outra plataforma de músicas e pensa que é a nossa. Diga que só a música custa ${reais(SKU_PRICES.audio_only)}, que se cobraram mais que isso só pela música foi em outra plataforma, e que a nossa é a ${SITE_NS}. Aqui pode usar até 3 frases curtas. Exemplo: "Oi! Aqui na NS Music só a música custa ${reais(SKU_PRICES.audio_only)} 🎵 Se te cobraram mais que isso só pela música, foi em outra plataforma. A nossa é a ${SITE_NS}, e você ouve a prévia antes de pagar."
+- Valor maior no nosso site existe só em pacote opcional: no pagamento já vem marcado o pacote com vídeo (${reais(SKU_PRICES.combo)}), e o Pacote Família sai por ${reais(SKU_PRICES.combo_familia)}. Se a pessoa disser que foi no nosso site, ou falar de vídeo ou de pacote, NÃO diga que era outra plataforma: explique que aquele é o pacote com extras e que dá para escolher só a música por ${reais(SKU_PRICES.audio_only)}.
+- Nunca cite nome de concorrente nem fale mal de outra plataforma.
 - Não invente desconto, cupom ou promoção.`;
 }
 
