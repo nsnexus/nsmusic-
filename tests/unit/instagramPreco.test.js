@@ -11,6 +11,14 @@ describe('preço nas respostas de comentário (13/12/2026)', () => {
     expect(b).toMatch(/Nunca diga para "ver os valores no link"/);
   });
 
+  it('orienta quem viu preço maior: outra plataforma, sem negar os pacotes do nosso site', () => {
+    const b = blocoPreco();
+    expect(b).toContain('foi em outra plataforma');
+    expect(b).toContain('A nossa é a nsmusic.ia.br');
+    expect(b).toContain('R$ 39,90');
+    expect(b).toMatch(/NÃO diga que era outra plataforma/);
+  });
+
   it('o prompt tira a frase antiga das instruções salvas e inclui a regra fixa', () => {
     const config = { ...configPadrao(), instrucoes: `A NS Music faz músicas.\n${ANTIGA}` };
     const prompt = montarPromptSistema(config);
