@@ -80,6 +80,62 @@ describe('conferirPagamento', () => {
   });
 });
 
+describe('conferirPagamento no cartão (31/12/2026)', () => {
+  const env = { STRIPE_SECRET_KEY: 'sk_teste' };
+  const pi = (extra = {}) => ({ id: 'pi_1', object: 'payment_intent', status: 'succeeded', currency: 'brl', amount_received: 1690, metadata: { canal: 'site', orderId: 'ped1', sku: 'combo' }, ...extra });
+  const stripeDiz = (corpo, ok = true) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(corpo), { status: ok ? 200 : 500 }));
+  const pedido = { id: 'ped1', paymentIntentId: 'pi_1', paymentStatus: 'AGUARDANDO_PAGAMENTO' };
+
+  it('cartão aprovado na Stripe libera, sem perguntar para a Efí', async () => {
+    stripeDiz(pi());
+    applyPaymentApprovalMock.mockResolvedValue({ applied: true });
+    expect((await conferirPagamento(pedido, env)).estado).toBe('liberado_agora');
+    expect(applyPaymentApprovalMock).toHaveBeenCalledWith('ped1', 'pi_1', expect.objectContaining({ status: 'approved', transaction_amount: 16.9, gateway: 'stripe', sku: 'combo' }), env);
+    expect(getChargeStatusMock).not.toHaveBeenCalled();
+  });
+
+  it('cobrança de OUTRO pedido nunca libera este', async () => {
+    stripeDiz(pi({ metadata: { canal: 'site', orderId: 'outro', sku: 'combo' } }));
+    expect((await conferirPagamento(pedido, env)).estado).toBe('ainda_nao_pago');
+    expect(applyPaymentApprovalMock).not.toHaveBeenCalled();
+  });
+
+  it('extra pago no cartão não vira música liberada', async () => {
+    stripeDiz(pi({ metadata: { canal: 'site', orderId: 'ped1', sku: 'video_addon' } }));
+    expect((await conferirPagamento(pedido, env)).estado).toBe('ainda_nao_pago');
+    expect(applyPaymentApprovalMock).not.toHaveBeenCalled();
+  });
+
+  it('cartão recusado: conta a situação e não libera', async () => {
+    stripeDiz(pi({ status: 'requires_payment_method', last_payment_error: { code: 'card_declined' } }));
+    expect(await conferirPagamento(pedido, env)).toMatchObject({ ok: true, estado: 'ainda_nao_pago', cartao: 'recusado' });
+    expect(applyPaymentApprovalMock).not.toHaveBeenCalled();
+  });
+
+  it('Stripe fora do ar não vira "não pagou", mesmo com um Pix em aberto', async () => {
+    stripeDiz({ error: { message: 'x' } }, false);
+    getChargeStatusMock.mockResolvedValue({ status: 'ATIVA' });
+    const r = await conferirPagamento({ ...pedido, previousPaymentIntentIds: ['TXID1'] }, env);
+    expect(r).toMatchObject({ ok: false, motivo: 'consulta_indisponivel' });
+  });
+
+  it('abriu o cartão depois de pagar o Pix: ainda acha o Pix', async () => {
+    stripeDiz(pi({ status: 'requires_payment_method' }));
+    getChargeStatusMock.mockResolvedValue({ status: 'CONCLUIDA', valor: { original: '9.99' } });
+    applyPaymentApprovalMock.mockResolvedValue({ applied: true });
+    const r = await conferirPagamento({ ...pedido, paymentIntentSkuByTxid: { pi_1: 'combo', TXPIX: 'audio_only', TXVIDEO: 'video_addon' } }, env);
+    expect(r.estado).toBe('liberado_agora');
+    expect(getChargeStatusMock).toHaveBeenCalledTimes(1);
+    expect(applyPaymentApprovalMock).toHaveBeenCalledWith('ped1', 'TXPIX', expect.anything(), env);
+  });
+
+  it('pago mas sem conseguir gravar: não diz que não pagou', async () => {
+    stripeDiz(pi());
+    applyPaymentApprovalMock.mockResolvedValue({ applied: false, reason: 'erro' });
+    expect((await conferirPagamento(pedido, env)).ok).toBe(false);
+  });
+});
+
 describe('regerarMusica', () => {
   it('gera e conta a regeração', async () => {
     requestSunoGenerationMock.mockResolvedValue({ ok: true, taskId: 't1' });

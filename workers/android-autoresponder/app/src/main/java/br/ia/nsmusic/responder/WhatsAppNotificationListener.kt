@@ -248,6 +248,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             honoreeName = "",
             orderNumber = "",
             phone = "",
+            urgent = false,
         )
         if (handoff != null) {
             val (client, _) = ResponderStore.upsertWaiting(this, sender, result.replies.firstOrNull() ?: "", handoff)
@@ -288,7 +289,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
                 }
                 ResponderStore.updateAudioQueueItem(this, itemId, "pronto", paths)
                 notifyUi()
-                showReadyNotification(itemId, job, sender, paths.size, isVideo = false)
+                if (paths.isNotEmpty()) showReadyNotification(itemId, job, sender, paths.size, isVideo = false)
             } catch (e: Exception) {
                 ResponderStore.updateAudioQueueItem(
                     this,
@@ -407,7 +408,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         val text = "${client.reason}\nÚltima mensagem: ${client.lastMessage}"
         val notif = NotificationCompat.Builder(this, CHANNEL_HUMAN_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("Precisa de você: ${client.customerName.ifBlank { client.sender }}")
+            .setContentTitle("${if (client.urgent) "URGENTE" else "Precisa de você"}: ${client.customerName.ifBlank { client.sender }}")
             .setContentText(client.reason)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

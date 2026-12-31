@@ -7,6 +7,8 @@ import { resolveDeliveryUrl, buildAudioDownloadLink } from './whatsappTemplates.
 import { getChargeStatus } from './efi.js';
 import { readEnvValue } from './envValue.js';
 import { applyPaymentApproval } from './payments.js';
+import { consultarCartao, ehCobrancaDeCartao } from './conferirCartao.js';
+import { skuApprovesMusic } from './pricing.js';
 
 // Ferramentas do atendente de WhatsApp: o que a IA pode REALMENTE fazer, em vez de só conversar.
 //
@@ -70,7 +72,8 @@ export async function carregarContextoDoCliente(phone, env = {}, { pedidoId = ''
 }
 
 /**
- * "Já paguei e não liberou": consulta a cobrança na Efí AGORA e aplica a aprovação se ela estiver
+ * "Já paguei e não liberou": consulta a cobrança no provedor AGORA (Pix na Efí, cartão na Stripe ou
+ * InfinitePay) e aplica a aprovação se ela estiver
  * paga de verdade.
  *
  * Nunca acredita no cliente: quem decide é a resposta do provedor nesta mesma requisição. A
@@ -92,12 +95,40 @@ export async function conferirPagamento(pedido, env = {}) {
   // seja, um txid antigo. Conferir só o atual responde "não pago" com o dinheiro na conta
   // (ver api/payments/create, que guarda o histórico justamente para isto).
   const anteriores = Array.isArray(pedido.previousPaymentIntentIds) ? pedido.previousPaymentIntentIds : [];
-  const txids = [pedido.paymentIntentId, ...anteriores].filter(Boolean);
-  if (txids.length === 0) return { ok: true, estado: 'sem_cobranca' };
+  // Abrir o cartão troca o paymentIntentId sem guardar o Pix anterior no histórico (e vice-versa).
+  // O mapa de SKUs por cobrança tem todas; daqui só interessam as que pagam a MÚSICA.
+  const skuPorCobranca = pedido.paymentIntentSkuByTxid || pedido.extras?.paymentIntentSkuByTxid || {};
+  const registradas = Object.keys(skuPorCobranca).filter((id) => skuApprovesMusic(skuPorCobranca[id]));
+  const cobrancas = [...new Set([pedido.paymentIntentId, ...anteriores, ...registradas].filter(Boolean).map(String))];
+  if (cobrancas.length === 0) return { ok: true, estado: 'sem_cobranca' };
 
-  const txid = txids[0];
+  const cartoes = cobrancas.filter(ehCobrancaDeCartao);
+  const txids = cobrancas.filter((id) => !ehCobrancaDeCartao(id));
 
   try {
+    // 1) Cartão. Falha de consulta fica anotada: sem olhar, ninguém diz ao cliente que não pagou.
+    let cartao = '';
+    let cartaoSemResposta = false;
+    for (const id of cartoes.slice(0, 5)) {
+      let c;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        c = await consultarCartao(id, pedido, env);
+      } catch (err) {
+        console.warn('[agentTools] Consulta do cartão falhou:', err?.code || err?.status || err?.message);
+        cartaoSemResposta = true;
+        continue;
+      }
+      if (!c.pago) { if (!cartao) cartao = c.situacao; continue; }
+      // eslint-disable-next-line no-await-in-loop
+      const r = await applyPaymentApproval(pedido.id, id, c.pagamento, env);
+      if (r?.applied) return { ok: true, estado: 'liberado_agora', linkEntrega: resolveDeliveryUrl(pedido.id) };
+      if (r?.reason === 'already_processed') return { ok: true, estado: 'ja_estava_pago', linkEntrega: resolveDeliveryUrl(pedido.id) };
+      console.warn(`[agentTools] Cartão pago, mas a aprovação não foi gravada: ${r?.reason}`);
+      return { ok: false, motivo: 'aprovacao_nao_gravada' };
+    }
+
+    // 2) Pix.
     let pago = null;
     let ultimoStatus = '';
     let respondeu = 0;
@@ -116,12 +147,12 @@ export async function conferirPagamento(pedido, env = {}) {
     // Nenhuma consulta respondeu: a Efí está fora do ar ou o relay caiu. Isso NÃO é "não pago" —
     // dizer ao cliente que o pagamento não caiu quando ninguém conseguiu olhar é mentira, e some
     // com a única informação útil (que precisamos tentar de novo).
-    if (!pago && respondeu === 0) {
+    if (!pago && (cartaoSemResposta || (respondeu === 0 && txids.length > 0))) {
       return { ok: false, motivo: 'consulta_indisponivel' };
     }
 
     if (!pago) {
-      return { ok: true, estado: 'ainda_nao_pago', statusProvedor: ultimoStatus || 'desconhecido', cobrancasConferidas: respondeu };
+      return { ok: true, estado: 'ainda_nao_pago', statusProvedor: ultimoStatus || 'desconhecido', cobrancasConferidas: respondeu, ...(cartao ? { cartao } : {}) };
     }
 
     const valor = Number(pago.cobranca?.valor?.original || pago.cobranca?.pix?.[0]?.valor || 0);
@@ -136,7 +167,7 @@ export async function conferirPagamento(pedido, env = {}) {
       linkEntrega: resolveDeliveryUrl(pedido.id),
     };
   } catch (err) {
-    console.warn('[agentTools] Falha ao conferir pagamento na Efí:', err.message);
+    console.warn('[agentTools] Falha ao conferir pagamento:', err.message);
     return { ok: false, motivo: 'consulta_indisponivel' };
   }
 }

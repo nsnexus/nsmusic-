@@ -54,6 +54,7 @@ data class WaitingClient(
     val lastMessage: String,
     val sinceMs: Long,
     val newMessages: Int, // quantas mandou depois de ser passado para o dono
+    val urgent: Boolean, // pagamento parado
 )
 
 data class MutedContact(
@@ -225,9 +226,11 @@ object ResponderStore {
         for (i in 0 until arr.length()) {
             if (next.length() >= MAX_QUEUE) break
             val existing = arr.optJSONObject(i) ?: continue
-            val samePending = existing.optString("sender").equals(sender, ignoreCase = true) &&
-                existing.optString("orderCode") == code
-            if (!samePending) {
+            // Mesmo pedido: troca o cartão antigo só se o novo traz tudo o que ele tinha.
+            val oldUrls = jsonArrayToList(existing.optJSONArray("trackUrls")) + jsonArrayToList(existing.optJSONArray("videoUrls"))
+            val replaced = existing.optString("sender").equals(sender, ignoreCase = true) &&
+                existing.optString("orderCode") == code && (trackUrls + videoUrls).containsAll(oldUrls)
+            if (!replaced) {
                 next.put(existing)
             }
         }
@@ -358,6 +361,12 @@ object ResponderStore {
             .apply()
     }
 
+    private val AJUSTE_REGEX = Regex("ajust|vers[ãa]o nova|pron[úu]nci", RegexOption.IGNORE_CASE)
+    private val PAGAMENTO_REGEX = Regex("comprovante|pagou|paguei|pagar|pagamento|\\bpix\\b|reembols", RegexOption.IGNORE_CASE)
+
+    private fun looksUrgent(reason: String): Boolean =
+        PAGAMENTO_REGEX.containsMatchIn(reason) && !AJUSTE_REGEX.containsMatchIn(reason)
+
     fun waitingId(sender: String): String {
         val tail = normalizePhoneTail(sender)
         return if (tail.isNotEmpty()) "tel:$tail" else "nome:${sender.trim().lowercase(Locale.ROOT)}"
@@ -386,6 +395,8 @@ object ResponderStore {
                     lastMessage = o.optString("lastMessage"),
                     sinceMs = o.optLong("sinceMs"),
                     newMessages = o.optInt("newMessages"),
+                    // Cartões de antes da 1.12 não têm a prioridade: decide pelo motivo.
+                    urgent = if (o.has("urgent")) o.optBoolean("urgent") else looksUrgent(o.optString("reason")),
                 )
             )
         }
@@ -407,6 +418,7 @@ object ResponderStore {
                     .put("lastMessage", w.lastMessage)
                     .put("sinceMs", w.sinceMs)
                     .put("newMessages", w.newMessages)
+                    .put("urgent", w.urgent)
             )
         }
         context.getSharedPreferences(AppConfig.PREFS_NAME, Context.MODE_PRIVATE)
@@ -437,6 +449,7 @@ object ResponderStore {
             lastMessage = message.take(220),
             sinceMs = old?.sinceMs ?: System.currentTimeMillis(),
             newMessages = if (old == null || handoff.isNew) 0 else old.newMessages + 1,
+            urgent = handoff.urgent || (old?.urgent ?: false),
         )
         list.removeAll { it.id == id }
         list.add(item)

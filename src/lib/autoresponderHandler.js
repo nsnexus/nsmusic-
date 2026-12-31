@@ -34,8 +34,9 @@ import { estaGravando, puxarResultadoDaGeracao } from './puxarGeracao.js';
 import { estaGravando as gravandoVersaoNova } from './ajusteAtendente.js';
 import { anotarDuvida, lerPersona } from './personaConfig.js';
 import { semAtendente, serveSemAtendente, textoSemAtendente } from './ausencia.js';
-import { jaTemVideoSalvo } from './acessoVideo.js';
-import { situacaoDoVideo } from './videoPronto.js';
+import { situacaoDoKaraoke, situacaoDoPlayback, situacaoDoVideo } from './videoPronto.js';
+import { linkDoArquivo } from './arquivosDoPedido.js';
+import { maiorPrioridade, prioridadeDoAtendimento } from './prioridadeAtendimento.js';
 import { abrirLeva } from './rajadaMensagens.js';
 import { imagemDoApp, precisaLerFoto, lerFotoDoCliente, MARCA_COMPROVANTE, MARCA_FOTO } from './comprovanteWhatsapp.js';
 import { resolveCriarUrl } from './whatsapp.js';
@@ -151,6 +152,7 @@ const GRAVACAO_MS = 20 * 60 * 1000;
 // Antes disto o pedido pode ainda não ter sido marcado como gravando: não é falha.
 const INICIO_GRAVACAO_MS = 3 * 60 * 1000;
 const MENU_REPETIDO_MS = 2 * 60 * 1000;
+const MAX_ENVIOS = 8;
 
 const OPCOES = { 1: 'ajuste', 2: 'ajuste_parado', 3: 'musicas', 4: 'paguei', 5: 'nova', 6: 'atendente' };
 const MENU = [
@@ -210,8 +212,13 @@ export async function situacaoDoAjuste(pedidos, env, agora = Date.now()) {
 }
 
 /**
- * O dono tocou em "Resolvido" no app: a conversa volta para a atendente.
- * @returns {Promise<{ok: boolean}>}
+ * O dono tocou em "Resolvido" ou "Feito" no app: a conversa volta para a atendente.
+ *
+ * `entregue: true` (Feito, app 1.12+): os arquivos da fila foram mandados. Fica anotado, para ela
+ * saber que já foram e não mandar a mesma música de novo (31/12/2026). Os apps antigos não dizem
+ * qual botão foi: sem problema em aberto e com arquivos na fila, só pode ser a entrega.
+ * `continua: true` = tinha outro assunto esperando pelo dono, a conversa segue com ele.
+ * @returns {Promise<{ok: boolean, continua?: boolean}>}
  */
 export async function devolverParaAtendente(body, env = {}) {
   const { sender, telefone } = lerPayloadAutoResponder(body);
@@ -221,10 +228,24 @@ export async function devolverParaAtendente(body, env = {}) {
   // Lê direto: com o banco fora, `lerConversa` devolveria vazio e gravar por cima apagaria o histórico.
   const { data, error } = await supabase.from('config').select('valor').eq('chave', chave).maybeSingle();
   if (error) return { ok: false };
+  const conversa = data?.valor || {};
+  const fila = Array.isArray(conversa.envioNaFila) ? conversa.envioNaFila : [];
+  const entregue = body?.entregue === true || (body?.entregue === undefined && !conversa.atendimento && fila.length > 0);
+  const codigo = String(body?.pedido || '').trim().toUpperCase();
+  const foram = entregue ? fila.filter((e) => !codigo || String(e.pedido || '').toUpperCase() === codigo) : [];
+  const anotado = foram.length ? {
+    envioNaFila: fila.filter((e) => !foram.includes(e)),
+    enviados: [...(Array.isArray(conversa.enviados) ? conversa.enviados : []), ...foram.map((e) => ({ ...e, em: new Date().toISOString() }))].slice(-MAX_ENVIOS),
+  } : {};
+
+  if (body?.entregue === true && conversa.atendimento) {
+    if (foram.length) await gravarConversa(supabase, chave, { ...conversa, ...anotado });
+    return { ok: true, continua: true };
+  }
   if (telefone) await resumeAgentForPhone(telefone, env);
   if (data?.valor) {
-    const { pausadoEm: _p, atendimento: _a, ausencia: _f, ...resto } = data.valor;
-    await gravarConversa(supabase, chave, resto);
+    const { pausadoEm: _p, atendimento: _a, ausencia: _f, ...resto } = conversa;
+    await gravarConversa(supabase, chave, { ...resto, ...anotado });
   }
   return { ok: true };
 }
@@ -275,6 +296,7 @@ export async function acompanharGravacao(body, env = {}, agora = Date.now()) {
     homenageado: nome.slice(0, 80),
     pedido: pedido.orderNumber || '',
     telefone: telefone || '',
+    prioridade: 'normal',
   };
   if (atendimento && telefone) await pauseAgentForPhone(telefone, env);
   await gravarConversa(supabase, chave, {
@@ -300,6 +322,7 @@ function avisoDeEspera(conversa, telefone, message) {
       homenageado: a.homenageado || '',
       pedido: a.pedido || '',
       telefone: telefone || '',
+      prioridade: maiorPrioridade(a.prioridade, prioridadeDoAtendimento({ motivo: a.motivo, mensagem: message, pago: a.pago })),
     },
   };
 }
@@ -439,11 +462,13 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
     const link = job ? montarLinksDaMusica({ id: job.orderId }).linkEntrega : '';
     const texto = ausente && !serveSemAtendente(textoNormal, link) ? textoSemAtendente(link) : textoNormal;
     if (job) {
-      // As mesmas músicas já estão na fila do dono: não duplica no app.
-      const filaDeMusicas = naFila && Array.isArray(conversa.filaDeMusicas) ? conversa.filaDeMusicas : [];
-      const repetida = filaDeMusicas.includes(job.orderId);
-      const campos = { ...pausa, atendimento: naFila ? conversa.atendimento || null : null, filaDeMusicas: ausente ? [...new Set([...filaDeMusicas, job.orderId])] : [] };
-      return responder(texto, campos, repetida ? null : respostaExtra);
+      // Os mesmos arquivos já estão na fila do dono: não duplica no app.
+      const { itens, resumo, ...paraOApp } = job;
+      const fila = filaDeEnvio();
+      const repetida = naFila && fila.some((e) => e.id === job.orderId && itens.every((i) => e.itens?.includes(i)));
+      const envioNaFila = [...fila.filter((e) => e.id !== job.orderId), { id: job.orderId, pedido: job.orderNumber, itens, resumo, em: new Date().toISOString() }].slice(-MAX_ENVIOS);
+      const campos = { ...pausa, atendimento: naFila ? conversa.atendimento || null : null, envioNaFila };
+      return responder(texto, campos, repetida ? null : { ...respostaExtra, audioJob: paraOApp });
     }
     const pedido = pedidoDaVez || (await pedidosDoCliente().catch(() => []))[0] || null;
     const atendimento = {
@@ -452,7 +477,9 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       homenageado: String(pedido?.honoreeName || '').trim().slice(0, 80),
       pedido: pedido?.orderNumber || '',
       telefone: telefone || '',
+      pago: pedido ? pedidoPago(pedido) || pedidoEhBonus(pedido) : undefined,
     };
+    atendimento.prioridade = prioridadeDoAtendimento({ motivo: atendimento.motivo, mensagem: message, pago: atendimento.pago });
     return responder(texto, { ...pausa, atendimento }, { ...(respostaExtra || {}), atendimento: { novo: !(naFila && conversa.atendimento), ...atendimento } });
   };
 
@@ -495,39 +522,76 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
     return liberada ? outro : null;
   };
 
+  // Arquivos esperando o "Feito" do dono. Passada a pausa, já não dá para saber se foram.
+  const filaDeEnvio = () => (Array.isArray(conversa.envioNaFila) ? conversa.envioNaFila : []).filter((e) => recente(e.em, PAUSA_MS));
+  const enviados = Array.isArray(conversa.enviados) ? conversa.enviados : [];
+
   /**
-   * Pacote de áudios para o app. Com principal e bônus prontas vão as 4 de uma vez, na mesma ordem e
+   * Pacote de arquivos para o app. Com principal e bônus prontas vão as 4 de uma vez, na mesma ordem e
    * numeração da página (1 e 2 = principal, 3 e 4 = bônus). `soEsta`: o cliente pediu só uma delas.
-   * `videos`: os vídeos já montados dessas canções, conferidos no nosso armazenamento.
+   * Junto vão o playback, o karaokê e o vídeo com fotos que já estiverem prontos, conferidos no nosso
+   * armazenamento. `so`: 'musicas', 'playback', 'video' ou 'karaoke'. O que já foi entregue nesta
+   * conversa fica de fora, a não ser com `reenviar`.
+   * @returns {Promise<{job: object|null, motivo?: 'ja_enviado'|'nada', cortou?: boolean, resumo?: string}>}
    */
-  const montarAudioJob = async (pedido, { soEsta = false } = {}) => {
+  const prepararEnvio = async (pedido, { soEsta = false, so = '', reenviar = false } = {}) => {
     const outra = soEsta ? null : await outraCancao(pedido);
     const ehBonus = Boolean(pedido.parentOrderId || pedido.extras?.parentOrderId);
     const cancoes = !outra ? [pedido] : ehBonus ? [outra, pedido] : [pedido, outra];
     const nomeDe = (p) => String(p.honoreeName || '').trim();
-    const tracks = cancoes.flatMap((p, c) => faixasDe(p).map((url, i) => {
+    const musicas = cancoes.flatMap((p, c) => faixasDe(p).map((url, i) => {
       const nome = nomeDe(p);
       // Número na frente: o app corta o nome do arquivo, e com nome comprido o número sumia.
-      if (outra) return { url, label: `Musica ${c * 2 + i + 1}${nome ? ` - ${nome}` : ''}` };
-      return { url, label: nome ? `${nome} - Versão ${i + 1}` : `Versão ${i + 1}` };
+      if (outra) return { tipo: 'musica', url, label: `Musica ${c * 2 + i + 1}${nome ? ` - ${nome}` : ''}` };
+      return { tipo: 'musica', url, label: nome ? `${nome} - Versão ${i + 1}` : `Versão ${i + 1}` };
     }));
-    if (!tracks.length) return null;
-    const r2 = String(env?.R2_PUBLIC_URL || process.env.R2_PUBLIC_URL || '').trim();
-    const comVideo = (await Promise.all(cancoes.map(async (p) => (
-      situacaoDoVideo(p) === 'pronto' && await jaTemVideoSalvo(p, env?.nsmusic_media, r2) ? p : null
-    )))).filter(Boolean);
-    const videos = comVideo.map((p, i) => ({
-      url: String(p.videoUrl || p.extras?.videoUrl),
-      label: `Video${comVideo.length > 1 ? ` ${i + 1}` : ''}${nomeDe(p) ? ` - ${nomeDe(p)}` : ''}`,
+    if (!musicas.length) return { job: null, motivo: 'nada' };
+
+    const salvos = async (tipo, situacaoDe, urlsDe) => (await Promise.all(cancoes.map(async (p) => {
+      if (situacaoDe(p) !== 'pronto') return [];
+      const links = await Promise.all(urlsDe(p).filter(Boolean).map((u) => linkDoArquivo(u, p.id, tipo, env)));
+      return links.filter(Boolean).map((url) => ({ tipo, url, nome: nomeDe(p) }));
+    }))).flat();
+    const rotular = (lista, nome) => lista.map(({ nome: quem, ...a }, i) => ({
+      ...a,
+      label: `${nome}${/_com_voz-/.test(a.url) ? ' com voz' : ''}${lista.length > 1 ? ` ${i + 1}` : ''}${quem ? ` - ${quem}` : ''}`,
     }));
-    return {
+    const [playbacks, videosDeFotos, karaokes] = await Promise.all([
+      salvos('playback', situacaoDoPlayback, (p) => [p.playbackUrl]),
+      salvos('video', situacaoDoVideo, (p) => [p.videoUrl || p.extras?.videoUrl]),
+      salvos('karaoke', situacaoDoKaraoke, (p) => [p.karaokeUrl, p.karaokeComVozUrl || p.extras?.karaokeComVozUrl]),
+    ]);
+    const todos = [...musicas, ...rotular(playbacks, 'Playback'), ...rotular(videosDeFotos, 'Video'), ...rotular(karaokes, 'Karaoke')];
+
+    const chaveDe = (a) => a.url.split('?')[0];
+    const querTipos = { musicas: ['musica'], playback: ['playback'], video: ['video', 'karaoke'], karaoke: ['karaoke'] }[so] || null;
+    const pedidos = querTipos ? todos.filter((a) => querTipos.includes(a.tipo)) : todos;
+    if (!pedidos.length) return { job: null, motivo: 'nada' };
+    const jaForam = new Set(enviados.flatMap((e) => e.itens || []));
+    const novos = reenviar ? pedidos : pedidos.filter((a) => !jaForam.has(chaveDe(a)));
+    if (!novos.length) return { job: null, motivo: 'ja_enviado' };
+
+    // O que ainda espera o "Feito" continua no pacote: o app troca o cartão antigo deste pedido.
+    const naFilaDoDono = new Set(filaDeEnvio().filter((e) => e.id === pedido.id).flatMap((e) => e.itens || []));
+    const soVideo = novos.every((a) => ['video', 'karaoke'].includes(a.tipo));
+    const vao = todos.filter((a) => novos.includes(a) || naFilaDoDono.has(chaveDe(a))
+      // App antigo não abre um pacote que só tem vídeo.
+      || (soVideo && !recursos.includes('so_video') && a.tipo === 'musica'));
+    const arquivo = ({ url, label }) => ({ url, label });
+    const tracks = vao.filter((a) => ['musica', 'playback'].includes(a.tipo)).map(arquivo);
+    const videos = vao.filter((a) => ['video', 'karaoke'].includes(a.tipo)).map(arquivo);
+    const resumo = vao.map((a) => a.label).join(', ').slice(0, 300);
+    const job = {
       orderId: pedido.id,
       orderNumber: pedido.orderNumber || '',
       honoreeName: [...new Set(cancoes.map(nomeDe).filter(Boolean))].join(' e '),
       phone: String(telefone || pedido.customerPhone || '').replace(/\D/g, ''),
       tracks,
       ...(videos.length ? { videos } : {}),
+      itens: vao.map(chaveDe),
+      resumo,
     };
+    return { job, resumo, cortou: novos.length < pedidos.length };
   };
 
   let lista = null;
@@ -600,7 +664,7 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
     if (!links.temMusica) return responder(`Achei seu pedido! A música ainda está sendo finalizada no estúdio. 🎵 Assim que ficar pronta ela aparece aqui:\n${links.linkEntrega}`, base);
     if (!pedidoPago(pedido)) return responder(`Sua música está pronta! 🎧 Ouve a prévia aqui:\n${links.linkEntrega}\n\nO download completo libera assim que o pagamento cair. Se você já pagou, me responde *4*.`, base);
     const nomeHomenageado = String(pedido.honoreeName || '').trim();
-    const audioJob = await montarAudioJob(pedido);
+    const { job: audioJob } = await prepararEnvio(pedido, { reenviar: true });
     return passarParaGente(
       `Achei seu pedido${nomeHomenageado ? `, a música de ${nomeHomenageado}` : ''}! 🎶 Já vou te mandar suas músicas por aqui, só um instantinho.`,
       base,
@@ -627,8 +691,10 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       recursos,
       ausente,
       naFila,
+      enviados,
     }, env, {
       persona,
+      prepararEnvio,
       // Achou um: traz todos os do mesmo número junto, para ela poder listar.
       procurarPedido: async (ref, nome) => {
         if (nome) {
@@ -691,7 +757,7 @@ async function atender({ telefone, recursos, message, textos, chegouOutra, supab
       return responder(`${r.resposta}\n\n${convite}`, { ...extra, agradeceuEm: new Date().toISOString() });
     }
     if (r.acao === 'chamar_equipe') return passarParaGente(r.resposta, extra, null, r.motivo || r.duvida || `Ele disse: ${mensagens.join(' / ').slice(0, 140)}`, r.pedido);
-    if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: await montarAudioJob(r.pedido, { soEsta: r.soEsta }) });
+    if (r.acao === 'mandar_musicas') return passarParaGente(r.resposta, extra, { audioJob: r.envio });
     const saida = await responder(r.resposta, { ...extra, ...(r.acao === 'mandar_letra' ? { anotar: ` ${LETRA_ENVIADA}` } : {}) }, acompanhar);
     if (r.letraNova) saida.replies.push({ message: r.letraNova.slice(0, 3500) });
     if (r.acao === 'mandar_letra') saida.replies.push({ message: String(r.pedido.lyrics).trim().slice(0, 3500) });

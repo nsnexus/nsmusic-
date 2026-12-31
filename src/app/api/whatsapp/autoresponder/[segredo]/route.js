@@ -42,11 +42,11 @@ export async function POST(req, { params }) {
 
   // App NS Responder: o dono resolveu e devolve a conversa para a atendente.
   if (body.acao === 'devolver') {
-    const { ok } = await devolverParaAtendente(body, env).catch((err) => {
+    const { ok, continua } = await devolverParaAtendente(body, env).catch((err) => {
       console.warn('[autoresponder] Falha ao devolver a conversa:', err?.message);
       return { ok: false };
     });
-    return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Não deu para devolver agora.' }, { status: 503 });
+    return ok ? NextResponse.json({ ok, ...(continua ? { continua } : {}) }) : NextResponse.json({ error: 'Não deu para devolver agora.' }, { status: 503 });
   }
 
   // App NS Responder 1.9: "a versão nova deste cliente já saiu?"
